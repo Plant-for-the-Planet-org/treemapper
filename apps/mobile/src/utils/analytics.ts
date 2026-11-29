@@ -66,6 +66,11 @@ export const AnalyticsEvents = {
   MAP_POLYGON_POINT_ADDED: 'map_polygon_point_added',
   // polygon_completed fires when the ring is closed and saved.
   MAP_POLYGON_COMPLETED:  'map_polygon_completed',
+  // The last corner was undone. `surface` is intervention or site.
+  MAP_POLYGON_POINT_UNDONE: 'map_polygon_point_undone',
+  // A corner was refused (too close to or too far from the others).
+  // `reason` is the check result, so the breakdown shows which rule bites.
+  MAP_POLYGON_POINT_REJECTED: 'map_polygon_point_rejected',
 
   // ── Photo ─────────────────────────────────────────────────────────────────
   PHOTO_TAKEN:            'photo_taken',
