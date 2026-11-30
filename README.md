@@ -128,6 +128,49 @@ yarn type-check       # Type-check all apps
 yarn lint             # Lint all apps
 ```
 
+### End-to-end tests (Playwright)
+
+The web app has Playwright tests in `apps/web/e2e/`, in two layers:
+
+- **Layer 1 (mocked):** the API and Auth0 are faked, so you need no server, database or account. CI runs this layer on every pull request.
+- **Layer 2 (full stack):** a few read-only smoke tests against a real local server and database, with a real Auth0 login. Local only, never in CI.
+
+#### Layer 1
+
+```bash
+cd apps/web
+yarn playwright install chromium   # once: installs the test browser
+yarn test:e2e                      # run all Layer 1 tests
+```
+
+You can also run `yarn web:e2e` from the repo root.
+
+```bash
+yarn test:e2e e2e/mocked/specs/auth.spec.ts   # one file
+yarn test:e2e --ui                            # debug (or --headed, --debug)
+yarn test:e2e --workers=1                     # when reusing a running dev server
+CI=1 E2E_PORT=3100 yarn test:e2e              # the CI way; run before you push
+```
+
+If `npm run dev` is already running in `apps/web`, Playwright reuses it. Set `E2E_PORT` if that server is not on port 3000.
+
+#### Layer 2
+
+1. Create `apps/web/.env.e2e` with `E2E_USER_EMAIL` and `E2E_USER_PASSWORD` for an Auth0 account that has a password (a Google login will not work). Log in by hand once first: Auth0 locks the account after repeated failed logins.
+2. Point `DATABASE_URL` in `apps/server/.env` at a local database, and set `NEXT_PUBLIC_BACKEND_API=false` in `apps/web/.env`. The tests refuse to run against a shared database or `dev.treemapper.app`.
+3. Start the API server on port 3001 (`yarn server:dev`) and the web dev server (`cd apps/web && npm run dev`).
+4. From `apps/web`, run `yarn test:e2e:fullstack`.
+
+The login token is saved to `apps/web/e2e/.auth/user.json` and reused while it is valid. Delete that file to force a new login.
+
+> **Keep Layer 2 output private.** Its traces and reports hold a real token and your test email. Never share or commit `.env.e2e`, `e2e/.auth/`, `test-results/` or `playwright-report/` from a Layer 2 run, and never pass `--trace on` to it.
+
+More detail:
+
+- [docs/e2e-testing-plan.md](docs/e2e-testing-plan.md): the full setup, CI and known issues
+- [docs/e2e-user-flows.md](docs/e2e-user-flows.md): what to test in each user flow
+- [apps/web/e2e/CLAUDE.md](apps/web/e2e/CLAUDE.md): rules for writing and fixing tests
+
 ---
 
 ## Environment variables
