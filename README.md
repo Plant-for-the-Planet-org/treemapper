@@ -77,13 +77,13 @@ The NestJS server powers both the mobile and web apps. Key areas:
 
 | Layer | Technology |
 |---|---|
-| Mobile | React Native 0.83, Expo SDK, Maplibre |
-| Web | Next.js 15, React 18, shadcn/ui, Tailwind, Mapbox |
+| Mobile | React Native 0.83, Expo SDK 55, Maplibre |
+| Web | Next.js 16, React 19, shadcn/ui, Tailwind 4, Maplibre |
 | Server | NestJS 11, Fastify, Drizzle ORM, PostgreSQL |
 | Auth | Auth0 |
 | Cache | In-memory (cache-manager) |
 | Storage | AWS S3, Cloudflare R2 |
-| Shared | TanStack Query, Zustand |
+| Shared | Zustand, plain `fetch` helpers |
 | Language | TypeScript throughout |
 
 ---
@@ -92,7 +92,7 @@ The NestJS server powers both the mobile and web apps. Key areas:
 
 ### Requirements
 
-- Node.js >= 18
+- Node.js 22.x (pinned in `engines`)
 - Yarn 1 (classic)
 - PostgreSQL
 
