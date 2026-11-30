@@ -36,6 +36,8 @@ import {
     ListFilter,
     PanelLeftClose,
     PanelLeftOpen,
+    Pentagon,
+    Undo2,
 } from 'lucide-react';
 import * as turf from '@turf/turf';
 import { cn } from '@/lib/utils';
@@ -91,6 +93,23 @@ import type { Landmark } from './landmarks/api';
 import LandmarkMarkers from './landmarks/LandmarkMarkers';
 import LandmarkPanel from './landmarks/LandmarkPanel';
 import LandmarkFormDialog, { type LandmarkFormState, type LandmarkFormValues } from './landmarks/LandmarkFormDialog';
+import LandmarkShapesLayer, { LANDMARK_SHAPES_FILL_LAYER } from './landmarks/LandmarkShapesLayer';
+import LandmarkDraftLayer from './landmarks/LandmarkDraftLayer';
+import {
+    type LngLat,
+    MIN_AREA_CORNERS,
+    MAX_AREA_CORNERS,
+    cornersToPolygon,
+    selfIntersects,
+    landmarkAnchor,
+    landmarkBounds,
+} from './landmarks/geometry';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -122,7 +141,22 @@ const INTERACTIVE_LAYER_IDS = [
     'interventions-points-circle',
     'interventions-centroids-circle',
     'trees-points-circle',
+    LANDMARK_SHAPES_FILL_LAYER,
 ];
+
+// A click this close (in screen pixels) to the first corner closes the area.
+const CLOSE_AREA_PX = 12;
+
+// What the next map click does instead of selecting features:
+//   point  - place a new point landmark
+//   area   - add a corner to a new area landmark
+//   move   - move an existing point landmark
+//   redraw - add a corner to a new shape for an existing area landmark
+type LandmarkPlacing =
+    | { mode: 'point' }
+    | { mode: 'area' }
+    | { mode: 'move'; uid: string }
+    | { mode: 'redraw'; uid: string };
 
 // Sources whose features are interventions (used for the hover tooltip).
 const INTERVENTION_SOURCES = new Set(['interventions-polygons', 'interventions-points', 'interventions-centroids']);
@@ -1620,8 +1654,9 @@ const ProjectMap: React.FC<{
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<MapError | null>(null);
 
-    // Landmarks: named points of interest (nursery, meeting point, school...)
-    // shown as DOM markers. Owners/admins place one by clicking the map.
+    // Landmarks: named places (nursery, meeting point, school...), each a
+    // point or a drawn area. Owners/admins add one by clicking or drawing on
+    // the map.
     const {
         landmarks,
         create: createLandmark,
@@ -1630,9 +1665,13 @@ const ProjectMap: React.FC<{
     } = useLandmarks(projectId, token);
     const [showLandmarks, setShowLandmarks] = useState(true);
     const [selectedLandmarkUid, setSelectedLandmarkUid] = useState<string | null>(null);
-    // While set, the next map click places (or moves) a landmark instead of
+    // While set, map clicks place, move or draw a landmark instead of
     // selecting features.
-    const [placing, setPlacing] = useState<null | { mode: 'create' } | { mode: 'move'; uid: string }>(null);
+    const [placing, setPlacing] = useState<LandmarkPlacing | null>(null);
+    // Corners of the area being drawn (open ring, no closing point).
+    const [draftCorners, setDraftCorners] = useState<LngLat[]>([]);
+    const [draftError, setDraftError] = useState<string | null>(null);
+    const drawingArea = placing?.mode === 'area' || placing?.mode === 'redraw';
     const [landmarkForm, setLandmarkForm] = useState<LandmarkFormState | null>(null);
     const [landmarkError, setLandmarkError] = useState<string | null>(null);
 
@@ -1939,19 +1978,63 @@ const ProjectMap: React.FC<{
     const selectLandmark = useCallback((landmark: Landmark) => {
         selectIntervention(null);
         setSelectedLandmarkUid(landmark.uid);
-        const [lng, lat] = landmark.location.coordinates;
-        if (isFinite(lng) && isFinite(lat)) {
-            mapRef.current?.easeTo({ center: [lng, lat], duration: 600 });
+        const box = landmarkBounds(landmark.location);
+        if (box) {
+            mapRef.current?.fitBounds(box, { padding: 80, maxZoom: 18, duration: 600 });
+            return;
         }
+        const anchor = landmarkAnchor(landmark.location);
+        if (anchor) mapRef.current?.easeTo({ center: anchor, duration: 600 });
     }, [selectIntervention]);
 
-    // Placement mode can always be left with Escape.
+    const startPlacing = useCallback((next: LandmarkPlacing | null) => {
+        setPlacing(next);
+        setDraftCorners([]);
+        setDraftError(null);
+    }, []);
+
+    // Close the drawn area: a new one opens the form, a redraw saves at once.
+    const finishArea = useCallback(() => {
+        if (!placing || (placing.mode !== 'area' && placing.mode !== 'redraw')) return;
+        if (draftCorners.length < MIN_AREA_CORNERS) {
+            setDraftError(`An area needs at least ${MIN_AREA_CORNERS} corners`);
+            return;
+        }
+        if (selfIntersects(draftCorners)) {
+            setDraftError('The edges cross. Undo a corner and try again.');
+            return;
+        }
+        const geometry = cornersToPolygon(draftCorners);
+        if (placing.mode === 'area') {
+            setLandmarkForm({ mode: 'create', geometry });
+        } else {
+            updateLandmark(placing.uid, { geometry })
+                .catch((err: unknown) => setLandmarkError(
+                    err instanceof Error ? err.message : 'Failed to redraw the landmark',
+                ));
+        }
+        startPlacing(null);
+    }, [placing, draftCorners, updateLandmark, startPlacing]);
+
+    const undoCorner = useCallback(() => {
+        setDraftCorners(c => c.slice(0, -1));
+        setDraftError(null);
+    }, []);
+
+    // Keyboard while placing: Escape leaves; while drawing an area, Enter
+    // finishes and Backspace removes the last corner.
     useEffect(() => {
         if (!placing) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPlacing(null); };
+        const onKey = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+            if (e.key === 'Escape') startPlacing(null);
+            else if (drawingArea && e.key === 'Enter') { e.preventDefault(); finishArea(); }
+            else if (drawingArea && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); undoCorner(); }
+        };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [placing]);
+    }, [placing, drawingArea, finishArea, undoCorner, startPlacing]);
 
     const handleMapLoad = useCallback(() => {
         setMapLoaded(true);
@@ -1961,22 +2044,48 @@ const ProjectMap: React.FC<{
         // Placement mode captures the click instead of selecting features.
         if (placing) {
             const { lng, lat } = event.lngLat ?? {};
-            if (isFinite(lng) && isFinite(lat)) {
-                if (placing.mode === 'create') {
-                    setLandmarkForm({ mode: 'create', coords: { lat, lng } });
-                } else {
-                    updateLandmark(placing.uid, { latitude: lat, longitude: lng })
-                        .catch((err: unknown) => setLandmarkError(
-                            err instanceof Error ? err.message : 'Failed to move the landmark',
-                        ));
+            if (!isFinite(lng) || !isFinite(lat)) return;
+            if (placing.mode === 'area' || placing.mode === 'redraw') {
+                // A click on the first corner closes the shape.
+                const map = mapRef.current;
+                if (map && draftCorners.length >= MIN_AREA_CORNERS) {
+                    const first = map.project(draftCorners[0]);
+                    const dx = first.x - (event.point?.x ?? Infinity);
+                    const dy = first.y - (event.point?.y ?? Infinity);
+                    if (Math.hypot(dx, dy) <= CLOSE_AREA_PX) {
+                        finishArea();
+                        return;
+                    }
                 }
+                if (draftCorners.length >= MAX_AREA_CORNERS) {
+                    setDraftError(`An area can have at most ${MAX_AREA_CORNERS} corners`);
+                    return;
+                }
+                setDraftCorners(c => [...c, [lng, lat]]);
+                setDraftError(null);
+                return;
             }
-            setPlacing(null);
+            const point: GeoJSON.Point = { type: 'Point', coordinates: [lng, lat] };
+            if (placing.mode === 'point') {
+                setLandmarkForm({ mode: 'create', geometry: point });
+            } else {
+                updateLandmark(placing.uid, { geometry: point })
+                    .catch((err: unknown) => setLandmarkError(
+                        err instanceof Error ? err.message : 'Failed to move the landmark',
+                    ));
+            }
+            startPlacing(null);
             return;
         }
         const feature = event.features?.[0];
         if (!feature) return;
         const layerId = feature.layer?.id;
+        // Area landmark click: open its card.
+        if (layerId === LANDMARK_SHAPES_FILL_LAYER) {
+            const landmark = landmarks.find(l => l.uid === feature.properties?.landmarkUid);
+            if (landmark) selectLandmark(landmark);
+            return;
+        }
         // Sample tree click: open the tree detail and recenter on it.
         if (layerId === 'trees-points-circle') {
             const treeId = feature.properties?.id;
@@ -1999,7 +2108,7 @@ const ProjectMap: React.FC<{
         } else {
             selectIntervention(intervention);
         }
-    }, [interventions, trees, mapState.selectedInterventionId, selectIntervention, placing, updateLandmark]);
+    }, [interventions, trees, mapState.selectedInterventionId, selectIntervention, placing, updateLandmark, draftCorners, finishArea, startPlacing, landmarks, selectLandmark]);
 
     const handleMouseMove = useCallback((event: any) => {
         lastPointRef.current = { x: event.point?.x ?? 0, y: event.point?.y ?? 0 };
@@ -2356,6 +2465,8 @@ const ProjectMap: React.FC<{
                 style={MAP_CONTAINER_STYLE}
                 interactiveLayerIds={INTERACTIVE_LAYER_IDS}
                 cursor={placing ? 'crosshair' : hoverPointer ? 'pointer' : 'grab'}
+                // A double-click while drawing should not zoom the map.
+                doubleClickZoom={!drawingArea}
                 onClick={handleMapClick}
                 onMouseMove={handleMouseMove}
                 onMouseLeave={handleMouseLeave}
@@ -2431,6 +2542,16 @@ const ProjectMap: React.FC<{
                     </Marker>
                 ))}
 
+                {/* Area landmarks: fill and outline, under the icons */}
+                {showLandmarks && (
+                    <LandmarkShapesLayer landmarks={landmarks} selectedUid={selectedLandmarkUid} />
+                )}
+
+                {/* The area being drawn */}
+                {drawingArea && (
+                    <LandmarkDraftLayer corners={draftCorners} invalid={selfIntersects(draftCorners)} />
+                )}
+
                 {/* Landmarks: DOM markers (few in number), toggled in the
                     layers panel. Click opens the detail pane. */}
                 {showLandmarks && landmarks.length > 0 && (
@@ -2438,6 +2559,7 @@ const ProjectMap: React.FC<{
                         landmarks={landmarks}
                         selectedUid={selectedLandmarkUid}
                         onSelect={selectLandmark}
+                        interactive={!placing}
                     />
                 )}
 
@@ -2499,17 +2621,43 @@ const ProjectMap: React.FC<{
                     />
                     <DateFilter range={dateRange} onChange={setDateRange} />
                     {canManageLandmarks && !placing && (
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                selectIntervention(null);
-                                setPlacing({ mode: 'create' });
-                            }}
-                            className={cn(TOOLBAR_BUTTON, 'gap-2 px-3')}
-                        >
-                            <MapPin className="w-4 h-4 text-muted-foreground" />
-                            Add landmark
-                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="outline" className={cn(TOOLBAR_BUTTON, 'gap-2 px-3')}>
+                                    <MapPin className="w-4 h-4 text-muted-foreground" />
+                                    Add landmark
+                                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" className="w-56">
+                                <DropdownMenuItem
+                                    onSelect={() => {
+                                        selectIntervention(null);
+                                        startPlacing({ mode: 'point' });
+                                    }}
+                                    className="items-start gap-2.5 py-2"
+                                >
+                                    <MapPin className="w-4 h-4 mt-0.5" />
+                                    <span className="grid gap-0.5">
+                                        <span className="text-sm">Point</span>
+                                        <span className="text-xs text-muted-foreground">One spot, like a school</span>
+                                    </span>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    onSelect={() => {
+                                        selectIntervention(null);
+                                        startPlacing({ mode: 'area' });
+                                    }}
+                                    className="items-start gap-2.5 py-2"
+                                >
+                                    <Pentagon className="w-4 h-4 mt-0.5" />
+                                    <span className="grid gap-0.5">
+                                        <span className="text-sm">Area</span>
+                                        <span className="text-xs text-muted-foreground">Draw a shape, like a nursery plot</span>
+                                    </span>
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     )}
                 </div>
                 <div className="flex-1 min-h-0 flex items-start">
@@ -2529,23 +2677,55 @@ const ProjectMap: React.FC<{
                 </div>
             </div>
 
-            {/* Placement hint: shown while a click will place or move a landmark */}
+            {/* Placement hint: shown while a click will place, move or draw a landmark */}
             {placing && (
-                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 bg-popover text-popover-foreground border border-border rounded-full shadow-lg pl-4 pr-1.5 py-1.5">
-                    <span className="text-sm">
-                        {placing.mode === 'create'
-                            ? 'Click the map to place the landmark'
-                            : 'Click the map to move the landmark'}
-                    </span>
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={() => setPlacing(null)}
-                        className="rounded-full text-muted-foreground"
-                        title="Cancel"
-                    >
-                        <X className="w-3.5 h-3.5" />
-                    </Button>
+                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 bg-popover text-popover-foreground border border-border rounded-full shadow-lg pl-4 pr-1.5 py-1.5">
+                        <span className="text-sm whitespace-nowrap">
+                            {placing.mode === 'point' && 'Click the map to place the landmark'}
+                            {placing.mode === 'move' && 'Click the map to move the landmark'}
+                            {drawingArea && (draftCorners.length < MIN_AREA_CORNERS
+                                ? `Click to add corners (${draftCorners.length}/${MIN_AREA_CORNERS})`
+                                : 'Click the first corner or press Enter to finish')}
+                        </span>
+                        {drawingArea && (
+                            <>
+                                <Button
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    onClick={undoCorner}
+                                    disabled={draftCorners.length === 0}
+                                    className="rounded-full text-muted-foreground"
+                                    title="Undo last corner (Backspace)"
+                                >
+                                    <Undo2 className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button
+                                    size="xs"
+                                    onClick={finishArea}
+                                    disabled={draftCorners.length < MIN_AREA_CORNERS}
+                                    className="rounded-full"
+                                >
+                                    Finish
+                                </Button>
+                            </>
+                        )}
+                        <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => startPlacing(null)}
+                            className="rounded-full text-muted-foreground"
+                            title="Cancel (Esc)"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                        </Button>
+                    </div>
+                    {draftError && (
+                        <div className="flex items-center gap-1.5 bg-popover text-popover-foreground border border-destructive/30 rounded-full shadow-lg px-3 py-1">
+                            <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                            <span className="text-xs">{draftError}</span>
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -2608,7 +2788,11 @@ const ProjectMap: React.FC<{
                             canManage={canManageLandmarks}
                             onClose={() => setSelectedLandmarkUid(null)}
                             onEdit={() => setLandmarkForm({ mode: 'edit', landmark: selectedLandmark })}
-                            onMove={() => setPlacing({ mode: 'move', uid: selectedLandmark.uid })}
+                            onReshape={() => startPlacing(
+                                selectedLandmark.location.type === 'Polygon'
+                                    ? { mode: 'redraw', uid: selectedLandmark.uid }
+                                    : { mode: 'move', uid: selectedLandmark.uid },
+                            )}
                             onDelete={async () => {
                                 await removeLandmark(selectedLandmark.uid);
                                 setSelectedLandmarkUid(null);
@@ -2657,8 +2841,7 @@ const ProjectMap: React.FC<{
                     if (landmarkForm.mode === 'create') {
                         const created = await createLandmark({
                             ...values,
-                            latitude: landmarkForm.coords.lat,
-                            longitude: landmarkForm.coords.lng,
+                            geometry: landmarkForm.geometry,
                         });
                         setLandmarkForm(null);
                         setSelectedLandmarkUid(created.uid);

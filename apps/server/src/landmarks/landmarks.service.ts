@@ -5,7 +5,12 @@ import { DrizzleService } from '../database/drizzle.service';
 import { generateUid } from '../util/uidGenerator';
 import { notDeleted } from '../database/soft-delete';
 import { ProjectGuardResponse } from '../projects/projects.service';
-import { CreateLandmarkDto, UpdateLandmarkDto, LandmarkType } from './dto/landmark.dto';
+import {
+  CreateLandmarkDto,
+  UpdateLandmarkDto,
+  LandmarkType,
+  LandmarkGeometry,
+} from './dto/landmark.dto';
 
 export interface LandmarkResponse {
   uid: string;
@@ -13,7 +18,7 @@ export interface LandmarkResponse {
   name: string;
   description: string | null;
   otherLabel: string | null;
-  location: GeoJSON.Point;
+  location: LandmarkGeometry;
   image: string | null;
   isPrivate: boolean;
   siteUid: string | null;
@@ -34,7 +39,7 @@ export class LandmarksService {
       name: siteLandmark.name,
       description: siteLandmark.description,
       otherLabel: siteLandmark.otherLabel,
-      location: sql<GeoJSON.Point>`ST_AsGeoJSON(${siteLandmark.location})::json`,
+      location: sql<LandmarkGeometry>`ST_AsGeoJSON(${siteLandmark.location})::json`,
       image: siteLandmark.image,
       isPrivate: siteLandmark.isPrivate,
       siteUid: site.uid,
@@ -80,11 +85,8 @@ export class LandmarksService {
     membership: ProjectGuardResponse,
     dto: CreateLandmarkDto,
   ): Promise<LandmarkResponse> {
-    const siteId = await this.findContainingSiteId(
-      membership.projectId,
-      dto.longitude,
-      dto.latitude,
-    );
+    await this.assertValidGeometry(dto.geometry);
+    const siteId = await this.findContainingSiteId(membership.projectId, dto.geometry);
 
     const [created] = await this.drizzleService.db
       .insert(siteLandmark)
@@ -96,7 +98,7 @@ export class LandmarksService {
         name: dto.name.trim(),
         description: dto.description?.trim() || null,
         otherLabel: dto.type === 'other' ? dto.otherLabel?.trim() : null,
-        location: sql`ST_SetSRID(ST_MakePoint(${dto.longitude}, ${dto.latitude}), 4326)` as any,
+        location: this.geometrySql(dto.geometry) as any,
         image: dto.image ?? null,
         isPrivate: dto.isPrivate ?? true,
         createdById: membership.userId,
@@ -127,12 +129,6 @@ export class LandmarksService {
       throw new NotFoundException('Landmark not found');
     }
 
-    const hasLatitude = dto.latitude !== undefined;
-    const hasLongitude = dto.longitude !== undefined;
-    if (hasLatitude !== hasLongitude) {
-      throw new BadRequestException('latitude and longitude must be sent together');
-    }
-
     const updateData: Record<string, unknown> = {};
 
     if (dto.name !== undefined) updateData.name = dto.name.trim();
@@ -155,9 +151,10 @@ export class LandmarksService {
       updateData.otherLabel = dto.otherLabel.trim();
     }
 
-    if (hasLatitude && hasLongitude) {
-      updateData.location = sql`ST_SetSRID(ST_MakePoint(${dto.longitude}, ${dto.latitude}), 4326)`;
-      updateData.siteId = await this.findContainingSiteId(projectId, dto.longitude!, dto.latitude!);
+    if (dto.geometry !== undefined) {
+      await this.assertValidGeometry(dto.geometry);
+      updateData.location = this.geometrySql(dto.geometry);
+      updateData.siteId = await this.findContainingSiteId(projectId, dto.geometry);
     }
 
     if (Object.keys(updateData).length > 0) {
@@ -190,14 +187,43 @@ export class LandmarksService {
   }
 
   /**
-   * The site whose polygon contains the point, or null when the point sits
-   * outside every site (a nursery beside the site is a normal case). When
-   * polygons overlap, the earliest-created site wins so the result is stable.
+   * The GeoJSON is bound as one text parameter, never spliced into the SQL.
+   * Its shape was already checked by the DTO (Point or closed Polygon).
+   */
+  private geometrySql(geometry: LandmarkGeometry) {
+    return sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(geometry)}), 4326)`;
+  }
+
+  /**
+   * The DTO checks the GeoJSON shape; PostGIS decides whether a polygon is
+   * actually valid. Edges that cross each other (a bow tie) make area and
+   * containment meaningless, so refuse them with a message a person can act on.
+   */
+  private async assertValidGeometry(geometry: LandmarkGeometry): Promise<void> {
+    if (geometry.type !== 'Polygon') return;
+    const result = await this.drizzleService.db.execute(
+      sql`SELECT ST_IsValid(${this.geometrySql(geometry)}) AS valid, ST_Area(${this.geometrySql(geometry)}::geography) AS area`,
+    );
+    const row = result.rows[0] as { valid: boolean; area: number | string } | undefined;
+    if (!row?.valid) {
+      throw new BadRequestException('The area is not a valid shape: its edges cross each other');
+    }
+    if (!(Number(row.area) > 0)) {
+      throw new BadRequestException('The area is too small to save');
+    }
+  }
+
+  /**
+   * The site whose polygon contains the landmark, or null when it sits
+   * outside every site (a nursery beside the site is a normal case). For an
+   * area the test point is ST_PointOnSurface, which is always inside the
+   * polygon (a centroid is not, for an L or a ring shape); for a point it is
+   * the point itself. When sites overlap, the earliest-created one wins so
+   * the result is stable.
    */
   private async findContainingSiteId(
     projectId: number,
-    longitude: number,
-    latitude: number,
+    geometry: LandmarkGeometry,
   ): Promise<number | null> {
     const [match] = await this.drizzleService.db
       .select({ id: site.id })
@@ -207,7 +233,7 @@ export class LandmarksService {
           eq(site.projectId, projectId),
           notDeleted(site.deletedAt),
           sql`${site.location} IS NOT NULL`,
-          sql`ST_Contains(${site.location}::geometry, ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326))`,
+          sql`ST_Contains(${site.location}::geometry, ST_PointOnSurface(${this.geometrySql(geometry)}))`,
         ),
       )
       .orderBy(site.createdAt)

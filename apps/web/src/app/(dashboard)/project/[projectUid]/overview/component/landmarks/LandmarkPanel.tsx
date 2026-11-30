@@ -1,7 +1,8 @@
-// Right-pane detail card for a selected landmark. Edit, move and delete are
-// shown only to owners/admins (the same roles the server's write routes allow).
+// Right-pane detail card for a selected landmark. Edit, move (a point) or
+// redraw (an area) and delete are shown only to owners/admins (the same roles
+// the server's write routes allow).
 import React, { useState } from 'react';
-import { X, MapPin, User, Copy, Check, Pencil, Move, Trash2, Loader2, Eye, EyeOff } from 'lucide-react';
+import { X, MapPin, User, Copy, Check, Pencil, Move, Trash2, Loader2, Eye, EyeOff, PenLine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -13,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import type { Landmark } from './api';
 import { LANDMARK_TYPE_CONFIG, landmarkTypeLabel } from './config';
+import { cornerCount, isArea, landmarkAnchor, landmarkAreaLabel } from './geometry';
 
 const CoordsCopy: React.FC<{ lat: number; lng: number }> = ({ lat, lng }) => {
     const [copied, setCopied] = useState(false);
@@ -44,12 +46,15 @@ const LandmarkPanel: React.FC<{
     canManage: boolean;
     onClose: () => void;
     onEdit: () => void;
-    onMove: () => void;
+    /** Pick a new spot (a point) or draw the shape again (an area). */
+    onReshape: () => void;
     onDelete: () => Promise<void>;
-}> = ({ landmark, canManage, onClose, onEdit, onMove, onDelete }) => {
+}> = ({ landmark, canManage, onClose, onEdit, onReshape, onDelete }) => {
     const cfg = LANDMARK_TYPE_CONFIG[landmark.type] ?? LANDMARK_TYPE_CONFIG.other;
     const Icon = cfg.icon;
-    const [lng, lat] = landmark.location.coordinates;
+    const geometry = landmark.location;
+    const area = isArea(geometry);
+    const anchor = landmarkAnchor(geometry);
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -115,10 +120,22 @@ const LandmarkPanel: React.FC<{
                     </div>
                 )}
 
-                <div className="px-4 pt-3">
-                    <div className="text-xs text-muted-foreground mb-1">Coordinates</div>
-                    <CoordsCopy lat={lat} lng={lng} />
-                </div>
+                {area && (
+                    <div className="px-4 pt-3">
+                        <div className="text-xs text-muted-foreground mb-0.5">Area</div>
+                        <div className="text-sm text-foreground">
+                            {landmarkAreaLabel(geometry) ?? '-'}
+                            <span className="text-muted-foreground"> &middot; {cornerCount(geometry)} corners</span>
+                        </div>
+                    </div>
+                )}
+
+                {anchor && (
+                    <div className="px-4 pt-3">
+                        <div className="text-xs text-muted-foreground mb-1">{area ? 'Point inside the area' : 'Coordinates'}</div>
+                        <CoordsCopy lat={anchor[1]} lng={anchor[0]} />
+                    </div>
+                )}
 
                 {landmark.description && (
                     <div className="px-4 pt-3">
@@ -146,10 +163,17 @@ const LandmarkPanel: React.FC<{
                         <Pencil className="w-3.5 h-3.5" />
                         Edit
                     </Button>
-                    <Button variant="outline" size="sm" className="flex-1" onClick={onMove} title="Pick a new spot on the map">
-                        <Move className="w-3.5 h-3.5" />
-                        Move
-                    </Button>
+                    {area ? (
+                        <Button variant="outline" size="sm" className="flex-1" onClick={onReshape} title="Draw the area again on the map">
+                            <PenLine className="w-3.5 h-3.5" />
+                            Redraw
+                        </Button>
+                    ) : (
+                        <Button variant="outline" size="sm" className="flex-1" onClick={onReshape} title="Pick a new spot on the map">
+                            <Move className="w-3.5 h-3.5" />
+                            Move
+                        </Button>
+                    )}
                     <Button
                         variant="outline"
                         size="sm"

@@ -30,6 +30,7 @@ import {
   photoPickKey,
   publicPageCacheKeys,
   resolvePublicPageSettings,
+  flattenPublicPageBlocks,
   sanitizePublicPageBlocks,
 } from './public-page.types';
 import { PublicPageSettingsDto } from './dto/public-page-settings.dto';
@@ -770,7 +771,8 @@ export class PublicPageService {
     projectId: number,
     layout: PublicPageBlock[] | null,
   ): Promise<Record<string, PublicPagePhoto>> {
-    const picks = (layout ?? [])
+    // A photos block can sit inside a column, so the walk includes children.
+    const picks = flattenPublicPageBlocks(layout ?? [])
       .filter((block) => block.id === 'photos')
       .flatMap((block) => block.content?.photos ?? []);
     if (!picks.length) return {};

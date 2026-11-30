@@ -1,27 +1,33 @@
 // DOM markers for landmarks. These are few (tens, not hundreds), so DOM
-// markers are fine here and give us lucide icons and CSS hover for free —
+// markers are fine here and give us lucide icons and CSS hover for free,
 // unlike the tree/intervention layers, which need GeoJSON layers for scale.
+// An area landmark gets the same icon at a point inside its shape; the shape
+// itself is drawn by LandmarkShapesLayer.
 import React from 'react';
 import { Marker } from 'react-map-gl/maplibre';
 import { cn } from '@/lib/utils';
 import type { Landmark } from './api';
 import { LANDMARK_TYPE_CONFIG, landmarkTypeLabel } from './config';
+import { landmarkAnchor } from './geometry';
 
 const LandmarkMarkers: React.FC<{
     landmarks: Landmark[];
     selectedUid: string | null;
     onSelect: (landmark: Landmark) => void;
-}> = ({ landmarks, selectedUid, onSelect }) => (
+    /** False while the map is being drawn on, so a click lands on the map. */
+    interactive?: boolean;
+}> = ({ landmarks, selectedUid, onSelect, interactive = true }) => (
     <>
         {landmarks.map(landmark => {
-            const [lng, lat] = landmark.location.coordinates;
-            if (!isFinite(lng) || !isFinite(lat)) return null;
+            const anchor = landmarkAnchor(landmark.location);
+            if (!anchor) return null;
+            const [lng, lat] = anchor;
             const cfg = LANDMARK_TYPE_CONFIG[landmark.type] ?? LANDMARK_TYPE_CONFIG.other;
             const Icon = cfg.icon;
             const selected = landmark.uid === selectedUid;
             return (
                 <Marker key={landmark.uid} longitude={lng} latitude={lat} anchor="center">
-                    <div className="group relative">
+                    <div className={cn('group relative', !interactive && 'pointer-events-none')}>
                         <button
                             type="button"
                             onClick={e => {

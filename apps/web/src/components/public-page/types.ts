@@ -37,12 +37,30 @@ export const PUBLIC_PAGE_BLOCK_IDS = [
   'data',
   'share',
   'footer',
+  // Layout and free content. Added for the flexible editor; see the note on
+  // `PublicPageBlock.columns` about what the server keeps today.
+  'columns',
+  'heading',
+  'richText',
+  'button',
+  'quote',
+  'divider',
+  'spacer',
+  'video',
+  'gallery',
+  'imageText',
+  'stat',
+  'customStat',
+  'faq',
+  'logos',
+  'contact',
 ] as const
 export type PublicPageBlockId = (typeof PUBLIC_PAGE_BLOCK_IDS)[number]
 
 export type PublicPageSurface = 'base' | 'detail'
 
-export const PUBLIC_PAGE_MAX_BLOCKS = 40
+/** Counts every block, including the ones inside columns. */
+export const PUBLIC_PAGE_MAX_BLOCKS = 80
 export const PUBLIC_PAGE_TEXT_HEADING_MAX = 120
 export const PUBLIC_PAGE_TEXT_BODY_MAX = 2000
 export const PUBLIC_PAGE_IMAGE_CAPTION_MAX = 200
@@ -92,10 +110,58 @@ export function photoPickKey(pick: { folder: string; image: string }): string {
   return `${pick.folder}/${pick.image}`
 }
 
+export const PUBLIC_PAGE_LABEL_MAX = 60
+export const PUBLIC_PAGE_URL_MAX = 500
+export const PUBLIC_PAGE_SHORT_MAX = 160
+/** Most entries in a list block (gallery, questions, logos). */
+export const PUBLIC_PAGE_ITEMS_MAX = 20
+
+/** Project figures a single-figure block can show. */
+export const PUBLIC_PAGE_STAT_METRICS = [
+  'trees',
+  'hectares',
+  'sites',
+  'species',
+  'contributors',
+  'interventions',
+  'monitoringPlots',
+  'survival',
+] as const
+export type PublicPageStatMetric = (typeof PUBLIC_PAGE_STAT_METRICS)[number]
+
 /**
- * What a person supplies for a block: words for `text`, an uploaded image
- * with its caption and alt text for `image`. All plain text, rendered as text
- * nodes.
+ * How a columns block splits its width. The number of parts is the number of
+ * columns, so the ratio is the only place the count is stored.
+ */
+export const PUBLIC_PAGE_COLUMN_RATIOS = [
+  '1-1',
+  '2-1',
+  '1-2',
+  '1-1-1',
+  '2-1-1',
+  '1-2-1',
+  '1-1-2',
+  '1-1-1-1',
+] as const
+export type PublicPageColumnRatio = (typeof PUBLIC_PAGE_COLUMN_RATIOS)[number]
+
+/** One entry in a list block: a gallery photo, a question, a partner logo. */
+export interface PublicPageContentItem {
+  key: string
+  /** Question, logo name, or photo caption. */
+  title?: string
+  /** Answer text. */
+  body?: string
+  /** Uploaded filename, same rule as `image`. */
+  image?: string
+  url?: string
+}
+
+/**
+ * What a person supplies for a block. All plain text, rendered as text nodes.
+ * `body` on the rich text, image-and-text and contact blocks may carry a tiny
+ * markdown subset (bold, italic, links, lists) that `RichText` turns into
+ * React nodes, never into HTML.
  */
 export interface PublicPageBlockContent {
   heading?: string
@@ -105,6 +171,59 @@ export interface PublicPageBlockContent {
   alt?: string
   /** The photos block's chosen photos, in order. Absent means pick automatically. */
   photos?: PublicPagePhotoPick[]
+  /** Button text. */
+  label?: string
+  /** Link or video address. Checked by `safeHref` / `videoEmbedUrl` on render. */
+  url?: string
+  /** Who said a quote. */
+  cite?: string
+  metric?: PublicPageStatMetric
+  /** A custom figure, typed as shown ("12,000", "85%"). */
+  value?: string
+  hint?: string
+  /** Heading level (1 to 3) or spacer height in px. */
+  level?: number
+  size?: number
+  email?: string
+  phone?: string
+  /** Columns block only. */
+  ratio?: PublicPageColumnRatio
+  gap?: number
+  valign?: 'start' | 'center' | 'end'
+  items?: PublicPageContentItem[]
+}
+
+/**
+ * Visual overrides a person sets on one block. Every value is checked and
+ * clamped by `sanitizeBlockStyle` (style.ts) before it reaches the page, so a
+ * stored value can never become free CSS.
+ */
+export interface PublicPageBlockStyle {
+  background?: string
+  text?: string
+  accent?: string
+  /** Uploaded filename, same rule as `image`. */
+  backgroundImage?: string
+  /** Darkening over a background image, 0 to 90 (%). */
+  overlay?: number
+  /** Background, border and corners on the content box instead of the full width. */
+  boxed?: boolean
+  width?: 'narrow' | 'normal' | 'wide' | 'full'
+  align?: 'left' | 'center' | 'right'
+  paddingTop?: number
+  paddingBottom?: number
+  paddingX?: number
+  marginTop?: number
+  marginBottom?: number
+  borderWidth?: number
+  borderColor?: string
+  radius?: number
+  shadow?: 'none' | 'sm' | 'md' | 'lg'
+  /** Zoom on the block, 75 to 150 (%). */
+  scale?: number
+  hideOn?: 'mobile' | 'desktop'
+  /** Lets a button link to this block as `#anchor`. */
+  anchor?: string
 }
 
 /** One block in a saved arrangement. `key` identifies the instance, not the kind. */
@@ -114,6 +233,68 @@ export interface PublicPageBlock {
   variant?: string
   surface?: PublicPageSurface
   content?: PublicPageBlockContent
+  style?: PublicPageBlockStyle
+  /**
+   * The columns block's children, one list per column. One level deep only: a
+   * column never holds another columns block.
+   *
+   * The server applies the same rule (`sanitizePublicPageBlocks`).
+   */
+  columns?: PublicPageBlock[][]
+}
+
+/** A link a person typed, made safe: http(s), mailto, tel, or an in-page `#anchor`. */
+export function safeHref(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const v = value.trim()
+  if (!v || v.length > PUBLIC_PAGE_URL_MAX) return null
+  if (/^#[A-Za-z0-9_-]{1,60}$/.test(v)) return v
+  if (/^mailto:[^\s<>"']+@[^\s<>"']+$/i.test(v)) return v
+  if (/^tel:\+?[0-9 ()-]{3,30}$/i.test(v)) return v
+  try {
+    const url = new URL(v)
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.toString()
+  } catch {
+    // Not a URL. Fall through.
+  }
+  return null
+}
+
+/** True for links that leave the page, which open in a new tab. */
+export function isExternalHref(href: string): boolean {
+  return /^https?:/i.test(href)
+}
+
+/**
+ * A YouTube or Vimeo address turned into its privacy-friendly embed URL.
+ * Only the id is taken from what was typed; the host is always ours to pick,
+ * so a stored value cannot frame an arbitrary site.
+ */
+export function videoEmbedUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  let url: URL
+  try {
+    url = new URL(value.trim())
+  } catch {
+    return null
+  }
+  const host = url.hostname.replace(/^www\.|^m\./, '')
+  const youtubeId = /^[A-Za-z0-9_-]{11}$/
+  if (host === 'youtu.be') {
+    const id = url.pathname.slice(1)
+    return youtubeId.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null
+  }
+  if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    const fromQuery = url.searchParams.get('v')
+    const fromPath = url.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)/)?.[1]
+    const id = fromQuery ?? fromPath ?? ''
+    return youtubeId.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null
+  }
+  if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+    const id = url.pathname.match(/(\d{6,12})/)?.[1]
+    return id ? `https://player.vimeo.com/video/${id}?dnt=1` : null
+  }
+  return null
 }
 
 export type PublicPageLayouts = Partial<Record<PublicPageTheme, PublicPageBlock[]>>

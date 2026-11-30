@@ -1,4 +1,4 @@
-import { defaultVariantFor, resolveLayout } from './layout'
+import { defaultVariantFor, flattenBlocks, resolveLayout } from './layout'
 import type { BlockId, BlockSpec, ThemeConfig } from './themes'
 import type { PublicPageBlock } from './types'
 
@@ -73,7 +73,8 @@ export function embedLayout(
   saved: PublicPageBlock[] | null | undefined,
   ids: EmbedBlockId[],
 ): BlockSpec[] {
-  const page = resolveLayout(theme, saved)
+  // Blocks placed inside columns count too: a widget shows them on their own.
+  const page = flattenBlocks(resolveLayout(theme, saved))
   return ids.map((id) => {
     const onPage = page.find((spec) => spec.id === id)
     return {

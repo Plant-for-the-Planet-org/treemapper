@@ -3,13 +3,16 @@
 import { baseUrl } from '@shared-core/fetchApi/api.url';
 import type { LandmarkType } from './config';
 
+/** A landmark is a single point, or an area drawn as a polygon. */
+export type LandmarkGeometry = GeoJSON.Point | GeoJSON.Polygon;
+
 export interface Landmark {
     uid: string;
     type: LandmarkType;
     name: string;
     description: string | null;
     otherLabel: string | null;
-    location: GeoJSON.Point;
+    location: LandmarkGeometry;
     image: string | null;
     isPrivate: boolean;
     siteUid: string | null;
@@ -24,8 +27,7 @@ export interface LandmarkInput {
     type: LandmarkType;
     description?: string;
     otherLabel?: string;
-    latitude: number;
-    longitude: number;
+    geometry: LandmarkGeometry;
     isPrivate?: boolean;
 }
 

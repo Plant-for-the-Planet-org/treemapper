@@ -124,3 +124,109 @@
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   letter-spacing: normal;
 }
+
+/*
+ * Columns. The wrapper is a size container so the grid stacks on its own
+ * width, not the viewport's: a narrow editor preview stacks like a phone.
+ * Blocks inside a column drop their own page container, because the column
+ * is the container now.
+ */
+.pp-cols-wrap {
+  container-type: inline-size;
+}
+
+.pp-cols {
+  display: grid;
+}
+
+.pp-col {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: calc(var(--pp-gap) * 0.45);
+}
+
+.pp-col .pp-section > div {
+  max-width: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+@container (max-width: 640px) {
+  .pp-cols {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* Alignment set in a block's style also moves flex rows (buttons, figures). */
+.pp-align-center .pp-flex-align {
+  justify-content: center;
+}
+
+.pp-align-right .pp-flex-align {
+  justify-content: flex-end;
+}
+
+.pp-align-center .pp-measure {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.pp-align-right .pp-measure {
+  margin-left: auto;
+}
+
+@media (max-width: 639px) {
+  .pp-hide-mobile {
+    display: none !important;
+  }
+}
+
+@media (min-width: 640px) {
+  .pp-hide-desktop {
+    display: none !important;
+  }
+}
+
+/* Rich text: links and lists inside typed text. */
+.pp-rich a {
+  color: var(--pp-accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pp-rich ul,
+.pp-rich ol {
+  margin: 1rem 0 0;
+  padding-left: 1.4rem;
+}
+
+.pp-rich ul {
+  list-style: disc;
+}
+
+.pp-rich ol {
+  list-style: decimal;
+}
+
+.pp-rich li + li {
+  margin-top: 0.35rem;
+}
+
+.pp-rich-two {
+  columns: 2 320px;
+  column-gap: 2.5rem;
+}
+
+.pp-faq summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.pp-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.pp-faq details[open] .pp-faq-icon {
+  transform: rotate(45deg);
+}

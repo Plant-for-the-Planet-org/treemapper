@@ -285,13 +285,15 @@ export const formInterventionAssignmentEnum = pgEnum('form_intervention_assignme
 
 
 
-const geometryWithGeoJSON = (srid?: number) =>
+// `geometryType` narrows the column (e.g. 'Point') so Postgres refuses any
+// other shape. Defaults to the generic 'Geometry' the older columns use.
+const geometryWithGeoJSON = (srid?: number, geometryType: 'Geometry' | 'Point' = 'Geometry') =>
   customType<{
     data: GeoJSONGeometry
     driverData: string;
   }>({
     dataType() {
-      return srid ? `geometry(Geometry,${srid})` : 'geometry';
+      return srid ? `geometry(${geometryType},${srid})` : 'geometry';
     },
     toDriver(value: any): string {
       if (typeof value === 'object') {
@@ -991,22 +993,25 @@ export const landmarkTypeEnum = pgEnum('landmark_type', [
   'other',
 ]);
 
-// A named point of interest in or near a site: a nursery, a meeting point, a
-// school. Created from the web dashboard, shown as icons on the web and
-// mobile maps. Not an intervention: no capture flow, no approval gating, and
-// editable at any time.
+// A named place in or near a site: a nursery, a meeting point, a school.
+// Either a single point or an area drawn as a polygon (a nursery's fenced
+// plot, a storage yard). Created from the web dashboard, shown on the web
+// and mobile maps. Not an intervention: no capture flow, no approval gating,
+// and editable at any time.
 export const siteLandmark = pgTable('site_landmark', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(),
   projectId: integer('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
-  // Derived: the site whose polygon contains the point, null when the point
-  // sits outside every site polygon (e.g. a nursery beside the site).
+  // Derived: the site whose polygon contains the landmark (for an area, its
+  // ST_PointOnSurface), null when it sits outside every site polygon (e.g. a
+  // nursery beside the site).
   siteId: integer('site_id').references(() => site.id, { onDelete: 'set null' }),
   type: landmarkTypeEnum('type').notNull(),
   name: text('name').notNull(),
   description: text('description'),
   // Free-text label shown when `type` is 'other'.
   otherLabel: text('other_label'),
+  // Point or Polygon only; the CHECK below holds that at the database.
   location: geometryWithGeoJSON(4326)('location').notNull(),
   image: text('image'),
   // Private landmarks must never be served by a public (unauthenticated)
@@ -1022,6 +1027,8 @@ export const siteLandmark = pgTable('site_landmark', {
     .where(sql`deleted_at IS NULL`),
   siteIdx: index('site_landmark_site_idx').on(table.siteId),
   locationIdx: index('site_landmark_location_gist_idx').using('gist', table.location),
+  locationKind: check('site_landmark_location_kind',
+    sql`GeometryType(location) IN ('POINT', 'POLYGON')`),
 }));
 
 

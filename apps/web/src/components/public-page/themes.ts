@@ -1,6 +1,7 @@
 import type {
   PublicPageBlockContent,
   PublicPageBlockId,
+  PublicPageBlockStyle,
   PublicPageSurface,
   PublicPageTheme,
 } from './types'
@@ -47,6 +48,10 @@ export interface BlockSpec {
    * any.
    */
   content?: PublicPageBlockContent
+  /** Per-block visual overrides. Cleaned by `sanitizeBlockStyle`. */
+  style?: PublicPageBlockStyle
+  /** The columns block's children, one list per column. */
+  columns?: BlockSpec[][]
 }
 
 export interface ThemeConfig {

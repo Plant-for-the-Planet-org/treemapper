@@ -13,7 +13,8 @@ import type { PublicPagePhotoFolder } from './types'
  * playful in Academy without a single branch.
  */
 
-export const PP_CONTAINER = 'mx-auto w-full max-w-[1176px] px-6'
+/** Width follows `--pp-container-max`, which a block's own style may set. */
+export const PP_CONTAINER = 'mx-auto w-full max-w-[var(--pp-container-max,1176px)] px-6'
 
 export function Section({
   id,

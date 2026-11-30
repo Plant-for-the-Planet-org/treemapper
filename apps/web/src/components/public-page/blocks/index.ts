@@ -1,8 +1,20 @@
 import type { BlockId } from '../themes'
 import { BadgesBlock } from './BadgesBlock'
+import {
+  ButtonBlock,
+  ColumnsBlock,
+  DividerBlock,
+  HeadingBlock,
+  QuoteBlock,
+  RichTextBlock,
+  SpacerBlock,
+} from './ContentBlocks'
+import { ContactBlock, FaqBlock, LogosBlock } from './EngageBlocks'
+import { CustomStatBlock, StatBlock } from './FigureBlocks'
 import { HeroBlock } from './HeroBlock'
 import { ImageBlock } from './ImageBlock'
 import { MapBlock } from './MapBlock'
+import { GalleryBlock, ImageTextBlock, VideoBlock } from './MediaBlocks'
 import { AnchorNavBlock, DataBlock, DetailSeamBlock, FooterBlock } from './MiscBlocks'
 import { MonitoringBlock } from './MonitoringBlock'
 import { NarrativeBlock } from './NarrativeBlock'
@@ -44,6 +56,21 @@ export const BLOCKS: Record<BlockId, BlockComponent> = {
   data: DataBlock,
   share: ShareBlock,
   footer: FooterBlock,
+  columns: ColumnsBlock,
+  heading: HeadingBlock,
+  richText: RichTextBlock,
+  button: ButtonBlock,
+  quote: QuoteBlock,
+  divider: DividerBlock,
+  spacer: SpacerBlock,
+  video: VideoBlock,
+  gallery: GalleryBlock,
+  imageText: ImageTextBlock,
+  stat: StatBlock,
+  customStat: CustomStatBlock,
+  faq: FaqBlock,
+  logos: LogosBlock,
+  contact: ContactBlock,
 }
 
 export type { BlockComponent, BlockProps } from './types'

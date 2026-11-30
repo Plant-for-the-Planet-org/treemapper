@@ -1,6 +1,7 @@
-// Create / edit form for a landmark. The location itself is never typed here:
-// create gets it from the map click that opened the dialog, and an existing
-// landmark is moved with the panel's Move action.
+// Create / edit form for a landmark. The shape itself is never typed here:
+// create gets it from the map click (a point) or the drawing (an area) that
+// opened the dialog, and an existing landmark is moved or redrawn from the
+// panel.
 import React, { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import type { Landmark } from './api';
+import type { Landmark, LandmarkGeometry } from './api';
+import { cornerCount, isArea, landmarkAreaLabel } from './geometry';
 import { LANDMARK_TYPES, LANDMARK_TYPE_CONFIG, type LandmarkType } from './config';
 
 export interface LandmarkFormValues {
@@ -34,7 +36,7 @@ export interface LandmarkFormValues {
 }
 
 export type LandmarkFormState =
-    | { mode: 'create'; coords: { lat: number; lng: number } }
+    | { mode: 'create'; geometry: LandmarkGeometry }
     | { mode: 'edit'; landmark: Landmark };
 
 const LandmarkFormDialog: React.FC<{
@@ -72,9 +74,8 @@ const LandmarkFormDialog: React.FC<{
 
     if (!state) return null;
 
-    const coords = state.mode === 'create'
-        ? state.coords
-        : { lat: state.landmark.location.coordinates[1], lng: state.landmark.location.coordinates[0] };
+    const geometry = state.mode === 'create' ? state.geometry : state.landmark.location;
+    const area = isArea(geometry);
 
     const canSave = name.trim().length > 0 && (type !== 'other' || otherLabel.trim().length > 0);
 
@@ -100,10 +101,14 @@ const LandmarkFormDialog: React.FC<{
     return (
         <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
             <DialogContent className="sm:max-w-md">
-                <DialogTitle>{state.mode === 'create' ? 'Add landmark' : 'Edit landmark'}</DialogTitle>
+                <DialogTitle>
+                    {state.mode === 'create' ? (area ? 'Add area landmark' : 'Add landmark') : 'Edit landmark'}
+                </DialogTitle>
                 <DialogDescription>
                     {state.mode === 'create'
-                        ? 'Mark a point of interest on the project map, like a nursery or a meeting point.'
+                        ? area
+                            ? 'Name the area you drew, like a nursery plot or a storage yard.'
+                            : 'Mark a point of interest on the project map, like a nursery or a meeting point.'
                         : 'Update the details of this landmark.'}
                 </DialogDescription>
 
@@ -179,8 +184,20 @@ const LandmarkFormDialog: React.FC<{
                     </label>
 
                     <div className="text-xs text-muted-foreground">
-                        Location: <span className="font-mono text-foreground/80">{coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}</span>
-                        {state.mode === 'edit' && <> &middot; use Move on the card to change it</>}
+                        {area ? (
+                            <>
+                                Area: <span className="text-foreground/80">{landmarkAreaLabel(geometry) ?? '-'}</span>
+                                {' '}&middot; {cornerCount(geometry)} corners
+                                {state.mode === 'edit' && <> &middot; use Redraw on the card to change it</>}
+                            </>
+                        ) : (
+                            <>
+                                Location: <span className="font-mono text-foreground/80">
+                                    {geometry.coordinates[1].toFixed(5)}, {geometry.coordinates[0].toFixed(5)}
+                                </span>
+                                {state.mode === 'edit' && <> &middot; use Move on the card to change it</>}
+                            </>
+                        )}
                     </div>
 
                     {error && <p className="text-sm text-destructive">{error}</p>}
@@ -192,7 +209,7 @@ const LandmarkFormDialog: React.FC<{
                     </Button>
                     <Button size="sm" disabled={!canSave || submitting} onClick={handleSubmit}>
                         {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        {state.mode === 'create' ? 'Add landmark' : 'Save changes'}
+                        {state.mode === 'create' ? (area ? 'Add area' : 'Add landmark') : 'Save changes'}
                     </Button>
                 </DialogFooter>
             </DialogContent>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import {
@@ -8,38 +8,134 @@ import {
   DragOverlay,
   PointerSensor,
   closestCenter,
+  pointerWithin,
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
-import type { DragEndEvent, DragOverEvent, DragStartEvent } from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { GripVertical, Layers, Loader2, Lock, Plus, RotateCcw } from 'lucide-react'
+import type {
+  CollisionDetection,
+  DragEndEvent,
+  DragMoveEvent,
+  DragStartEvent,
+} from '@dnd-kit/core'
+import {
+  GripVertical,
+  Layers,
+  Loader2,
+  Lock,
+  Plus,
+  Redo2,
+  RotateCcw,
+  Undo2,
+} from 'lucide-react'
 import { updatePublicPageSettings } from '@shared-core/fetchApi/api.fetch'
-import { BLOCK_CATALOGUE, addBlock, defaultLayout, matchesDefault, moveBlock, removeBlock, reorderBlocks, resolveLayout, toStoredLayout, updateBlock } from '../layout'
+import {
+  BLOCK_CATALOGUE,
+  ROOT_CONTAINER,
+  addBlock,
+  columnContainerId,
+  defaultInsertPoint,
+  defaultLayout,
+  duplicateBlock,
+  findBlock,
+  flattenBlocks,
+  getContainer,
+  locateBlock,
+  matchesDefault,
+  moveBlock,
+  moveBlockTo,
+  removeBlock,
+  resolveLayout,
+  toStoredLayout,
+  updateBlock,
+} from '../layout'
 import { PublicProjectPageView } from '../PublicProjectPageView'
+import { isHexColor } from '../style'
 import { THEMES } from '../themes'
 import type { BlockId, BlockSpec, ThemeConfig } from '../themes'
 import { photoPickKey } from '../types'
 import type { PublicPagePhoto, PublicProjectPage } from '../types'
 import { AddBlockPanel } from './AddBlockPanel'
-import { EditableBlock } from './EditableBlock'
+import { ColumnZone, EditableBlock } from './EditableBlock'
+import type { DropPosition } from './EditableBlock'
+import { Inspector } from './Inspector'
 
 /**
  * The public page preview, and the editor that arranges it.
  *
  * One component for both modes on purpose. The thing being edited is the page
  * itself, so there is no second rendering of it to keep in step: edit mode is
- * the same `PublicProjectPageView` with a wrapper around each block.
+ * the same `PublicProjectPageView` with a wrapper around each block and each
+ * column.
  *
  * What is saved is an **override**, not a copy. A project that has never
  * arranged anything stores nothing and keeps following its theme, and saving
  * an arrangement that happens to match the theme clears the override rather
- * than pinning today's version of it. That is what keeps a theme improvement
- * reaching the pages that never asked to differ.
+ * than pinning today's version of it.
  *
  * Access is the server's call, not this screen's: the preview payload only
  * loads for an owner or admin, and the save goes through the same guard.
  */
+
+const SETTINGS_WIDTH = 380
+const HISTORY_LIMIT = 100
+
+interface HistoryState {
+  blocks: BlockSpec[]
+  past: BlockSpec[][]
+  future: BlockSpec[][]
+  /** A run of changes with the same key is one undo step (typing in one field). */
+  coalesce: string | null
+}
+
+type HistoryAction =
+  | { type: 'set'; blocks: BlockSpec[]; coalesce?: string }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  | { type: 'reset'; blocks: BlockSpec[] }
+
+function historyReducer(state: HistoryState, action: HistoryAction): HistoryState {
+  switch (action.type) {
+    case 'set':
+      if (action.coalesce && action.coalesce === state.coalesce) {
+        return { ...state, blocks: action.blocks, future: [] }
+      }
+      return {
+        blocks: action.blocks,
+        past: [...state.past, state.blocks].slice(-HISTORY_LIMIT),
+        future: [],
+        coalesce: action.coalesce ?? null,
+      }
+    case 'undo': {
+      const previous = state.past[state.past.length - 1]
+      if (!previous) return state
+      return {
+        blocks: previous,
+        past: state.past.slice(0, -1),
+        future: [state.blocks, ...state.future],
+        coalesce: null,
+      }
+    }
+    case 'redo': {
+      const [next, ...rest] = state.future
+      if (!next) return state
+      return { blocks: next, past: [...state.past, state.blocks], future: rest, coalesce: null }
+    }
+    case 'reset':
+      return { blocks: action.blocks, past: [], future: [], coalesce: null }
+  }
+}
+
+type DropState =
+  | { kind: 'block'; key: string; position: DropPosition }
+  | { kind: 'zone'; container: string }
+  | null
+
+interface AddTarget {
+  target: { container: string; index: number } | null
+  where: string
+}
+
 export function LayoutEditor({
   data,
   theme,
@@ -55,17 +151,39 @@ export function LayoutEditor({
 }) {
   const initial = useMemo(() => resolveLayout(theme, data.layout), [theme, data.layout])
 
-  const [blocks, setBlocks] = useState<BlockSpec[]>(initial)
+  const [history, dispatch] = useReducer(historyReducer, {
+    blocks: initial,
+    past: [],
+    future: [],
+    coalesce: null,
+  })
+  const blocks = history.blocks
+  const blocksRef = useRef(blocks)
+  blocksRef.current = blocks
+
   const [savedJson, setSavedJson] = useState(() => JSON.stringify(toStoredLayout(initial)))
   const [editing, setEditing] = useState(false)
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<AddTarget | null>(null)
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
-  const [textOpenKey, setTextOpenKey] = useState<string | null>(null)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [activeKey, setActiveKey] = useState<string | null>(null)
-  const [overKey, setOverKey] = useState<string | null>(null)
+  const [drop, setDrop] = useState<DropState>(null)
+  const dropRef = useRef<DropState>(null)
   const [flashKey, setFlashKey] = useState<string | null>(null)
+
+  // The settings panel sits under the sticky bar, whose height changes with
+  // the add panel and the warnings, so it is measured rather than guessed.
+  const barRef = useRef<HTMLDivElement>(null)
+  const [barHeight, setBarHeight] = useState(56)
+  useEffect(() => {
+    const bar = barRef.current
+    if (!bar) return
+    const observer = new ResizeObserver(() => setBarHeight(bar.getBoundingClientRect().height))
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [])
 
   // Photos chosen in this session. The page payload only resolves choices
   // that were already saved, so without this a newly chosen photo would not
@@ -84,9 +202,16 @@ export function LayoutEditor({
     [data, knownPhotos],
   )
 
-  // A new block lands above the footer, which on a long page is many screens
-  // below the add panel. Without this scroll the click looks like it did
-  // nothing at all, which reads as "adding is broken".
+  const brandColors = useMemo(
+    () =>
+      [data.organization.primaryColor, data.organization.secondaryColor].filter(
+        (color): color is string => isHexColor(color),
+      ),
+    [data.organization],
+  )
+
+  // A new block can land many screens away from the add panel. Without this
+  // scroll the click looks like it did nothing at all.
   useEffect(() => {
     if (!flashKey) return
     document
@@ -96,7 +221,9 @@ export function LayoutEditor({
     return () => window.clearTimeout(timer)
   }, [flashKey])
 
-  const dirty = JSON.stringify(toStoredLayout(blocks)) !== savedJson
+  const storedJson = useMemo(() => JSON.stringify(toStoredLayout(blocks)), [blocks])
+  const dirty = storedJson !== savedJson
+  const totalBlocks = useMemo(() => flattenBlocks(blocks).length, [blocks])
 
   // A layout only exists in this tab until it is saved. Closing the window
   // with changes pending would lose them silently.
@@ -107,12 +234,36 @@ export function LayoutEditor({
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
-
-  const mutate = useCallback((next: BlockSpec[]) => {
-    setBlocks(next)
+  const mutate = useCallback((next: BlockSpec[], coalesce?: string) => {
+    dispatch({ type: 'set', blocks: next, coalesce })
     setStatus(null)
   }, [])
+
+  // Undo and redo from the keyboard. Inside a text field the browser's own
+  // undo is the right one, so those keys are left alone there.
+  useEffect(() => {
+    if (!editing) return
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const typing =
+        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
+      if (event.key === 'Escape' && !typing) {
+        setSelectedKey(null)
+        setAdding(null)
+        return
+      }
+      if (typing || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
+      event.preventDefault()
+      dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editing])
+
+  // A selection that no longer exists (after undo, or a remove) is dropped.
+  useEffect(() => {
+    if (selectedKey && !findBlock(blocks, selectedKey)) setSelectedKey(null)
+  }, [blocks, selectedKey])
 
   const handleSave = useCallback(async () => {
     setSaving(true)
@@ -141,10 +292,12 @@ export function LayoutEditor({
   }, [accessToken, blocks, projectUid, theme])
 
   const discard = useCallback(() => {
-    setBlocks(resolveLayout(theme, data.layout))
-    setSavedJson(JSON.stringify(toStoredLayout(resolveLayout(theme, data.layout))))
+    const original = resolveLayout(theme, data.layout)
+    dispatch({ type: 'reset', blocks: original })
+    setSavedJson(JSON.stringify(toStoredLayout(original)))
     setConfirmDiscard(false)
-    setTextOpenKey(null)
+    setSelectedKey(null)
+    setAdding(null)
     setStatus(null)
     setEditing(false)
   }, [data.layout, theme])
@@ -155,22 +308,147 @@ export function LayoutEditor({
       return
     }
     setEditing(false)
-    setTextOpenKey(null)
+    setSelectedKey(null)
+    setAdding(null)
   }, [dirty])
 
-  const onDragStart = (event: DragStartEvent) => setActiveKey(String(event.active.id))
-  const onDragOver = (event: DragOverEvent) => setOverKey(event.over ? String(event.over.id) : null)
-  const onDragEnd = (event: DragEndEvent) => {
-    const over = event.over ? String(event.over.id) : null
-    const active = String(event.active.id)
-    setActiveKey(null)
-    setOverKey(null)
-    if (over && over !== active) mutate(reorderBlocks(blocks, active, over))
+  const addBlockOfType = (id: BlockId) => {
+    const target = adding?.target ?? defaultInsertPoint(blocks, id, selectedKey)
+    const result = addBlock(blocks, id, theme, target)
+    if (result.blocks === blocks) return
+    mutate(result.blocks)
+    setAdding(null)
+    setFlashKey(result.key)
+    // The new block is selected so its settings are open straight away: a
+    // block with words or images is useless until it has them.
+    setSelectedKey(result.key)
   }
 
-  const activeIndex = activeKey ? blocks.findIndex((block) => block.key === activeKey) : -1
-  const overIndex = overKey ? blocks.findIndex((block) => block.key === overKey) : -1
-  const activeLabel = activeIndex >= 0 ? BLOCK_CATALOGUE[blocks[activeIndex].id].label : null
+  const removeByKey = (key: string) => {
+    if (selectedKey === key) setSelectedKey(null)
+    mutate(removeBlock(blocks, key))
+  }
+
+  const duplicateByKey = (key: string) => {
+    const result = duplicateBlock(blocks, key)
+    if (!result.key) return
+    mutate(result.blocks)
+    setFlashKey(result.key)
+    setSelectedKey(result.key)
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Drag and drop                                                            */
+  /* ------------------------------------------------------------------------ */
+
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+
+  /**
+   * Which drop target the pointer means. The deepest one wins: a block inside
+   * a column beats the column, which beats the columns block around it. A
+   * block that only belongs on the page (opening, footer, columns) only sees
+   * page-level targets, so a columns block can never land inside itself.
+   */
+  const collision: CollisionDetection = useCallback((args) => {
+    const activeId = String(args.active.id)
+    const active = findBlock(blocksRef.current, activeId)
+    const rootOnly = active ? Boolean(BLOCK_CATALOGUE[active.id].rootOnly) : false
+
+    const candidates = args.droppableContainers.filter((droppable) => {
+      if (String(droppable.id) === activeId) return false
+      const target = droppable.data.current as { container?: string } | undefined
+      if (!target?.container) return false
+      if (rootOnly && target.container !== ROOT_CONTAINER) return false
+      if (target.container.startsWith(`${activeId}::`)) return false
+      return true
+    })
+
+    const rank = (id: string | number) => {
+      const target = candidates.find((droppable) => droppable.id === id)?.data.current as
+        | { kind?: string; container?: string }
+        | undefined
+      if (target?.kind === 'block' && target.container !== ROOT_CONTAINER) return 0
+      if (target?.kind === 'zone') return 1
+      return 2
+    }
+
+    const within = pointerWithin({ ...args, droppableContainers: candidates })
+    if (within.length) return [...within].sort((a, b) => rank(a.id) - rank(b.id))
+
+    return closestCenter({
+      ...args,
+      droppableContainers: candidates.filter(
+        (droppable) =>
+          (droppable.data.current as { container?: string } | undefined)?.container ===
+          ROOT_CONTAINER,
+      ),
+    })
+  }, [])
+
+  const updateDrop = (next: DropState) => {
+    const current = dropRef.current
+    const same =
+      (current === null && next === null) ||
+      (current?.kind === 'block' &&
+        next?.kind === 'block' &&
+        current.key === next.key &&
+        current.position === next.position) ||
+      (current?.kind === 'zone' && next?.kind === 'zone' && current.container === next.container)
+    if (same) return
+    dropRef.current = next
+    setDrop(next)
+  }
+
+  const onDragStart = (event: DragStartEvent) => {
+    setActiveKey(String(event.active.id))
+    setAdding(null)
+  }
+
+  const onDragMove = (event: DragMoveEvent) => {
+    const over = event.over
+    if (!over) return updateDrop(null)
+    const target = over.data.current as { kind?: string; container?: string } | undefined
+    if (target?.kind === 'zone' && target.container) {
+      return updateDrop({ kind: 'zone', container: target.container })
+    }
+    // Above or below the middle of the block under the pointer decides which
+    // side of it the dragged block lands.
+    const start = event.activatorEvent as PointerEvent
+    const pointerY = (start?.clientY ?? 0) + event.delta.y
+    const middle = over.rect.top + over.rect.height / 2
+    updateDrop({ kind: 'block', key: String(over.id), position: pointerY < middle ? 'before' : 'after' })
+  }
+
+  const endDrag = () => {
+    setActiveKey(null)
+    dropRef.current = null
+    setDrop(null)
+  }
+
+  const onDragEnd = (event: DragEndEvent) => {
+    const target = dropRef.current
+    const active = String(event.active.id)
+    endDrag()
+    if (!target) return
+
+    if (target.kind === 'zone') {
+      const list = getContainer(blocks, target.container)
+      if (list) mutate(moveBlockTo(blocks, active, target.container, list.length))
+      return
+    }
+    if (target.key === active) return
+    const at = locateBlock(blocks, target.key)
+    if (!at) return
+    mutate(moveBlockTo(blocks, active, at.container, at.index + (target.position === 'after' ? 1 : 0)))
+  }
+
+  const activeSpec = activeKey ? findBlock(blocks, activeKey) : null
+  const selectedSpec = selectedKey ? findBlock(blocks, selectedKey) : null
+  const showSettings = editing && Boolean(selectedSpec)
+
+  /* ------------------------------------------------------------------------ */
+  /* Render                                                                   */
+  /* ------------------------------------------------------------------------ */
 
   const page = (
     <PublicProjectPageView
@@ -180,30 +458,61 @@ export function LayoutEditor({
       fontClassName={fontClassName}
       wrapBlock={
         editing
-          ? (spec, node, index) => (
-              <EditableBlock
-                spec={spec}
-                index={index}
-                total={blocks.length}
-                dropBefore={overIndex === index && activeIndex > index}
-                dropAfter={overIndex === index && activeIndex < index}
-                onMove={(key, offset) => mutate(moveBlock(blocks, key, offset))}
-                onRemove={(key) => {
-                  if (textOpenKey === key) setTextOpenKey(null)
-                  mutate(removeBlock(blocks, key))
-                }}
-                onVariant={(key, variant) => mutate(updateBlock(blocks, key, { variant }))}
-                onContent={(key, content) => mutate(updateBlock(blocks, key, { content }))}
-                textOpen={textOpenKey === spec.key}
-                onToggleText={setTextOpenKey}
-                flash={flashKey === spec.key}
-                accessToken={accessToken}
-                projectUid={projectUid}
-                onPhotosKnown={rememberPhotos}
-              >
-                {node}
-              </EditableBlock>
-            )
+          ? (spec, node) => {
+              const key = spec.key as string
+              const at = locateBlock(blocks, key)
+              return (
+                <EditableBlock
+                  spec={spec}
+                  container={at?.container ?? ROOT_CONTAINER}
+                  index={at?.index ?? 0}
+                  total={at?.length ?? 1}
+                  drop={drop?.kind === 'block' && drop.key === key ? drop.position : null}
+                  selected={selectedKey === key}
+                  flash={flashKey === key}
+                  onSelect={(next) => {
+                    setSelectedKey(next)
+                    setAdding(null)
+                  }}
+                  onMove={(moveKey, offset) => mutate(moveBlock(blocks, moveKey, offset))}
+                  onRemove={removeByKey}
+                  onDuplicate={BLOCK_CATALOGUE[spec.id].repeatable ? duplicateByKey : null}
+                  onAddAfter={(afterKey) => {
+                    const place = locateBlock(blocks, afterKey)
+                    if (!place) return
+                    setAdding({
+                      target: { container: place.container, index: place.index + 1 },
+                      where: `It goes below ${BLOCK_CATALOGUE[spec.id].label}.`,
+                    })
+                  }}
+                >
+                  {node}
+                </EditableBlock>
+              )
+            }
+          : undefined
+      }
+      wrapColumn={
+        editing
+          ? (section, column, children) => {
+              const id = columnContainerId(section.key as string, column)
+              const list = section.columns?.[column] ?? []
+              return (
+                <ColumnZone
+                  id={id}
+                  empty={list.length === 0}
+                  active={drop?.kind === 'zone' && drop.container === id}
+                  onAdd={() =>
+                    setAdding({
+                      target: { container: id, index: list.length },
+                      where: `It goes into column ${column + 1}.`,
+                    })
+                  }
+                >
+                  {children}
+                </ColumnZone>
+              )
+            }
           : undefined
       }
     />
@@ -211,7 +520,7 @@ export function LayoutEditor({
 
   return (
     <>
-      <div className="sticky top-0 z-30 bg-[#15201b] text-[0.8125rem] text-[#f4f6f4]">
+      <div ref={barRef} className="sticky top-0 z-40 bg-[#15201b] text-[0.8125rem] text-[#f4f6f4]">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-3">
           {editing ? (
             <>
@@ -220,7 +529,7 @@ export function LayoutEditor({
                 Arranging {theme.label}
               </span>
               <span className="text-[#9fb0a4]">
-                {blocks.length} blocks
+                {totalBlocks} blocks
                 {dirty ? ' · unsaved changes' : ''}
               </span>
 
@@ -231,12 +540,43 @@ export function LayoutEditor({
               ) : null}
 
               <div className="ml-auto flex flex-wrap items-center gap-2">
-                <BarButton onClick={() => setAdding((open) => !open)} active={adding}>
+                <BarButton
+                  onClick={() => dispatch({ type: 'undo' })}
+                  disabled={!history.past.length}
+                  label="Undo (Ctrl or Cmd + Z)"
+                >
+                  <Undo2 size={13} />
+                </BarButton>
+                <BarButton
+                  onClick={() => dispatch({ type: 'redo' })}
+                  disabled={!history.future.length}
+                  label="Redo (Shift + Ctrl or Cmd + Z)"
+                >
+                  <Redo2 size={13} />
+                </BarButton>
+                <BarButton
+                  onClick={() =>
+                    setAdding((open) =>
+                      open
+                        ? null
+                        : {
+                            target: null,
+                            where: selectedSpec
+                              ? `It goes after ${BLOCK_CATALOGUE[selectedSpec.id].label}.`
+                              : 'It lands above the footer.',
+                          },
+                    )
+                  }
+                  active={Boolean(adding)}
+                >
                   <Plus size={13} />
                   Add a block
                 </BarButton>
                 <BarButton
-                  onClick={() => mutate(defaultLayout(theme))}
+                  onClick={() => {
+                    setSelectedKey(null)
+                    mutate(defaultLayout(theme))
+                  }}
                   disabled={matchesDefault(theme, blocks)}
                 >
                   <RotateCcw size={13} />
@@ -281,7 +621,7 @@ export function LayoutEditor({
                 ) : null}
                 <BarButton primary onClick={() => setEditing(true)}>
                   <Layers size={13} />
-                  Arrange blocks
+                  Edit page
                 </BarButton>
                 <span className="flex items-center gap-1.5 text-[#9fb0a4]">
                   <Lock size={12} />
@@ -305,54 +645,72 @@ export function LayoutEditor({
         {editing && adding ? (
           <AddBlockPanel
             blocks={blocks}
-            onAdd={(id: BlockId) => {
-              const next = addBlock(blocks, id, theme)
-              mutate(next)
-              // A text block is useless until it has words in it, so open its
-              // editor straight away rather than leaving an empty frame that
-              // renders nothing on the page.
-              const added = next.find((block) => !blocks.some((old) => old.key === block.key))
-              if (added) setFlashKey(added.key as string)
-              if (added && (BLOCK_CATALOGUE[id].editableText || BLOCK_CATALOGUE[id].editableImage)) {
-                setTextOpenKey(added.key as string)
-              }
-            }}
-            onClose={() => setAdding(false)}
+            where={adding.where}
+            intoColumn={Boolean(adding.target && adding.target.container !== ROOT_CONTAINER)}
+            onAdd={addBlockOfType}
+            onClose={() => setAdding(null)}
           />
         ) : null}
       </div>
 
       {editing ? (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragStart={onDragStart}
-          onDragOver={onDragOver}
-          onDragEnd={onDragEnd}
-          onDragCancel={() => {
-            setActiveKey(null)
-            setOverKey(null)
-          }}
+        <div
+          style={showSettings ? { paddingRight: SETTINGS_WIDTH } : undefined}
+          className="max-sm:!pr-0"
+          onClick={() => setSelectedKey(null)}
         >
-          <SortableContext
-            items={blocks.map((block) => block.key as string)}
-            strategy={verticalListSortingStrategy}
+          <DndContext
+            sensors={sensors}
+            collisionDetection={collision}
+            onDragStart={onDragStart}
+            onDragMove={onDragMove}
+            onDragEnd={onDragEnd}
+            onDragCancel={endDrag}
           >
             {page}
-          </SortableContext>
 
-          <DragOverlay dropAnimation={null}>
-            {activeLabel ? (
-              <span className="inline-flex items-center gap-2 rounded-full bg-[#15201b] px-3.5 py-2 text-[0.8125rem] font-medium text-[#f4f6f4] shadow-lg">
-                <GripVertical size={14} />
-                {activeLabel}
-              </span>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
+            <DragOverlay dropAnimation={null}>
+              {activeSpec ? (
+                <span className="inline-flex items-center gap-2 rounded-full bg-[#15201b] px-3.5 py-2 text-[0.8125rem] font-medium text-[#f4f6f4] shadow-lg">
+                  <GripVertical size={14} />
+                  {BLOCK_CATALOGUE[activeSpec.id].label}
+                </span>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        </div>
       ) : (
         page
       )}
+
+      {showSettings && selectedSpec ? (
+        <div
+          className="fixed bottom-0 right-0 z-30 w-full shadow-[-8px_0_24px_rgba(0,0,0,0.08)] sm:w-[380px]"
+          style={{ top: barHeight }}
+        >
+          <div className="h-full">
+            <Inspector
+              key={selectedSpec.key}
+              spec={selectedSpec}
+              theme={theme}
+              brandColors={brandColors}
+              accessToken={accessToken}
+              projectUid={projectUid}
+              onChange={(changes, coalesce) =>
+                mutate(updateBlock(blocks, selectedSpec.key as string, changes), coalesce)
+              }
+              onClose={() => setSelectedKey(null)}
+              onDuplicate={
+                BLOCK_CATALOGUE[selectedSpec.id].repeatable
+                  ? () => duplicateByKey(selectedSpec.key as string)
+                  : null
+              }
+              onRemove={() => removeByKey(selectedSpec.key as string)}
+              onPhotosKnown={rememberPhotos}
+            />
+          </div>
+        </div>
+      ) : null}
     </>
   )
 }
@@ -363,18 +721,22 @@ function BarButton({
   disabled,
   primary,
   active,
+  label,
 }: {
   children: ReactNode
   onClick: () => void
   disabled?: boolean
   primary?: boolean
   active?: boolean
+  label?: string
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
+      title={label}
+      aria-label={label}
       className={[
         'inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[0.8125rem] font-medium',
         primary
