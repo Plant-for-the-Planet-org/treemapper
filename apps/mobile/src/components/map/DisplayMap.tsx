@@ -27,7 +27,13 @@ import { RootStackParamList } from 'src/types/type/navigation.type'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
 
-const DisplayMap = () => {
+interface Props {
+  // Bumped by the locate button. The camera no longer follows every GPS tick,
+  // so this is the only thing that re-centres after the first fix.
+  recenterRequest?: number
+}
+
+const DisplayMap = ({ recenterRequest = 0 }: Props) => {
   const realm = useRealm()
   const [overlayGeoJSON, setOverlayGeoJSON] = useState({
     type: 'FeatureCollection',
@@ -97,15 +103,37 @@ const DisplayMap = () => {
   }, [MapBounds])
 
 
-  useEffect(() => {
-    if (currentUserLocation && cameraRef.current !== null) {
-      handleCamera()
-    }
-  }, [currentUserLocation])
+  // Centre on the user once, on the first usable fix.
+  //
+  // This used to run on every change of currentUserLocation, which the shared
+  // GPS watch dispatches about once a second (distanceInterval is 0 on
+  // purpose, see useLocationPermission). Each tick started a new easeTo, so
+  // any pan the user made was pulled back to their position within a second.
+  // After the first fix the camera belongs to the user; the locate button is
+  // the way back, through recenterRequest below.
+  const hasAutoCenteredRef = useRef(false)
 
   useEffect(() => {
+    if (hasAutoCenteredRef.current || !cameraRef.current) return
+    if (!currentUserLocation || currentUserLocation[0] === 0) return
+    hasAutoCenteredRef.current = true
+    handleCamera()
+  }, [currentUserLocation])
+
+  // An explicit press of the locate button.
+  useEffect(() => {
+    if (!recenterRequest || !cameraRef.current) return
+    hasAutoCenteredRef.current = true
+    handleCamera()
+  }, [recenterRequest])
+
+  // Maplibre's own position stream, used only as a seed before the app's GPS
+  // watch has a fix. It is continuous too, so it must stop once centred.
+  useEffect(() => {
+    if (hasAutoCenteredRef.current) return
     if (!initialPosition || !cameraRef.current) return
     if (currentUserLocation?.[0] === 0 && MapBounds.bounds.length === 0) {
+      hasAutoCenteredRef.current = true
       cameraRef.current.easeTo({
         center: [initialPosition.coords.longitude, initialPosition.coords.latitude],
         zoom: 15,

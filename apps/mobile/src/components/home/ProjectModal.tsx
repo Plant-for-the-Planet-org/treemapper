@@ -339,9 +339,15 @@ const ProjectModal = (props: Props) => {
       const parsedGeometry = JSON.parse(currentProjectData.geometry)
 
       if (!projectSite.siteId || projectSite.siteId === 'other') {
-        // Use project geometry
+        // Use project geometry. A project's geometry is usually a Point (its
+        // location), sometimes a Polygon or MultiPolygon, so take the bounds
+        // of the whole geometry. Picking coordinates[0] only worked for a
+        // Polygon: on a Point it is the bare longitude and the helper threw.
         if (parsedGeometry && parsedGeometry.coordinates) {
-          updateMapBoundsForGeometry('', parsedGeometry.coordinates[0])
+          const bounds = bbox(parsedGeometry)
+          if (bounds.length === 4 && bounds.every(Number.isFinite)) {
+            dispatch(updateMapBounds({ bounds, key: 'DISPLAY_MAP' }))
+          }
         }
       } else {
         // Use site geometry
@@ -360,7 +366,7 @@ const ProjectModal = (props: Props) => {
     } catch (error) {
       console.error("Error processing project geometry:", error)
     }
-  }, [currentProject.projectId, projectSite.siteId, updateMapBoundsForGeometry])
+  }, [currentProject.projectId, projectSite.siteId, updateMapBoundsForGeometry, dispatch])
 
   // Empty project list component
   const emptyProjectListRender = () => (
