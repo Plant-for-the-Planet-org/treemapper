@@ -18,6 +18,7 @@ const HomeMapView = () => {
 
   const [showFilterModal, setShowFilterModal] = useState(false)
   const [showProjectModal, setShowProjectModal] = useState(false)
+  const [recenterRequest, setRecenterRequest] = useState(0)
   const { showCarousel, mainMapView } = useSelector(
     (state: RootState) => state.displayMapState,
   )
@@ -47,9 +48,9 @@ const HomeMapView = () => {
           toggleProjectModal={toggleProjectModal}
         />
       )}
-      <DisplayMap />
+      <DisplayMap recenterRequest={recenterRequest} />
       <SatelliteIconWrapper />
-      <UserlocationMarker low stopAutoFocus={true} />
+      <UserlocationMarker low stopAutoFocus={true} onLocate={() => setRecenterRequest(n => n + 1)} />
       <FilterModal
         isVisible={showFilterModal}
         toggleModal={toggleFilterModal}

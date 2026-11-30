@@ -142,7 +142,8 @@ const SideBarList = (props: Props) => {
       label: "Delete Account",
       screen: 'DeleteAccount',
       icon: <View style={styles.binIconWrapper}><BinIcon width={15} height={15} fill={'#fff'} /></View>,
-      visible: true,
+      // There is no account to delete when signed out.
+      visible: isLoggedIn,
       key: 'delete'
     },
     {
