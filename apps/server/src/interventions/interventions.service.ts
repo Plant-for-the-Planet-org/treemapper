@@ -50,6 +50,13 @@ import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 import { InferInsertModel, InferSelectModel } from 'drizzle-orm';
 
+// Drops the `private` group from an intervention's metadata jsonb. Anything
+// that is not a plain object is returned as is.
+function stripPrivateMetadata(metadata: unknown): unknown {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata;
+  const { private: _private, ...rest } = metadata as Record<string, unknown>;
+  return rest;
+}
 
 
 // DTO for ownership transfer request
@@ -1528,6 +1535,7 @@ export class InterventionsService {
           isPrivate: intervention.isPrivate,
           flag: intervention.flag,
           flagReason: intervention.flagReason,
+          metadata: intervention.metadata,
           createdAt: intervention.createdAt,
           updatedAt: intervention.updatedAt,
         },
@@ -1781,6 +1789,11 @@ export class InterventionsService {
         isPrivate: interventionData.isPrivate,
         flag: interventionData.flag || false,
         flagReason: interventionData.flagReason,
+        // `metadata.private` is for owners and admins only, the same rule as
+        // `user.email` below; contributors get `app` and `public`.
+        metadata: isAdmin
+          ? interventionData.metadata
+          : stripPrivateMetadata(interventionData.metadata),
         hasRecords,
         species: interventionSpeciesList,
         trees: treesArray,

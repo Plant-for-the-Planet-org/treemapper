@@ -37,6 +37,7 @@ import EditSpeciesModal from './SpeciesEditModal';
 import OwenrshipTransfer from './OwnershipTransferModal';
 import EditInterventionModal from './EditInterventionModal';
 import SatelliteCountModal from './SatelliteCountModal';
+import { InterventionMetadata } from './InterventionMetadata';
 import { useSatelliteCount } from '@/lib/satellite-count/useSatelliteCount';
 import { extractPolygon } from '@/lib/satellite-count/mercator';
 
@@ -552,16 +553,7 @@ export const InterventionDetails = ({
           <DetailRow label="Last updated">{displayDate(intervention.updatedAt)}</DetailRow>
         </div>
 
-        {intervention.metadata && (
-          <div className="mt-6 pt-6 border-t border-border">
-            <h4 className="font-medium text-foreground mb-3">Raw Metadata</h4>
-            <div className="bg-muted/40 rounded-lg p-4 max-h-60 overflow-y-auto">
-              <pre className="text-xs text-muted-foreground whitespace-pre-wrap">
-                {JSON.stringify(intervention.metadata, null, 2)}
-              </pre>
-            </div>
-          </div>
-        )}
+        <InterventionMetadata metadata={intervention.metadata} />
       </CollapsibleSection>
 
       {/* Modals */}
