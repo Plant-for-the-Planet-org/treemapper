@@ -38,6 +38,7 @@ import useInterventionTour, { useTourAction } from 'src/hooks/useInterventionTou
 import { TOUR_TARGETS, TOUR_STEPS } from 'src/utils/tour/interventionTour'
 import GarminGpsButton from './GarminGpsButton'
 import { scaleSize } from 'src/utils/constants/mixins'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -91,6 +92,7 @@ const PointMarkerMap = (props: Props) => {
 
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
 
   const { species_required, is_multi_species, has_sample_trees } = setUpIntervention(interventionKey)
   const [mapRender, setMapRender] = useState(false)
@@ -150,6 +152,7 @@ const PointMarkerMap = (props: Props) => {
     useCallback(() => {
       setSelectedCoordinate(null)
       setOutOfBoundary(false)
+      water.checkPin(null)
       // Let the next tree in the loop get its own auto-centre and pin from the
       // next fix, which is at most a second away while this screen is mounted.
       hasAutoPlacedRef.current = false
@@ -290,6 +293,7 @@ const PointMarkerMap = (props: Props) => {
   // the user sees is what gets saved. Shared by tap and GPS-button flows.
   const placePin = (coords: [number, number]) => {
     setSelectedCoordinate(coords)
+    water.checkPin(coords)
     if (has_sample_trees && geoJSON) {
       const validMarker = isPointInPolygon(coords, geoJSON)
       const validSampleTree = handleMarkerValidation(coords)
@@ -355,6 +359,8 @@ const PointMarkerMap = (props: Props) => {
           attribution={false}
           onPress={handleMapPress}
           onDidFinishLoadingMap={!mapRender ? handleCameraViewChange : null}
+          onRegionDidChange={water.retry}
+          onDidFinishRenderingMapFully={water.retry}
           mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
           <Camera ref={cameraRef} maxZoom={18} />
           <UserLocation heading minDisplacement={1} />
@@ -376,7 +382,7 @@ const PointMarkerMap = (props: Props) => {
             sampleTreeData={tree_details} />}
           {selectedCoordinate && (
             <Marker lngLat={selectedCoordinate} anchor="bottom">
-              <MapPin fill={outOfBoundary ? Colors.LIGHT_RED : Colors.NEW_PRIMARY} />
+              <MapPin fill={outOfBoundary || water.isWater ? Colors.LIGHT_RED : Colors.NEW_PRIMARY} />
             </Marker>
           )}
         </Map>
@@ -395,7 +401,7 @@ const PointMarkerMap = (props: Props) => {
       <TourTarget id={TOUR_TARGETS.POINT_CONFIRM} style={styles.btnContainer}>
         <CustomButton
           label={i18next.t('label.tree_map_marking_btn')}
-          pressHandler={checkForAccuracy}
+          pressHandler={() => water.confirmPin(checkForAccuracy)}
           loading={submitting}
           disable={submitting || outOfBoundary || !selectedCoordinate}
         />
@@ -410,6 +416,7 @@ const PointMarkerMap = (props: Props) => {
         onPressSecondaryBtn={handleRejectAccuracyAlert}
         showSecondaryButton={true}
       />
+      {water.modal}
     </View>
   )
 }

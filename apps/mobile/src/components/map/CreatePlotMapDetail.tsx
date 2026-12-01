@@ -26,6 +26,7 @@ import { TourTarget } from '@wrack/react-native-tour-guide'
 import useMonitoringPlotTour from 'src/hooks/useMonitoringPlotTour'
 import { useTourAction } from 'src/hooks/useTourController'
 import { PLOT_TOUR_STEPS, PLOT_TOUR_TARGETS } from 'src/utils/tour/monitoringPlotTour'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -51,6 +52,7 @@ const CreatePlotMapDetail = (props: Props) => {
   const { showNewDimensionModal, isEdit, plot_shape, radius, length, width, plotId, initialPolygon, isMarking, plantId, plantedTrees } = props
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
   const currentUserLocation = useSelector(
     (state: RootState) => state.gpsState.user_location,
   )
@@ -172,6 +174,10 @@ const CreatePlotMapDetail = (props: Props) => {
   // the on-screen button has always done.
   const handleContinuePress = async (coordinate?: [number, number]) => {
     const centerCoordinates = coordinate ?? (await mapRef.current.getCenter())
+    await water.guard(centerCoordinates, () => drawPlotAt(centerCoordinates))
+  }
+
+  const drawPlotAt = (centerCoordinates: number[]) => {
     let updatedCoords = []
     if (plot_shape === 'CIRCULAR') {
       updatedCoords = getCircularCoords(centerCoordinates)
@@ -212,6 +218,10 @@ const CreatePlotMapDetail = (props: Props) => {
       toast.show('Selected point is close to already existing point')
       return
     }
+    await water.guard(centerCoordinates, () => savePlantLocation(centerCoordinates))
+  }
+
+  const savePlantLocation = async (centerCoordinates: number[]) => {
     // updatePlotPlantLocation refuses a synced plant (it is read-only on device);
     // only navigate on a real update so we don't pretend a blocked edit succeeded.
     if (submitting) return
@@ -424,6 +434,7 @@ const CreatePlotMapDetail = (props: Props) => {
           />
         </View>
       ) : null}
+      {water.modal}
     </View>
   );
 }

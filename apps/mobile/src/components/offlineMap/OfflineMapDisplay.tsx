@@ -21,6 +21,11 @@ import { TourTarget } from '@wrack/react-native-tour-guide'
 import useOfflineMapTour from 'src/hooks/useOfflineMapTour'
 import { useTourAction } from 'src/hooks/useTourController'
 import { OFFLINE_TOUR_STEPS, OFFLINE_TOUR_TARGETS } from 'src/utils/tour/offlineMapTour'
+import {
+  VECTOR_PACK_MAX_ZOOM,
+  VECTOR_PACK_MIN_ZOOM,
+  waterCheckStyleUrl,
+} from 'src/utils/map/waterCheck'
 
 
 
@@ -88,6 +93,29 @@ const OfflineMapDisplay = () => {
     }
   }
 
+  // The satellite pack holds photos only, and the water check reads land and
+  // water shapes from the vector basemap. A second, small pack saves those
+  // for the same area so the check works offline there. Best effort: it runs
+  // in the background, and the area still works for mapping if it fails.
+  // Tagged with the satellite pack's id so deleting the area deletes it too.
+  const downloadWaterCheckTiles = (parentId: string, bounds: LngLatBounds) => {
+    try {
+      OfflineManager.createPack(
+        {
+          mapStyle: waterCheckStyleUrl(),
+          minZoom: VECTOR_PACK_MIN_ZOOM,
+          maxZoom: VECTOR_PACK_MAX_ZOOM,
+          bounds,
+          metadata: { waterCheckFor: parentId },
+        },
+        () => { },
+        () => { },
+      ).catch(() => { })
+    } catch {
+      // The style file could not be written. Nothing to clean up.
+    }
+  }
+
   const onPressDownloadArea = async () => {
     // Last step of the walkthrough, so this closes the tour rather than
     // advancing it. It has to close here: the download runs behind a
@@ -111,6 +139,7 @@ const OfflineMapDisplay = () => {
         (o, s) => { progressListener(o, s, placeName, o.id) },
         errorListener,
       );
+      downloadWaterCheckTiles(pack.id, visibleBounds)
     } catch (err) {
       setIsLoaderShow(false);
     }

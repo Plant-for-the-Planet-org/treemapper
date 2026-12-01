@@ -32,6 +32,7 @@ import SatelliteLayer from 'assets/mapStyle/satelliteView'
 import MapPin from 'assets/images/svg/MapPin.svg'
 import UserLocationIcon from 'assets/images/svg/UserLocationIcon.svg'
 import UndoIcon from 'assets/images/svg/UndoIcon.svg'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
@@ -53,6 +54,7 @@ const PlannedTreeLocationView = () => {
   const [selectedCoordinate, setSelectedCoordinate] = useState<[number, number] | null>(null)
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
   const seeded = useRef(false)
   // The pin's location when the screen opened. Lets "Undo" snap back to it after
   // a stray tap, without re-reading Realm.
@@ -237,7 +239,9 @@ const PlannedTreeLocationView = () => {
             if (e?.nativeEvent?.userInteraction) {
               userPanned.current = true
             }
+            water.retry()
           }}
+          onDidFinishRenderingMapFully={water.retry}
           mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
           <Camera ref={cameraRef} maxZoom={18} />
           <UserLocation heading={true} minDisplacement={1} />
@@ -258,7 +262,7 @@ const PlannedTreeLocationView = () => {
           )}
           {selectedCoordinate && (
             <Marker lngLat={selectedCoordinate} anchor="bottom">
-              <MapPin fill={Colors.NEW_PRIMARY} />
+              <MapPin fill={water.isWater ? Colors.LIGHT_RED : Colors.NEW_PRIMARY} />
             </Marker>
           )}
         </Map>
@@ -283,10 +287,11 @@ const PlannedTreeLocationView = () => {
       <CustomButton
         label="Save Location"
         containerStyle={styles.btnContainer}
-        pressHandler={confirmLocation}
+        pressHandler={() => water.confirmPin(confirmLocation)}
         disable={!selectedCoordinate}
       />
       <InfoModal isVisible={showInfoModal} toggleModal={setShowInfoModal} />
+      {water.modal}
       <LocationPermissionModal />
     </SafeAreaView>
   )

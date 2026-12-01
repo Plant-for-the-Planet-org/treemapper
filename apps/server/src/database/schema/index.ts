@@ -2395,3 +2395,65 @@ export const patrolRelations = relations(patrol, ({ one, many }) => ({
 export const patrolPhotoRelations = relations(patrolPhoto, ({ one }) => ({
   patrol: one(patrol, { fields: [patrolPhoto.patrolId], references: [patrol.id] }),
 }));
+
+// A human-reviewed tree count from satellite imagery (web "Satellite Count").
+// The analysis service (treemapper-analysis) proposes points; a person rejects
+// wrong ones and adds missed ones, and saving writes one row here.
+//
+// History, not a single value: every save is a new row and the newest live row
+// is the current count, so counts from different imagery dates can be compared
+// over time. It deliberately does NOT touch intervention.total_tree_count:
+// that is the field count, TreeMatch's matching capacity and what reports sum,
+// and an AI-assisted estimate must not silently replace it.
+//
+// The four counts are derived on the server from `points`, never taken from
+// the client.
+export const interventionSatelliteCount = pgTable('intervention_satellite_count', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  interventionId: integer('intervention_id').notNull().references(() => intervention.id, { onDelete: 'cascade' }),
+  createdById: integer('created_by_id').notNull().references(() => user.id, { onDelete: 'restrict' }),
+  // final = aiDetected - aiRejected + manualAdded
+  finalCount: integer('final_count').notNull(),
+  aiDetected: integer('ai_detected').notNull().default(0),
+  aiRejected: integer('ai_rejected').notNull().default(0),
+  manualAdded: integer('manual_added').notNull().default(0),
+  // "<model>@<version>" as the analysis service reports it, and the confidence
+  // threshold the user ran it with. Both change the count, so both are kept.
+  model: text('model').notNull(),
+  minScore: doublePrecision('min_score').notNull(),
+  analysisJobId: text('analysis_job_id'),
+  // When the satellite imagery was taken (from the Esri metadata), which is
+  // what the count describes, as opposed to when it was reviewed.
+  imageryDate: timestamp('imagery_date', { withTimezone: true }),
+  imageryRelease: text('imagery_release'),
+  groundResolutionM: doublePrecision('ground_resolution_m'),
+  aoiAreaHa: doublePrecision('aoi_area_ha'),
+  // Reviewed points, compact: [{ lon, lat, source: 'ai'|'manual',
+  // status: 'confirmed'|'rejected', score, crownDiameterM, aiId }].
+  // Rejected AI points are kept so a later edit can restore them.
+  points: jsonb('points').notNull(),
+  // The analysis service's summary and warnings, and the imagery capture
+  // details (zoom, bounds, release), kept as sent for audit and re-review.
+  analysis: jsonb('analysis').notNull(),
+  imagery: jsonb('imagery').notNull(),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  interventionCreatedIdx: index('intervention_satellite_count_intervention_idx')
+    .on(table.interventionId, table.createdAt)
+    .where(sql`deleted_at IS NULL`),
+  countsNonNegative: check('intervention_satellite_count_counts_non_negative',
+    sql`final_count >= 0 AND ai_detected >= 0 AND ai_rejected >= 0 AND manual_added >= 0`),
+  countsConsistent: check('intervention_satellite_count_counts_consistent',
+    sql`ai_rejected <= ai_detected AND final_count = ai_detected - ai_rejected + manual_added`),
+  minScoreRange: check('intervention_satellite_count_min_score_range',
+    sql`min_score > 0 AND min_score < 1`),
+}));
+
+export const interventionSatelliteCountRelations = relations(interventionSatelliteCount, ({ one }) => ({
+  intervention: one(intervention, { fields: [interventionSatelliteCount.interventionId], references: [intervention.id] }),
+  createdBy: one(user, { fields: [interventionSatelliteCount.createdById], references: [user.id] }),
+}));

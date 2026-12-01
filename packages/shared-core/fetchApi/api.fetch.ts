@@ -1321,6 +1321,43 @@ export const deletePatrol = async (token: string, projectUid: string, patrolUid:
   return result
 }
 
+// Human-reviewed satellite tree counts of an intervention. Every save adds a
+// new current count; earlier ones stay as history. Saving never changes the
+// intervention's own tree count.
+const satelliteCountsUri = (projectUid: string, interventionUid: string) =>
+  `${getUrlApi.satelliteCounts}/projects/${projectUid}/interventions/${interventionUid}`
+
+export const getSatelliteCounts = async (token: string, projectUid: string, interventionUid: string) => {
+  const result = await fetchGetCall(satelliteCountsUri(projectUid, interventionUid), token)
+  return result
+}
+
+/** The current count with its points; `data` is null when none is saved. */
+export const getLatestSatelliteCount = async (token: string, projectUid: string, interventionUid: string) => {
+  const result = await fetchGetCall(`${satelliteCountsUri(projectUid, interventionUid)}/latest`, token)
+  return result
+}
+
+export const saveSatelliteCount = async (
+  token: string,
+  projectUid: string,
+  interventionUid: string,
+  collection: unknown,
+) => {
+  const result = await fetchPostCall(satelliteCountsUri(projectUid, interventionUid), collection, token)
+  return result
+}
+
+export const deleteSatelliteCount = async (
+  token: string,
+  projectUid: string,
+  interventionUid: string,
+  countUid: string,
+) => {
+  const result = await fetchDeleteCall(`${satelliteCountsUri(projectUid, interventionUid)}/${countUid}`, token)
+  return result
+}
+
 // List a project's plot groups with their member plots.
 export const getMonitoringPlotGroups = async (token: string, projectUid: string) => {
   const uri = `${getUrlApi.monitoringPlots}/projects/${projectUid}/groups`

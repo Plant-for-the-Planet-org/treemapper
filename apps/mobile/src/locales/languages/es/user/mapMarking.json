@@ -21,5 +21,9 @@
   "continue": "Continuar",
   "location_service": "Servicio de ubicación",
   "location_service_message": "La configuración de la ubicación no es correcta. Por favor, asegúrate de que has dado permiso de localización a la aplicación y has activado el GPS",
-  "cancel": "Cancelar"
+  "cancel": "Cancelar",
+  "point_in_water": "El punto está en el agua",
+  "point_in_water_message": "Este punto parece estar en un lago, un río o el mar. Revisa la ubicación. Si plantas en el agua, como manglares, puedes mantenerlo.",
+  "fix_location": "Corregir ubicación",
+  "keep_anyway": "Mantener igual"
 }

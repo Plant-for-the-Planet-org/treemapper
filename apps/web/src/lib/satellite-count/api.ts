@@ -8,6 +8,14 @@ export const ANALYSIS_API_URL = (
   process.env.NEXT_PUBLIC_TREE_ANALYSIS_API_URL || 'http://localhost:8000'
 ).replace(/\/+$/, '');
 
+/**
+ * Satellite Count is shown only where a tree-count service is configured.
+ * Read at build time like every NEXT_PUBLIC_* var: a deployment without it
+ * (heroku.yml does not set it) keeps the feature hidden, so users never get a
+ * button that cannot reach a backend.
+ */
+export const SATELLITE_COUNT_ENABLED = !!process.env.NEXT_PUBLIC_TREE_ANALYSIS_API_URL;
+
 export type JobState = 'queued' | 'running' | 'succeeded' | 'failed';
 
 export interface AnalysisSummary {

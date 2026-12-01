@@ -156,9 +156,13 @@ export default function SatelliteCountReview({
   });
 
   const save = async () => {
+    if (!projectUid) {
+      toast.error('Could not save: the project is not known.');
+      return;
+    }
     setSaving(true);
     try {
-      await persistReview(interventionUid, buildCollection());
+      await persistReview(projectUid, interventionUid, buildCollection());
       clearPendingJob(interventionUid);
       setDirty(false);
       setEditing(false);

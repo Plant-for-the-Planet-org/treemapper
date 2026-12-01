@@ -37,6 +37,7 @@ import { TourTarget } from '@wrack/react-native-tour-guide'
 import useMultiTreeTour from 'src/hooks/useMultiTreeTour'
 import { useTourAction } from 'src/hooks/useTourController'
 import { MULTI_TOUR_STEPS, MULTI_TOUR_TARGETS } from 'src/utils/tour/multiTreeTour'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -123,6 +124,7 @@ const PolygonMarkerMap = (props: Props) => {
 
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
   const [mapRender, setMapRender] = useState(false)
   // What the camera should frame after a recovery: the marked corners, or the
   // walked route when there is one. A ref, not state, because the map's load
@@ -391,7 +393,9 @@ const PolygonMarkerMap = (props: Props) => {
       setCloseLoopModal(true)
       return
     }
-    await addCoordinate(corner)
+    // After the close-loop question on purpose: closing on corner A reuses a
+    // corner that was already checked.
+    await water.guard(corner, () => addCoordinate(corner))
   }
 
   const onSelectLocation = async () => {
@@ -589,20 +593,24 @@ const PolygonMarkerMap = (props: Props) => {
       return
     }
     if (centerCoordinates.length !== 0) {
-      const { coordinates } = makeInterventionGeoJson('Point', [centerCoordinates], '')
-      const result = await updateInterventionLocation(form_id, { type: 'Point', coordinates: coordinates }, false)
-      if (!result) {
-        errorHaptic()
-        showToast('Error occurred while updating location')
-        return
-      }
-      committedRef.current = true
-      clearOwnerDrafts(form_id)
-      if (species_required) {
-        navigation.navigate('ManageSpecies', { manageSpecies: false, id: form_id })
-      } else {
-        navigation.navigate('DynamicForm', { id: form_id })
-      }
+      await water.guard(centerCoordinates, () => savePointLocation(centerCoordinates))
+    }
+  }
+
+  const savePointLocation = async (centerCoordinates: number[]) => {
+    const { coordinates } = makeInterventionGeoJson('Point', [centerCoordinates], '')
+    const result = await updateInterventionLocation(form_id, { type: 'Point', coordinates: coordinates }, false)
+    if (!result) {
+      errorHaptic()
+      showToast('Error occurred while updating location')
+      return
+    }
+    committedRef.current = true
+    clearOwnerDrafts(form_id)
+    if (species_required) {
+      navigation.navigate('ManageSpecies', { manageSpecies: false, id: form_id })
+    } else {
+      navigation.navigate('DynamicForm', { id: form_id })
     }
   }
 
@@ -799,6 +807,7 @@ const PolygonMarkerMap = (props: Props) => {
       }
       {!isTracking && <UserlocationMarker high={coordinates.length === 0 && intervention_key === 'multi-tree-registration'} stopAutoFocus={true} onLocate={() => setRecenterRequest(n => n + 1)} />
       }
+      {water.modal}
       <AlertModal
         visible={closeLoopModal}
         heading={"Back at corner A"}

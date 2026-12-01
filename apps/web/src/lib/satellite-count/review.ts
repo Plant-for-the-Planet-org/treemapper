@@ -1,10 +1,19 @@
 /**
  * Review model and persistence for satellite tree counts.
  *
- * Persistence is browser-local for now (localStorage, keyed by intervention).
- * `persistReview` is the single place to switch to the TreeMapper API once an
- * endpoint exists for storing the reviewed GeoJSON on the intervention.
+ * A saved review lives on the TreeMapper server (table
+ * intervention_satellite_count, routes under /satellite-counts). Every save
+ * adds a new current count and keeps the earlier ones as history; it never
+ * changes the intervention's own tree count. Only the in-flight analysis job
+ * is kept in localStorage, because it points at the analysis service, not at
+ * anything the server stores.
  */
+import {
+  deleteSatelliteCount,
+  getLatestSatelliteCount,
+  saveSatelliteCount,
+} from '@shared-core/fetchApi/api.fetch';
+import { useAuthStore } from '@/stores/auth-store';
 import type { AnalysisResult, AnalysisSummary } from './api';
 import type { BBox } from './mercator';
 import type { ImageryMetadata } from './wayback';
@@ -58,6 +67,8 @@ export interface ReviewedCollection {
   type: 'FeatureCollection';
   metadata: {
     version: 1;
+    /** set by the server on a saved count */
+    count_uid?: string;
     intervention_uid: string;
     intervention_hid?: string;
     project_uid?: string;
@@ -177,8 +188,10 @@ const round7 = (v: number) => Math.round(v * 1e7) / 1e7;
 // ---------------------------------------------------------------------------
 
 const JOB_KEY = (uid: string) => `treemapper:satellite-count:job:${uid}`;
-const REVIEW_KEY = (uid: string) => `treemapper:satellite-count:review:${uid}`;
 export const CHANGE_EVENT = 'treemapper:satellite-count-changed';
+
+const notify = (uid: string) =>
+  window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: { uid } }));
 
 const read = <T,>(key: string): T | null => {
   try {
@@ -194,24 +207,50 @@ const write = (key: string, value: unknown, uid: string) => {
     if (value === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, JSON.stringify(value));
   } catch (err) {
-    console.error('Could not store satellite count', err);
+    console.error('Could not store the satellite count job', err);
     throw new Error('Could not save in this browser (storage is full or blocked).');
   }
-  window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: { uid } }));
+  notify(uid);
 };
 
 export const loadPendingJob = (uid: string) => read<PendingJob>(JOB_KEY(uid));
 export const savePendingJob = (uid: string, job: PendingJob) => write(JOB_KEY(uid), job, uid);
 export const clearPendingJob = (uid: string) => write(JOB_KEY(uid), null, uid);
 
-export const loadReview = (uid: string) => read<ReviewedCollection>(REVIEW_KEY(uid));
+interface Envelope<T> { statusCode: number; message?: string; data: T }
 
-/** Store the reviewed count. Swap the body for an API call when available. */
-export async function persistReview(uid: string, fc: ReviewedCollection): Promise<void> {
-  write(REVIEW_KEY(uid), fc, uid);
+const token = () => {
+  const t = useAuthStore.getState().accessToken;
+  if (!t) throw new Error('You are signed out. Please sign in again.');
+  return t;
+};
+
+const unwrap = <T,>(res: Envelope<T>, fallback: string): T => {
+  // success is always statusCode 200 in the body, whatever the HTTP code
+  if (res?.statusCode !== 200) throw new Error(res?.message || fallback);
+  return res.data;
+};
+
+/** The current saved count of an intervention, or null if none is saved. */
+export async function loadReview(projectUid: string, uid: string): Promise<ReviewedCollection | null> {
+  const res = await getLatestSatelliteCount(token(), projectUid, uid);
+  return unwrap<ReviewedCollection | null>(res, 'Could not load the saved satellite count') ?? null;
 }
 
-export const clearReview = (uid: string) => write(REVIEW_KEY(uid), null, uid);
+/** Save a reviewed count on the server. It becomes the current count. */
+export async function persistReview(projectUid: string, uid: string, fc: ReviewedCollection): Promise<ReviewedCollection> {
+  const res = await saveSatelliteCount(token(), projectUid, uid, fc);
+  const saved = unwrap<ReviewedCollection>(res, 'Could not save the satellite count');
+  notify(uid);
+  return saved;
+}
+
+/** Delete one saved count; the one saved before it becomes current again. */
+export async function deleteReview(projectUid: string, uid: string, countUid: string): Promise<void> {
+  const res = await deleteSatelliteCount(token(), projectUid, uid, countUid);
+  unwrap(res, 'Could not delete the satellite count');
+  notify(uid);
+}
 
 export function downloadGeoJSON(fc: ReviewedCollection, filename: string) {
   const blob = new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json' });

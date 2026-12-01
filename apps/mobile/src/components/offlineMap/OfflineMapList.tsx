@@ -18,8 +18,25 @@ const OfflineMapList = () => {
   const allData = useQuery(RealmSchema.OfflineMap, data => {
     return data
   })
+  // Each area also has a small vector pack for the water check, tagged with
+  // the satellite pack's id (see OfflineMapDisplay). Areas saved before that
+  // existed simply have none.
+  const deleteWaterCheckPacks = async (parentId: string) => {
+    try {
+      const packs = await OfflineManager.getPacks()
+      for (const pack of packs) {
+        if (pack.metadata?.waterCheckFor === parentId) {
+          await OfflineManager.deletePack(pack.id)
+        }
+      }
+    } catch {
+      // Leaves a few MB behind at worst; never blocks the delete.
+    }
+  }
+
   const handleDelete = async (item: any) => {
     await OfflineManager.invalidatePack(item.name)
+    await deleteWaterCheckPacks(item.name)
     await deleteOfflineMap(item)
     setDeleteData(null)
   }

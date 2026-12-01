@@ -22,5 +22,9 @@
   "location_service": "Location Service",
   "location_service_message": "Location settings are not satisfied. Please make sure you have given location permission to the app and turned on GPS",
   "cancel": "Cancel",
-  "need_location_permission_to_continue": "You need to give location permission to continue."
+  "need_location_permission_to_continue": "You need to give location permission to continue.",
+  "point_in_water": "Point is in water",
+  "point_in_water_message": "This point looks like it is in a lake, river or the sea. Please check the location. If you are planting in water, like mangroves, you can keep it.",
+  "fix_location": "Fix Location",
+  "keep_anyway": "Keep Anyway"
 }

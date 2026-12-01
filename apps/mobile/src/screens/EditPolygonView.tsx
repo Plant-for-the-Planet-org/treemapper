@@ -20,6 +20,7 @@ import { RealmSchema } from 'src/types/enum/db.enum'
 import { InterventionData } from 'src/types/interface/slice.interface'
 import { useRealm } from '@realm/react'
 import MapMarkersOverlay from 'src/components/map/MapMarkersOverlay'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
@@ -34,6 +35,7 @@ const EditPolygonMap = () => {
     const { updateInterventionLocation } = useInterventionManagement()
     const cameraRef = useRef<CameraRef>(null)
     const mapRef = useRef<MapRef>(null)
+    const water = useWaterCheck(mapRef)
     const [coordinates, setCoordinates] = useState([])
     const toast = useToast();
 
@@ -125,11 +127,16 @@ const EditPolygonMap = () => {
         if (!checkValidDistance) {
             return
         }
-        updatedCoordinates[index] = coords
-        if (index === 0) {
-            updatedCoordinates[updatedCoordinates.length - 1] = coords
-        }
-        setCoordinates(updatedCoordinates)
+        // Dragging a corner into water is asked about like adding one. "Fix
+        // location" leaves the stored corner where it was, as the 0.1 m rule
+        // above does.
+        await water.guard(coords, () => {
+            updatedCoordinates[index] = coords
+            if (index === 0) {
+                updatedCoordinates[updatedCoordinates.length - 1] = coords
+            }
+            setCoordinates(updatedCoordinates)
+        })
         // setHistory((prev) => {
         //     return [...prev, {
         //         coords: coords,
@@ -181,6 +188,7 @@ const EditPolygonMap = () => {
                     labelStyle={styles.normalLabel}
                 />
             </View>
+            {water.modal}
         </SafeAreaView>
     )
 }

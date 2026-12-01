@@ -29,6 +29,7 @@ import { SITE_TOUR_STEPS, SITE_TOUR_TARGETS } from 'src/utils/tour/createSiteTou
 import AlertModal from '../common/AlertModal'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
@@ -78,6 +79,7 @@ const SiteCreationMap = (props: Props) => {
 
     const cameraRef = useRef<CameraRef>(null)
     const mapRef = useRef<MapRef>(null)
+    const water = useWaterCheck(mapRef)
     const restoredCoordsRef = useRef<[number, number][]>([])
     // Which project the points on screen are saved under. A site can be drawn
     // before a project is picked, so the drawing starts life unassigned and
@@ -277,6 +279,10 @@ const SiteCreationMap = (props: Props) => {
             return
         }
         const corner = coordinate as [number, number]
+        await water.guard(corner, () => addCorner(corner))
+    }
+
+    const addCorner = async (corner: [number, number]) => {
         const checkValidDistance = await checkIsValidMarker(corner, [...coordinates])
         setLineError(checkValidDistance !== 'ok')
         if (checkValidDistance !== 'ok') {
@@ -468,6 +474,7 @@ const SiteCreationMap = (props: Props) => {
                 onPressPrimaryBtn={() => setRejectReason(null)}
                 showSecondaryButton={false}
             />
+            {water.modal}
         </View>
     )
 }
