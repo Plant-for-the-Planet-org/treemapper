@@ -28,7 +28,7 @@ import {
  * that search engines will index, which is not a contributor's decision to
  * make.
  */
-@ApiTags('Public page')
+@ApiTags('Impact Page')
 @Controller('projects/:id/public-page')
 export class PublicPageSettingsController {
   constructor(private readonly publicPageService: PublicPageService) {}
@@ -36,25 +36,25 @@ export class PublicPageSettingsController {
   @Get('settings')
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
-  @ApiOperation({ summary: "Read a project's public page settings" })
+  @ApiOperation({ summary: "Read a project's Impact Page settings" })
   async getSettings(
     @Membership() membership: ProjectGuardResponse,
   ): Promise<SuccessResponse<PublicPageSettings> | ErrorResponse> {
     const settings = await this.publicPageService.getSettings(membership.projectId);
-    return ResponseUtil.fetched(settings, 'Public page settings retrieved', 'public_page_settings_fetched');
+    return ResponseUtil.fetched(settings, 'Impact Page settings retrieved', 'public_page_settings_fetched');
   }
 
   @Patch('settings')
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
-  @ApiOperation({ summary: "Change a project's public page settings" })
+  @ApiOperation({ summary: "Change a project's Impact Page settings" })
   @SwaggerApiResponse({ status: 200, description: 'Returns the settings as stored' })
   async updateSettings(
     @Membership() membership: ProjectGuardResponse,
     @Body() dto: PublicPageSettingsDto,
   ): Promise<SuccessResponse<PublicPageSettings> | ErrorResponse> {
     const settings = await this.publicPageService.updateSettings(membership.projectId, dto);
-    return ResponseUtil.updated(settings, 'Public page settings updated', 'public_page_settings_updated');
+    return ResponseUtil.updated(settings, 'Impact Page settings updated', 'public_page_settings_updated');
   }
 
   /**
@@ -68,7 +68,7 @@ export class PublicPageSettingsController {
   @Get('photos')
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
-  @ApiOperation({ summary: 'List photos that can be chosen for the public page (owner or admin)' })
+  @ApiOperation({ summary: 'List photos that can be chosen for the Impact Page (owner or admin)' })
   async listPhotos(
     @Membership() membership: ProjectGuardResponse,
     @Query('offset') offsetRaw?: string,
@@ -95,7 +95,7 @@ export class PublicPageSettingsController {
   @Get('preview')
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
-  @ApiOperation({ summary: 'Render data for a public page preview (owner or admin)' })
+  @ApiOperation({ summary: 'Render data for an Impact Page preview (owner or admin)' })
   @SwaggerApiResponse({ status: 200, description: 'The page payload, whether or not it is published' })
   @SwaggerApiResponse({ status: 403, description: 'Not an owner or admin of this project' })
   async getPreview(

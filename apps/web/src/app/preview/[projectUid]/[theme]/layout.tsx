@@ -10,7 +10,7 @@ import type { ReactNode } from 'react'
  * that happens to find the link.
  */
 export const metadata: Metadata = {
-  title: 'Public page preview',
+  title: 'Impact Page preview',
   robots: { index: false, follow: false, nocache: true, noarchive: true, nosnippet: true },
 }
 

@@ -281,7 +281,7 @@ export function LayoutEditor({
       setStatus({
         kind: 'ok',
         text: payload
-          ? 'Layout saved. The public page updates within five minutes.'
+          ? 'Layout saved. The Impact Page updates within five minutes.'
           : 'Back to the theme default. Nothing is overridden now.',
       })
     } catch {

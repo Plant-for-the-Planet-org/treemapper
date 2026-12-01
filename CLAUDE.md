@@ -591,6 +591,14 @@ A project can publish a one-page, unauthenticated summary of its work at
 `/p/:slug` (the project uid also resolves). Built on
 `feature/public-dashboard`.
 
+**Users call it the "Impact Page"; the code calls it the public page.** Every
+string a person reads (settings tab, editor, preview, product page, Swagger
+tags) says "Impact Page". Identifiers, file and folder names, URLs (`/p/`,
+`/embed/`, `/api/public-page/*`), response `code` strings and the stored
+`project.metadata.publicPage` key keep the old name on purpose: renaming them
+would break saved settings, shared links and API clients. Use "Impact Page" in
+any new copy.
+
 - **Opt in is explicit and off by default.** The switch is
   `project.metadata.publicPage.enabled`, read through
   `resolvePublicPageSettings` in

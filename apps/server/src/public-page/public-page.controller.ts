@@ -20,7 +20,7 @@ import { PublicProjectPage } from './public-page.types';
  * `/api/external/*` returns legacy-shaped intervention data, and
  * `/api/v1/public/*` is per-project API-key access.
  */
-@ApiTags('Public page')
+@ApiTags('Impact Page')
 @Controller('public-page')
 @Public()
 @UseGuards(IpRateLimitGuard)
@@ -29,9 +29,9 @@ export class PublicPageController {
   constructor(private readonly publicPageService: PublicPageService) {}
 
   @Get(':slugOrUid')
-  @ApiOperation({ summary: 'Aggregate data for a project public page (public)' })
-  @SwaggerApiResponse({ status: 200, description: 'Returns everything the public page renders' })
-  @SwaggerApiResponse({ status: 404, description: 'No project, or its public page is switched off' })
+  @ApiOperation({ summary: 'Aggregate data for a project Impact Page (public)' })
+  @SwaggerApiResponse({ status: 200, description: 'Returns everything the Impact Page renders' })
+  @SwaggerApiResponse({ status: 404, description: 'No project, or its Impact Page is switched off' })
   async getPublicPage(
     @Param('slugOrUid') slugOrUid: string,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -43,7 +43,7 @@ export class PublicPageController {
       // single origin hit, and stale-while-revalidate keeps the edge warm
       // while it refetches. Aligned with the service's own 5-minute cache.
       reply.header('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
-      return ResponseUtil.fetched(data, 'Public page retrieved successfully', 'public_page_fetched');
+      return ResponseUtil.fetched(data, 'Impact Page retrieved successfully', 'public_page_fetched');
     } catch (error: any) {
       // A project whose page is off answers exactly like one that does not
       // exist, so the endpoint cannot be used to enumerate private projects.

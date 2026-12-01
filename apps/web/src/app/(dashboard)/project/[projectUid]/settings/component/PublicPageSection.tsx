@@ -104,7 +104,7 @@ export const PublicPageSection = ({
         const result = await getPublicPageSettings(accessToken, projectUid)
         if (active && result?.data) setSettings({ ...DEFAULTS, ...result.data })
       } catch {
-        if (active) toast.error('Could not load the public page settings.')
+        if (active) toast.error('Could not load the Impact Page settings.')
       } finally {
         if (active) setLoading(false)
       }
@@ -195,13 +195,13 @@ export const PublicPageSection = ({
       <Card className="py-0 gap-0 overflow-hidden">
         <div className="px-5 py-4 flex items-center gap-2.5 border-b border-border">
           <Globe size={14} className="text-primary" />
-          <h3 className="text-sm font-semibold text-foreground">Public page</h3>
+          <h3 className="text-sm font-semibold text-foreground">Impact Page</h3>
         </div>
 
         <div className="p-5 space-y-5">
           <div className="flex items-start justify-between gap-6">
             <div className="space-y-1">
-              <Label className="text-sm font-medium">Publish a public page</Label>
+              <Label className="text-sm font-medium">Publish the Impact Page</Label>
               <p className="text-xs text-muted-foreground max-w-[60ch]">
                 Anyone with the link can see this project&apos;s totals, species, survival rates,
                 site boundaries and field photos. Search engines can index it.
@@ -216,7 +216,7 @@ export const PublicPageSection = ({
                   return
                 }
                 setConfirmPublish(false)
-                save({ enabled: false }, 'Public page taken down.')
+                save({ enabled: false }, 'Impact Page taken down.')
               }}
             />
           </div>
@@ -241,7 +241,7 @@ export const PublicPageSection = ({
                       disabled={saving}
                       onClick={() => {
                         setConfirmPublish(false)
-                        save({ enabled: true }, 'Public page is live.')
+                        save({ enabled: true }, 'Impact Page is live.')
                       }}
                     >
                       {saving ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : null}
@@ -443,7 +443,7 @@ export const PublicPageSection = ({
             <div className="space-y-1">
               <Label className="text-sm font-medium">Name the contributors</Label>
               <p className="text-xs text-muted-foreground max-w-[60ch]">
-                Off by default. Joining a project is not consent to appear on a public page, so ask
+                Off by default. Joining a project is not consent to appear on a public Impact Page, so ask
                 your team first. Members who marked their profile private are left out either way.
               </p>
             </div>
@@ -543,7 +543,7 @@ function EmbedCard({ slug, enabled }: { slug: string; enabled: boolean }) {
       <div className="p-5 space-y-5">
         <p className="text-xs text-muted-foreground max-w-[60ch]">
           Show part of this page as a widget on any website, such as your own or a partner&apos;s.
-          It uses the same theme and the same data as the public page, updates on its own, and
+          It uses the same theme and the same data as the Impact Page, updates on its own, and
           disappears if you take the page down.
         </p>
 
@@ -632,7 +632,7 @@ function EmbedCard({ slug, enabled }: { slug: string; enabled: boolean }) {
           <Alert>
             <AlertTriangle size={14} />
             <AlertDescription>
-              The widget shows nothing until the public page is live. You can copy the code now
+              The widget shows nothing until the Impact Page is live. You can copy the code now
               and publish the page later.
             </AlertDescription>
           </Alert>

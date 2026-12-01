@@ -693,7 +693,7 @@ const NAV_ITEMS = [
   { id: 'general', label: 'General settings', icon: Settings },
   { id: 'location', label: 'Location', icon: MapPin },
   { id: 'features', label: 'Features', icon: Shield },
-  { id: 'public-page', label: 'Public page', icon: Globe },
+  { id: 'public-page', label: 'Impact Page', icon: Globe },
   { id: 'danger', label: 'Danger zone', icon: Trash2, danger: true },
 ]
 
@@ -1035,7 +1035,7 @@ const ProjectSettings = () => {
         <Alert className="rounded-none border-x-0 border-t-0">
           <Lock />
           <AlertDescription>
-            This project belongs to the platform workspace, so its settings are read-only{isProjectOwnerAdmin ? ', except the public page' : ''}.
+            This project belongs to the platform workspace, so its settings are read-only{isProjectOwnerAdmin ? ', except the Impact Page' : ''}.
             {isProjectOwnerAdmin
               ? ' You can edit them only while the project is in review.'
               : ' Only the platform workspace owner can change them.'}

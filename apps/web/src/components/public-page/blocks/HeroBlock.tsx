@@ -56,7 +56,7 @@ function Masthead({ data, copy }: Pick<BlockProps, 'data' | 'copy'>) {
             className="text-[0.6875rem] uppercase tracking-[0.09em]"
             style={{ color: 'var(--pp-muted)' }}
           >
-            Public project page
+            Impact Page
           </span>
         </div>
       </div>

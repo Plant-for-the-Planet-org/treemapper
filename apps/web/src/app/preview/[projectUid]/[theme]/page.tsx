@@ -92,7 +92,7 @@ export default function PublicPagePreview({
   }
 
   if (state === 'denied') {
-    return <Panel title="You cannot preview this project" body="Only an owner or admin of this project can see its public page before it is published." />
+    return <Panel title="You cannot preview this project" body="Only an owner or admin of this project can see its Impact Page before it is published." />
   }
 
   if (state === 'missing') {

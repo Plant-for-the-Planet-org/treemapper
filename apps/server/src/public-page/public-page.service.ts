@@ -272,7 +272,7 @@ export class PublicPageService {
     }
 
     this.logger.log(
-      `Public page settings for project ${projectId}: enabled=${next.enabled} theme=${next.theme} names=${next.showContributorNames}`,
+      `Impact Page settings for project ${projectId}: enabled=${next.enabled} theme=${next.theme} names=${next.showContributorNames}`,
     );
 
     return next;

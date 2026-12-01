@@ -35,7 +35,7 @@ const FAQS = [
   },
   {
     q: 'Who owns the data collected in TreeMapper?',
-    a: 'You do. Your records stay yours and can be exported in full as GeoJSON or CSV at any time, or pulled through the public API. You decide what is published on a public project page and what stays private to your team.',
+    a: 'You do. Your records stay yours and can be exported in full as GeoJSON or CSV at any time, or pulled through the public API. You decide what is published on your Impact Page and what stays private to your team.',
   },
   {
     q: 'Can TreeMapper track tree survival rate?',

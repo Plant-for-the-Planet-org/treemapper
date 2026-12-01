@@ -470,7 +470,7 @@ export class PublicPageLayoutsDto {
  */
 export class PublicPageSettingsDto {
   @ApiPropertyOptional({
-    description: 'Whether the public page is live. Off by default on every project.',
+    description: 'Whether the Impact Page is live. Off by default on every project.',
   })
   @IsOptional()
   @IsBoolean()
@@ -492,7 +492,7 @@ export class PublicPageSettingsDto {
   @ApiPropertyOptional({
     nullable: true,
     description:
-      'Cover image for the public page: a filename from the presign upload (folder "project"). Send null to go back to the automatic cover.',
+      'Cover image for the Impact Page: a filename from the presign upload (folder "project"). Send null to go back to the automatic cover.',
   })
   @IsOptional()
   @IsString()
