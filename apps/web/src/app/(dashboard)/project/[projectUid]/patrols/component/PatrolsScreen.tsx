@@ -1,0 +1,364 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Camera, Clock, Footprints, Loader2, Route, Trash2, Users } from 'lucide-react';
+import { toast } from 'react-toastify';
+import { useToken } from '@/context/useTokenContext';
+import { deletePatrol, getPatrolDetail, getProjectPatrols } from '@shared-core/fetchApi/api.fetch';
+import { isProjectAdmin } from '@/lib/projectAccess';
+import { cdnUrl } from '@/lib/cdn';
+import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import PatrolMap from './PatrolMap';
+import {
+  formatDateTime,
+  formatDistance,
+  formatDuration,
+  formatTime,
+  PatrolDetail,
+  PatrolListItem,
+  PatrolTotals,
+} from './types';
+
+const RANGES = {
+  '7': 'Last 7 days',
+  '30': 'Last 30 days',
+  '90': 'Last 90 days',
+  all: 'All time',
+} as const;
+type RangeKey = keyof typeof RANGES;
+
+const PAGE_SIZE = 25;
+
+// The shared fetch helpers never throw: a failed call comes back as an
+// envelope with a non-200 statusCode (see customFetch.ts). Success is always
+// statusCode 200 in the body, whatever the HTTP code.
+const failed = (res: { statusCode?: number } | null | undefined) => !res || res.statusCode !== 200;
+
+const fromDate = (range: RangeKey) =>
+  range === 'all' ? undefined : new Date(Date.now() - Number(range) * 24 * 60 * 60 * 1000).toISOString();
+
+interface Props {
+  projectUid: string;
+  role: string;
+}
+
+const PatrolsScreen = ({ projectUid, role }: Props) => {
+  const { accessToken } = useToken();
+  const token = accessToken || '';
+  const canManage = isProjectAdmin(role);
+
+  const [range, setRange] = useState<RangeKey>('30');
+  const [patrols, setPatrols] = useState<PatrolListItem[]>([]);
+  const [totals, setTotals] = useState<PatrolTotals | null>(null);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [detail, setDetail] = useState<PatrolDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [selectedPhotoUid, setSelectedPhotoUid] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadList = useCallback(
+    async (nextPage: number) => {
+      if (!token || !projectUid) return;
+      setLoading(true);
+      try {
+        const res = await getProjectPatrols(token, projectUid, {
+          page: nextPage,
+          limit: PAGE_SIZE,
+          from: fromDate(range),
+        });
+        if (failed(res)) throw new Error(res?.message);
+        const data = res?.data;
+        const rows: PatrolListItem[] = Array.isArray(data?.patrols) ? data.patrols : [];
+        setPatrols((prev) => (nextPage === 1 ? rows : [...prev, ...rows]));
+        setTotals(data?.totals ?? null);
+        setHasMore(rows.length === PAGE_SIZE);
+        setPage(nextPage);
+        if (nextPage === 1) setSelectedUid((cur) => (cur && rows.some((r) => r.uid === cur) ? cur : rows[0]?.uid ?? null));
+      } catch {
+        toast.error('Could not load patrols');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [token, projectUid, range],
+  );
+
+  useEffect(() => {
+    loadList(1);
+  }, [loadList]);
+
+  useEffect(() => {
+    if (!selectedUid || !token) {
+      setDetail(null);
+      return;
+    }
+    let cancelled = false;
+    setDetailLoading(true);
+    setSelectedPhotoUid(null);
+    getPatrolDetail(token, projectUid, selectedUid)
+      .then((res) => {
+        if (cancelled) return;
+        if (failed(res)) {
+          setDetail(null);
+          toast.error('Could not load the patrol');
+          return;
+        }
+        setDetail(res.data ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Could not load the patrol');
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedUid, token, projectUid]);
+
+  const handleDelete = async () => {
+    if (!detail) return;
+    setDeleting(true);
+    try {
+      const res = await deletePatrol(token, projectUid, detail.uid);
+      if (failed(res)) throw new Error(res?.message);
+      toast.success('Patrol deleted');
+      setConfirmDelete(false);
+      setSelectedUid(null);
+      loadList(1);
+    } catch {
+      toast.error('Could not delete the patrol');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const kpis = useMemo(
+    () => [
+      { icon: Route, label: 'Patrols', value: totals ? String(totals.count) : '-' },
+      { icon: Footprints, label: 'Distance', value: totals ? formatDistance(totals.distanceMeters) : '-' },
+      { icon: Clock, label: 'Time on patrol', value: totals ? formatDuration(totals.durationSeconds) : '-' },
+      { icon: Users, label: 'People', value: totals ? String(totals.walkers) : '-' },
+    ],
+    [totals],
+  );
+
+  return (
+    <div className="flex h-full w-full flex-col gap-4 overflow-auto p-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="rounded-xl bg-green-50 p-2">
+            <Route size={20} className="text-[#007A49]" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold leading-tight text-gray-900">Patrols</h1>
+            <p className="text-xs text-gray-500">
+              {canManage ? 'Routes and photos recorded with the TreeMapper app' : 'Your patrols recorded with the TreeMapper app'}
+            </p>
+          </div>
+        </div>
+        <Select value={range} onValueChange={(v) => setRange(v as RangeKey)}>
+          <SelectTrigger className="w-[160px] rounded-[8px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(RANGES) as RangeKey[]).map((k) => (
+              <SelectItem key={k} value={k}>
+                {RANGES[k]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Totals */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {kpis.map((k) => (
+          <div key={k.label} className="rounded-xl border bg-white px-4 py-3">
+            <div className="flex items-center gap-1.5 text-xs text-gray-500">
+              <k.icon size={14} />
+              {k.label}
+            </div>
+            <div className="mt-1 text-xl font-semibold tabular-nums text-gray-900">{k.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+        {/* List */}
+        <div className="flex min-h-0 flex-col gap-2">
+          {patrols.length === 0 && !loading && (
+            <div className="rounded-xl border border-dashed bg-white px-4 py-10 text-center text-sm text-gray-500">
+              No patrols in this period. Patrols appear here after they are uploaded from the app.
+            </div>
+          )}
+          {patrols.map((p) => (
+            <button
+              key={p.uid}
+              onClick={() => setSelectedUid(p.uid)}
+              className={`rounded-xl border bg-white px-3 py-2.5 text-left transition hover:border-[#007A49]/50 ${
+                selectedUid === p.uid ? 'border-[#007A49] ring-1 ring-[#007A49]' : ''
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-gray-900">{formatDateTime(p.startedAt)}</span>
+                {p.photoCount > 0 && (
+                  <span className="flex items-center gap-1 text-xs text-gray-500">
+                    <Camera size={12} />
+                    {p.photoCount}
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 text-xs text-gray-500">
+                {p.createdBy.name} · {formatDistance(p.distanceMeters)} · {formatDuration(p.durationSeconds)}
+                {p.site ? ` · ${p.site.name}` : ''}
+              </div>
+            </button>
+          ))}
+          {loading && (
+            <div className="flex justify-center py-4">
+              <Loader2 className="h-5 w-5 animate-spin text-gray-400" />
+            </div>
+          )}
+          {hasMore && !loading && (
+            <Button variant="outline" className="rounded-[8px]" onClick={() => loadList(page + 1)}>
+              Load more
+            </Button>
+          )}
+        </div>
+
+        {/* Detail */}
+        <div className="flex min-w-0 flex-col gap-4">
+          {detailLoading && !detail && (
+            <div className="flex h-[420px] items-center justify-center rounded-xl border bg-white">
+              <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
+            </div>
+          )}
+          {detail && (
+            <div className={`flex flex-col gap-4 transition-opacity ${detailLoading ? 'pointer-events-none opacity-50' : ''}`}>
+              <PatrolMap
+                track={detail.track}
+                photos={detail.photos}
+                selectedPhotoUid={selectedPhotoUid}
+                onPhotoClick={setSelectedPhotoUid}
+              />
+
+              <div className="rounded-xl border bg-white p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-gray-900">
+                      {detail.createdBy.name}
+                      {detail.site ? <span className="font-normal text-gray-500"> · {detail.site.name}</span> : null}
+                    </h2>
+                    <p className="text-xs text-gray-500">
+                      {formatDateTime(detail.startedAt)} to {formatTime(detail.endedAt)}
+                    </p>
+                  </div>
+                  {canManage && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-[8px] text-red-600 hover:text-red-700"
+                      onClick={() => setConfirmDelete(true)}
+                    >
+                      <Trash2 size={14} className="mr-1" />
+                      Delete
+                    </Button>
+                  )}
+                </div>
+                <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  <Fact label="Time" value={formatDuration(detail.durationSeconds)} />
+                  <Fact label="Distance" value={formatDistance(detail.distanceMeters)} />
+                  <Fact label="GPS points" value={String(detail.pointCount)} />
+                  <Fact label="Photos" value={String(detail.photos.length)} />
+                </dl>
+                {detail.notes && (
+                  <div className="mt-4">
+                    <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Notes</div>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-gray-800">{detail.notes}</p>
+                  </div>
+                )}
+              </div>
+
+              {detail.photos.length > 0 && (
+                <div className="rounded-xl border bg-white p-4">
+                  <div className="mb-3 text-xs font-medium uppercase tracking-wide text-gray-500">Photos</div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                    {detail.photos.map((ph) => {
+                      const src = cdnUrl('patrol', ph.image);
+                      return (
+                        <button
+                          key={ph.uid}
+                          onClick={() => setSelectedPhotoUid(ph.uid)}
+                          className={`overflow-hidden rounded-xl border text-left transition ${
+                            selectedPhotoUid === ph.uid ? 'border-[#2F80ED] ring-1 ring-[#2F80ED]' : ''
+                          }`}
+                        >
+                          <div className="aspect-[4/3] bg-gray-100">
+                            {src && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={src} alt={ph.note || 'Patrol photo'} className="h-full w-full object-cover" loading="lazy" />
+                            )}
+                          </div>
+                          <div className="px-2.5 py-2">
+                            <div className="text-xs text-gray-500">{formatTime(ph.takenAt)}</div>
+                            {ph.note && <div className="mt-0.5 line-clamp-2 text-sm text-gray-800">{ph.note}</div>}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this patrol?</DialogTitle>
+            <DialogDescription>
+              The route and photos are removed from ForestCloud. The copy on the phone that recorded it is not
+              changed, and it will not be uploaded again.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" className="rounded-[8px]" onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button className="rounded-[8px] bg-red-600 hover:bg-red-700" onClick={handleDelete} disabled={deleting}>
+              {deleting && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+const Fact = ({ label, value }: { label: string; value: string }) => (
+  <div>
+    <dt className="text-xs text-gray-500">{label}</dt>
+    <dd className="font-semibold tabular-nums text-gray-900">{value}</dd>
+  </div>
+);
+
+export default PatrolsScreen;

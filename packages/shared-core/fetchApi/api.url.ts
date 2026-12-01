@@ -136,6 +136,7 @@ export const getUrlApi = {
   publicPagePreview: `${baseUrl}/projects`,
   // Monitoring plots (shared base for all verbs)
   monitoringPlots: `${baseUrl}/monitoring-plots`,
+  patrols: `${baseUrl}/patrols`,
   // Forms (project-scoped; shared base for all verbs)
   projectForms: `${baseUrl}/projects`,
   // Device management (project-scoped)

@@ -26,6 +26,7 @@ import Analytics from './user/analytics.json'
 import Rating from './user/rating.json'
 import SimpleMode from './user/simpleMode.json'
 import Onboarding from './user/onboarding.json'
+import Patrol from './user/patrol.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -55,4 +56,5 @@ export default {
   ...Rating,
   ...SimpleMode,
   ...Onboarding,
+  ...Patrol,
 };

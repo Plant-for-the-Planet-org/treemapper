@@ -559,3 +559,10 @@ export const deletePlotGroupOnServer = async (projectUid: string, groupUid: stri
   return result;
 };
 
+// One whole patrol, after it ended. Idempotent on clientId (the Realm
+// patrol_id), so a retry after a lost response is safe.
+export const uploadPatrol = async (projectUid: string, params: any) => {
+  const uri = `${postUrlNewApi.patrols}/${projectUid}/upload`;
+  const result = await fetchPostCall(uri, params);
+  return result;
+};

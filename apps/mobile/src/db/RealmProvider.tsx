@@ -3,7 +3,9 @@ import { RealmProvider as Provider } from '@realm/react'
 import schema from './schema'
 import { runRealmMigrations } from './migrations'
 import Realm from 'realm'
-const schemaVersion = 29
+// 30: Patrol, PatrolPoint and PatrolPhoto added (new collections only, nothing
+// to migrate).
+const schemaVersion = 30
 
 const realmConfig = {
   schemaVersion: schemaVersion,

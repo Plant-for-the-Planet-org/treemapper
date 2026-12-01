@@ -75,6 +75,15 @@ export type RootStackParamList = {
   // screen that pushes one into a project's Forms.
   LegacyForms: undefined
   LegacyFormSync: LegacyFormSyncView
+  // Patrols (phase 1): start, record, add photos, review and upload.
+  Patrols: undefined
+  ActivePatrol: PatrolRouteParams
+  PatrolPhoto: PatrolRouteParams
+  PatrolDetail: PatrolRouteParams
+}
+
+type PatrolRouteParams = {
+  patrolId: string
 }
 
 type LegacyFormSyncView = {

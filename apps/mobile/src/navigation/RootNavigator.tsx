@@ -108,6 +108,10 @@ const RootNavigator = () => {
       <Stack.Screen name="FormDetail" component={Screens.FormDetail} />
       <Stack.Screen name="LegacyForms" component={Screens.LegacyForms} />
       <Stack.Screen name="LegacyFormSync" component={Screens.LegacyFormSync} />
+      <Stack.Screen name="Patrols" component={Screens.Patrols} />
+      <Stack.Screen name="ActivePatrol" component={Screens.ActivePatrol} />
+      <Stack.Screen name="PatrolPhoto" component={Screens.PatrolPhoto} />
+      <Stack.Screen name="PatrolDetail" component={Screens.PatrolDetail} />
       <Stack.Screen
         name="HomeSideDrawer"
         component={Screens.HomeSideDrawer}

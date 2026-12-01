@@ -1293,6 +1293,34 @@ export const deleteMonitoringPlot = async (token: string, projectUid: string, pl
   return result
 }
 
+// Patrols recorded on the mobile app. Owners and admins see every patrol;
+// contributors get only their own (the server narrows it).
+export const getProjectPatrols = async (
+  token: string,
+  projectUid: string,
+  query: { page?: number; limit?: number; from?: string; to?: string } = {},
+) => {
+  const qs = Object.entries(query)
+    .filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+    .join('&')
+  const uri = `${getUrlApi.patrols}/projects/${projectUid}${qs ? `?${qs}` : ''}`
+  const result = await fetchGetCall(uri, token)
+  return result
+}
+
+export const getPatrolDetail = async (token: string, projectUid: string, patrolUid: string) => {
+  const uri = `${getUrlApi.patrols}/projects/${projectUid}/${patrolUid}`
+  const result = await fetchGetCall(uri, token)
+  return result
+}
+
+export const deletePatrol = async (token: string, projectUid: string, patrolUid: string) => {
+  const uri = `${getUrlApi.patrols}/projects/${projectUid}/${patrolUid}`
+  const result = await fetchDeleteCall(uri, token)
+  return result
+}
+
 // List a project's plot groups with their member plots.
 export const getMonitoringPlotGroups = async (token: string, projectUid: string) => {
   const uri = `${getUrlApi.monitoringPlots}/projects/${projectUid}/groups`

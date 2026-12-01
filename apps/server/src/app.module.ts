@@ -23,6 +23,7 @@ import { ExternalModule } from './external/external.module';
 import { PublicPageModule } from './public-page/public-page.module';
 import { PublicApiModule } from './public-api/public-api.module';
 import { MonitoringPlotsModule } from './monitoring-plots/monitoring-plots.module';
+import { PatrolsModule } from './patrols/patrols.module';
 import { FormsModule } from './forms/forms.module';
 import { DevicesModule } from './devices/devices.module';
 import { TreeMatchModule } from './treematch/treematch.module';
@@ -54,6 +55,7 @@ import { LandmarksModule } from './landmarks/landmarks.module';
     PublicPageModule,
     PublicApiModule,
     MonitoringPlotsModule,
+    PatrolsModule,
     FormsModule,
     DevicesModule,
     TreeMatchModule,
