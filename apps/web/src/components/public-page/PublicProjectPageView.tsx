@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { BLOCKS } from './blocks'
 import { resolveCopy } from './copy'
 import { ratioParts } from './layout'
-import { PP_CONTAINER } from './primitives'
+import { MadeWithTreeMapper, PP_CONTAINER } from './primitives'
 import { styleToCss } from './style'
 import './public-page.css'
 import type { BlockSpec, ThemeConfig } from './themes'
@@ -35,6 +35,7 @@ export function PublicProjectPageView({
   blocks,
   wrapBlock,
   wrapColumn,
+  credit = true,
 }: {
   data: PublicProjectPage
   theme: ThemeConfig
@@ -46,6 +47,12 @@ export function PublicProjectPageView({
   wrapBlock?: (spec: BlockSpec, node: ReactNode) => ReactNode
   /** Editor hook for one column of a columns block, so it can take drops. */
   wrapColumn?: (section: BlockSpec, column: number, children: ReactNode) => ReactNode
+  /**
+   * The "Made with TreeMapper" strip under the last block. On by default and
+   * outside the block list, so no saved layout can drop it. Only the embed
+   * turns it off, because it carries the same badge in its own footer.
+   */
+  credit?: boolean
 }) {
   const copy = resolveCopy(theme.tone, data)
   const list = blocks ?? theme.blocks
@@ -94,6 +101,11 @@ export function PublicProjectPageView({
           {band.blocks.map((spec, index) => renderBlock(spec, index))}
         </Band>
       ))}
+      {credit ? (
+        <div className="flex justify-center px-4 py-5" style={{ background: 'var(--pp-bg)' }}>
+          <MadeWithTreeMapper source="public_page" />
+        </div>
+      ) : null}
     </div>
   )
 }

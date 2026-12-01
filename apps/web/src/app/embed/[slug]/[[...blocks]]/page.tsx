@@ -5,6 +5,7 @@ import { EmbedBridge } from '@/components/public-page/EmbedBridge'
 import { embedLayout, parseEmbedBlocks } from '@/components/public-page/embed'
 import { fetchPublicPage } from '@/components/public-page/fetch'
 import { fontClassName } from '@/components/public-page/fonts'
+import { MadeWithTreeMapper } from '@/components/public-page/primitives'
 import { PublicProjectPageView } from '@/components/public-page/PublicProjectPageView'
 import { resolveTheme } from '@/components/public-page/themes'
 
@@ -65,6 +66,7 @@ export default async function EmbedPage({ params }: PageProps) {
             theme={theme}
             blocks={blocks}
             fontClassName={fontClassName(theme)}
+            credit={false}
           />
         </div>
         <div
@@ -83,7 +85,7 @@ export default async function EmbedPage({ params }: PageProps) {
             color: 'var(--pp-muted)',
           }}
         >
-          <span>Every tree mapped in the field with TreeMapper</span>
+          <MadeWithTreeMapper source="embed" />
           <a
             href={pagePath}
             target="_blank"

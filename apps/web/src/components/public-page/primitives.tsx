@@ -309,6 +309,46 @@ export function TreeMark({ size = 20, color }: { size?: number; color?: string }
   )
 }
 
+/**
+ * Where the "Made with TreeMapper" credit points. The UTM tags let marketing
+ * tell visits from a public page apart from visits from an embedded widget.
+ */
+export function treemapperCreditUrl(source: 'public_page' | 'embed'): string {
+  const params = new URLSearchParams({
+    utm_source: `treemapper_${source}`,
+    utm_medium: 'referral',
+    utm_campaign: 'made_with_treemapper',
+  })
+  return `https://treemapper.app/?${params.toString()}`
+}
+
+/**
+ * The "Made with TreeMapper" badge. It is product credit, not page content:
+ * it is never a block, so the layout editor cannot remove, hide or restyle it.
+ * Colours come from the theme tokens so it sits well on all four themes.
+ */
+export function MadeWithTreeMapper({ source }: { source: 'public_page' | 'embed' }) {
+  return (
+    <a
+      href={treemapperCreditUrl(source)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[0.8125rem] no-underline transition-opacity hover:opacity-85"
+      style={{
+        background: 'var(--pp-surface)',
+        border: '1px solid var(--pp-line)',
+        color: 'var(--pp-ink)',
+        fontFamily: 'var(--pp-font-body)',
+      }}
+    >
+      <TreeMark size={16} color="var(--pp-accent)" />
+      <span>
+        Made with <strong className="font-semibold">TreeMapper</strong>
+      </span>
+    </a>
+  )
+}
+
 export function DownloadIcon({ size = 16 }: { size?: number }) {
   return (
     <svg
