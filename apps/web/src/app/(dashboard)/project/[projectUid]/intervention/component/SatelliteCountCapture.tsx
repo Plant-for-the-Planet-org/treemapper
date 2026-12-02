@@ -31,6 +31,7 @@ import {
 
 interface Props {
   interventionUid: string;
+  projectUid?: string;
   polygon: PolygonGeometry;
 }
 
@@ -48,7 +49,7 @@ const qualityClass: Record<string, string> = {
   'too-coarse': 'bg-destructive/10 text-destructive border-destructive/20',
 };
 
-export default function SatelliteCountCapture({ interventionUid, polygon }: Props) {
+export default function SatelliteCountCapture({ interventionUid, projectUid, polygon }: Props) {
   const mapRef = useRef<MapRef>(null);
   const bbox = useMemo<BBox>(() => geometryBBox(polygon), [polygon]);
   const center = useMemo(() => [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2] as const, [bbox]);
@@ -155,8 +156,9 @@ export default function SatelliteCountCapture({ interventionUid, polygon }: Prop
     setSubmitting(true);
     setError(null);
     try {
+      if (!projectUid) throw new Error('No project selected.');
       const aoi = polygonFeature(polygon);
-      const status = await submitAnalysis(capture.blob, aoi, {
+      const status = await submitAnalysis(projectUid, capture.blob, aoi, {
         bounds: capture.window.bounds,
         min_score: minScore,
       });

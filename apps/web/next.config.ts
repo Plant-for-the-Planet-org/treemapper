@@ -5,6 +5,14 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  experimental: {
+    // The /api/server rewrite below copies each request body and, past this
+    // size, forwards only the first part (Next's default is 10 MB). Satellite
+    // Count uploads a captured image that can be larger, and a cut-off upload
+    // fails as a broken multipart body, not as "too large". Keep in step with
+    // the multipart bodyLimit in apps/server/src/main.ts.
+    proxyClientMaxBodySize: 45 * 1024 * 1024,
+  },
   // Build optimizations
   compiler: {
     removeConsole: process.env.NODE_ENV === 'production',

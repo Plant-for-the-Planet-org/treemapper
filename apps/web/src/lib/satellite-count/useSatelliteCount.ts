@@ -89,7 +89,7 @@ export function useSatelliteCount(
   const poll = useCallback(async () => {
     if (!pending) return;
     try {
-      const s = await getAnalysisStatus(pending.jobId);
+      const s = await getAnalysisStatus(projectUid, pending.jobId);
       setStatus(s);
       setStatusError(null);
       if (s.status === 'succeeded' && lastState.current && lastState.current !== 'succeeded') {

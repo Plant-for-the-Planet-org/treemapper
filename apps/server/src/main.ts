@@ -25,6 +25,21 @@ async function bootstrap() {
       })
     );
 
+    // Keep multipart bodies as raw bytes. The satellite-analysis proxy
+    // forwards the upload to treemapper-analysis untouched, so nothing here
+    // needs to parse it; before this, Fastify answered every multipart request
+    // with 415. The limit is the analysis service's 40 MB image cap plus form
+    // overhead; keep it in step with proxyClientMaxBodySize in
+    // apps/web/next.config.ts.
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addContentTypeParser(
+        'multipart/form-data',
+        { parseAs: 'buffer', bodyLimit: 45 * 1024 * 1024 },
+        (_req, body, done) => done(null, body),
+      );
+
     const isProduction = process.env.NODE_ENV === 'production';
     const originVerifySecret = process.env.CLOUDFLARE_ORIGIN_SECRET;
 

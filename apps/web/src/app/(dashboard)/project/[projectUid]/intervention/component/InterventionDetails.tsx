@@ -42,7 +42,7 @@ import { extractPolygon } from '@/lib/satellite-count/mercator';
 import { SATELLITE_COUNT_ENABLED } from '@/lib/satellite-count/api';
 
 // Satellite Count needs the tree-count analysis service (treemapper-analysis),
-// so it only shows where NEXT_PUBLIC_TREE_ANALYSIS_API_URL is set. A reviewed
+// so it only shows where NEXT_PUBLIC_SATELLITE_COUNT_ENABLED is true. A reviewed
 // count is saved on the server (intervention_satellite_count) and kept apart
 // from the intervention's own tree count.
 const SHOW_SATELLITE_COUNT = SATELLITE_COUNT_ENABLED;
