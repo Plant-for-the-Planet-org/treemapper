@@ -83,8 +83,7 @@ const OnboardingView = () => {
   )
 
   // Close only on a sign-in made here, not because someone was already
-  // signed in when the slides opened (possible while testing with
-  // ALWAYS_SHOW_ONBOARDING in RootNavigator).
+  // signed in when the slides opened.
   const wasLoggedIn = useRef(isLoggedIn)
   useEffect(() => {
     if (isLoggedIn && !wasLoggedIn.current) finish('sign_in')

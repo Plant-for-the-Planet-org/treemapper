@@ -17,10 +17,6 @@ const Stack = createNativeStackNavigator<RootStackParamList>()
  * they skip it and are marked as having seen it. Decided once at mount, so a
  * sign-in mid-session never swaps the first screen under them.
  */
-// TODO: set back to false before release. While true, the slides open on
-// every launch for everyone, signed in or not, so they can be tested.
-const ALWAYS_SHOW_ONBOARDING = true
-
 const useShowOnboarding = () => {
   const realm = useRealm()
   const dispatch = useDispatch()
@@ -28,7 +24,6 @@ const useShowOnboarding = () => {
   const seen = useSelector((state: RootState) => state.appState.onboardingSeen ?? false)
   const isLoggedIn = useSelector((state: RootState) => state.appState.isLoggedIn)
   const [show] = useState(() => {
-    if (ALWAYS_SHOW_ONBOARDING) return true
     if (seen) return false
     if (isLoggedIn) return false
     return realm.objects(RealmSchema.Intervention).length === 0
