@@ -8,6 +8,7 @@ import ThemeProvider from '@/providers/ThemeProvider';
 import MobileAppRedirect from '@/component/MobileAppRedirect';
 import { AuthInitializer } from '@/component/auth/AuthInitializer';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import UmamiAnalytics from '@/component/UmamiAnalytics';
 import { cn } from "@/lib/utils";
 
 const inter = Inter({subsets:['latin'],variable:'--font-sans'});
@@ -81,6 +82,8 @@ export default function RootLayout({
             </I18nProvider>
           </TooltipProvider>
         </ThemeProvider>
+
+        <UmamiAnalytics />
       </body>
     </html>
   );
