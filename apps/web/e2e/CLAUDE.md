@@ -93,8 +93,15 @@ Check these before writing a new helper. Extend them rather than copying.
 
 ## Selectors
 
-- Use `getByRole`, `getByLabel`, visible text. Scope with
+- Use this order: `getByRole`, then `getByLabel`, then `getByPlaceholder` or
+  visible text, then a CSS attribute (`name`, `type`). When you fall back, add
+  a comment saying why (for example, "the label has no `htmlFor`"). Scope with
   `[data-slot="sidebar"]`, `[data-slot="card"]` where the page has them.
+- Avoid `.first()`, `.last()` and `.nth()` unless a comment says why. A
+  locator through nested divs (`locator('div', { has: ... })`) already counts
+  each inner element once.
+- Never use `force: true`. If the element is covered (an `sr-only` input under
+  a card), click what the user clicks, then assert the input's state.
 - Add a `data-testid` to app code only if those fail, and ask first.
 - Never assert on the map canvas. Check the controls and panels around it.
 
@@ -104,6 +111,14 @@ Check these before writing a new helper. Extend them rather than copying.
   `expect.poll()` for call counts.
 - A widget that shows 0 or empty also passes when its request failed. Check the
   request too (`api.callsTo`, or the response `statusCode` in Layer 2).
+- After a write succeeds, assert the exact count (`toHaveLength(1)`) before
+  reading the body. `const [save] = api.callsTo(...)` hides a duplicate. In a
+  retry test, count every call in the chain (presign, upload, save).
+- A form without `noValidate` lets the browser block a submit (`step`, `min`,
+  `required`) before the app checks anything. Assert `validity` on the input,
+  not the app's error list.
+- GeoJSON coordinates are `[lng, lat]`. Use small made-up shapes, passed as a
+  buffer to `setInputFiles({ name, mimeType, buffer })`.
 - Layer 2: when data can change between reads, build the expected values from
   the response the page got (`page.waitForResponse` set up before `goto`), not
   from a second `backend.get()`. See the KPI check in `landing.spec.ts`.
