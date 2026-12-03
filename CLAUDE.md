@@ -79,6 +79,13 @@ yarn db:migrate     # Apply migrations
 yarn db:studio      # Drizzle Studio
 ```
 
+## E2E tests (Playwright)
+
+Playwright tests for the web app live in `apps/web/e2e/`. Before you write,
+change, fix or run them, or edit `apps/web/playwright.config.ts`, read
+`apps/web/e2e/CLAUDE.md` and follow it. It holds the E2E rules; do not
+repeat them here.
+
 ## Conventions
 
 - **Design system**: shadcn/ui. Keep UI clean. Avoid em dashes in user-facing text.
