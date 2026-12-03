@@ -44,6 +44,8 @@ Check these before writing a new helper. Extend them rather than copying.
 | Bootstrap calls on every page load | `mockSession(api, { projects })` in `mocked/mocks/session.ts` |
 | User, projects, workspace data | `USER`, `MAIN_PROJECT`, `SECOND_PROJECT`, `WORKSPACE` (same file) |
 | Overview, settings, invite mocks | `mockOverview`, `mockSettingsPage`, `mockInviteStatus` in `mocked/mocks/` |
+| Sites, species, the new intervention form, an empty interventions list | `SITES`, `SPECIES`, `mockNewInterventionPage`, `mockInterventionList` in `mocked/mocks/interventions.ts` |
+| Image upload (presign and `PUT /api/upload-image`), a tiny PNG | `mockPresign`, `mockImageUpload`, `TINY_PNG` in `mocked/mocks/uploads.ts` |
 | Check calls and bodies | `api.callsTo(method, path)`, `api.calls` |
 | Fake token, Auth0 | `fakeJwt`, `E2E_EMAIL`, the `auth0` fixture |
 | Retries and timers | `mocked/helpers/fake-clock.ts` |

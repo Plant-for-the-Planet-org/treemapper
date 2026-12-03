@@ -8,8 +8,9 @@ test layers, the harness and the CI setup. Read that first.
 **Status:** proposed 2026-11-04, for review. Written so far: F1 scenario 1 in
 Layer 2 (full stack, local only, 2026-11-05), F2 in Layer 1 except the switch
 across workspaces (`mocked/specs/project-links.spec.ts`, 2026-11-11), F2 scenario 1 in
-Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), and F3 in Layer 1
-(`mocked/specs/session-errors.spec.ts`, 2026-11-25).
+Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), F3 in Layer 1
+(`mocked/specs/session-errors.spec.ts`, 2026-11-25), and F4 in Layer 1
+(`mocked/specs/new-intervention.spec.ts`, 2026-12-03).
 
 **How this was made:** by reading the code, not by running the app. Labels,
 endpoints and bugs below come from the source and give a path where it
@@ -72,6 +73,11 @@ for what is in and what is left out.
 error screens for 401 and 403, the retry loop for every other failure (timed
 with `page.clock`), getting back to the dashboard, and every button on the
 error screens. See [F3](#f3-session-error-screens) for the full list.
+
+`apps/web/e2e/mocked/specs/new-intervention.spec.ts` covers F4 in Layer 1:
+recording a single tree from the list's top bar, validation, a failed save and
+"Try Again", the observer gate, planning mode, an unknown species, and a multi
+tree polygon from a GeoJSON file. See [F4](#f4-record-a-single-tree-intervention).
 
 Tests 2 to 5 in [e2e-testing-plan.md, "First five
 tests"](./e2e-testing-plan.md#first-five-tests) map to F1, F2, the legacy
@@ -170,9 +176,9 @@ Build these once, in the order the flows need them.
 | A second workspace with a project in it (not yet; only the cross-workspace switch needs it) | `e2e/mocked/mocks/session.ts` | F2 scenario 3 |
 | Overview mocks: KPIs, recent additions, map data (**done**: `mockOverview(api)`, any project uid) | `e2e/mocked/mocks/overview.ts` | F1, F2 |
 | A pending invite and its status mock (**done**: `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
-| Typed builders for sites, interventions, species and members, made up and small | `e2e/mocked/mocks/*.ts` | F4 to F9 |
-| A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock | a helper next to `api-mock.ts`, or a `uploads` fixture | F4, F11 |
-| Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG | `e2e/mocked/files/` (made up, never real coordinates of a real project) | F4, F6, F7 |
+| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; interventions and members not yet) | `e2e/mocked/mocks/*.ts` (`interventions.ts`) | F4 to F9 |
+| A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL)`, `mockPresign(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
+| Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; F4 builds its GeoJSON in the spec, see F4) | `e2e/mocked/files/`, or a buffer passed to `setInputFiles` (made up, never real coordinates of a real project) | F4, F6, F7 |
 | `page.clock` for the 5s retry loop, the 2s post-success timers and the 30s overview poll | in the spec | F3, F8 |
 | A `page.on('dialog')` handler for the few `window.alert` calls | in the spec | F11 (profile) |
 
@@ -522,11 +528,49 @@ species search, image upload, and the upload modal.
 - Multi tree with a Polygon from a GeoJSON file (`InterventionFileUpload`
   accepts `.geojson`, `.json`, `.kml`). Good second test.
 - A Point file uploaded for a type that only takes a polygon is refused.
+  Today a multi tree takes one (#1157, see Bugs).
 - Unknown species ("Unknown Species" then "Add Species") is sent with
   `isUnknown`.
 
 **Prerequisites:** presign and upload-image mocks, a tiny PNG and a GeoJSON in
 `e2e/mocked/files/`, a species search mock.
+
+**Status** (Layer 1 in `mocked/specs/new-intervention.spec.ts`; no Layer 2
+planned, since every scenario writes)
+
+| Scenario | Layer 1 (mocked) |
+|---|---|
+| 1. Happy path, from the list's top bar, with a site and a tag | **Done**. Checks the presign and upload calls, the full body, and that "Done" goes back to the list with one `POST`, not two |
+| 2. Submit with nothing filled | **Done** |
+| 3. Height 250 or 1.234 | **Done**, plus width 0. 1.234 is refused by the browser, not the app (see below) |
+| 4. Server failure, then "Try Again" | **Done**. One retry sends exactly one more `POST` |
+| 5. Observer opens the URL | **Done** |
+| 6. Planning mode | **Done**. No image, no presign, `POST` to `.../web/plan` |
+| Edge: multi tree with a Polygon from a GeoJSON file | **Done**. Sends a `FeatureCollection` and the summed tree count |
+| Edge: a file of the wrong shape is refused | **Done** for a Polygon on a single tree. A Point on a multi tree is **done** as `test.fail()` (#1157) |
+| Edge: unknown species | **Done** |
+| Extra: `scientificSpeciesUid` holds the species uid | **Done** as `test.fail()` (#1156) |
+
+Not covered: the existing interventions overlay (`GET .../sites/<siteUid>/map`),
+bulk planned single trees (`.../web/plan/bulk-single`, needs map clicks), and a
+KML file.
+
+What writing it taught, for later flows:
+
+- **The browser validates before the app does.** The height and width inputs
+  have `step="0.01"`, and the form has no `noValidate`, so 1.234 stops the
+  submit with the browser's own tooltip. The app's "can have maximum 2 decimal
+  places" message can never show. Check `validity` on the input, not the error
+  list.
+- **Many labels on this form are not tied to their inputs.** "Height (m)",
+  "Latitude:" and the rest have no `htmlFor`, so `getByLabel` finds nothing.
+  The specs use placeholders, and `name` for the coordinates.
+- **The modal's buttons sit inside the `<form>` with no `type`.** "Done" and
+  "Try Again" also submit the form. Today that does no harm (the modal starts a
+  save only when it opens), and the tests count `POST`s to keep it that way.
+- **File inputs take a buffer.** `setInputFiles({ name, mimeType, buffer })`
+  works for the dropzone too, so small made-up files can live in the spec next
+  to the test that reads them.
 
 ---
 
@@ -1056,8 +1100,9 @@ normal test for the rest of the page.
 | F7 | `AVERAGE PLANT WIDTH` is read for width, but validation checks `AVERAGE PLANT DIAMETER` | `bulkupload/component/UploadSuccess.tsx`, `DataValidation.tsx` |
 | F5 | Intervention delete ignores the response; bulk assign site shows no error when one request fails | `intervention/component/InterventionDetails.tsx`, `BulkUpdateModal.tsx` |
 | F5 | Dead UI: ownership transfer is never opened (and its fetcher URL has a stray `}`), "Update Location" and "Add Image" fake an upload with a timer | `InterventionDetails.tsx`, `api.fetch.ts` |
-| F4 | `scientificSpeciesUid` is filled with the numeric species id | `new-intervention/utils/payloadBuilder.ts` |
-| F4 | The presign file name is `getMilliseconds()`, so only 1000 names exist | `new-intervention/InterventionUploadModal.tsx` |
+| F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1156. `scientificSpeciesUid` is filled with the numeric species id. Harmless today: the server reads only `scientificSpeciesId` from this body | `new-intervention/utils/payloadBuilder.ts` |
+| F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1157. A multi tree accepts a Point GeoJSON file, though the map and the type config are polygon only | `new-intervention/components/LocationSelector.tsx`, `uploadGeometryTypes` |
+| F4 | Not filed, by choice. The presign file name is `getMilliseconds()`, so only 1000 names exist. The server builds its own unique name and keeps this one only as metadata, so nothing is overwritten | `new-intervention/InterventionUploadModal.tsx` |
 | F1 | Notification action button only closes the modal; the per-item X removes it only on the client | `component/header/NotificationIcon.tsx` |
 | F1 | **#1137. Seen in a browser** (Layer 2). The sidebar shows a blank user name, and "U" as the initials when there is no image, for a user with no first or last name: it falls back to `user.name`, but `users/me` sends `displayName`, not `name`. `fullstack/specs/landing.spec.ts` notes it as a "known issue" for now | `component/sidebar/DashboardSidebar.tsx`, `userName` |
 | F2 | **Seen in a test** (`project-links.spec.ts`, `test.fail()`), #1143. `?project-invite=` on a project route leaves the project list empty, so the page spins behind the modal | `DashboardClientLayout.tsx`, `initializeApp` |
