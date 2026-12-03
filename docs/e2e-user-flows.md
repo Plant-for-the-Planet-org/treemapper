@@ -540,14 +540,15 @@ planned, since every scenario writes)
 
 | Scenario | Layer 1 (mocked) |
 |---|---|
-| 1. Happy path, from the list's top bar, with a site and a tag | **Done**. Checks the presign and upload calls, the full body, and that "Done" goes back to the list with one `POST`, not two |
+| 1. Happy path, from the list's top bar, with a site and a tag | **Done**. Checks the presign and upload calls, the full body, and that "Done" goes back to the list with one `POST`, not two. Every success test checks for exactly one save |
 | 2. Submit with nothing filled | **Done** |
 | 3. Height 250 or 1.234 | **Done**, plus width 0. 1.234 is refused by the browser, not the app (see below) |
-| 4. Server failure, then "Try Again" | **Done**. One retry sends exactly one more `POST` |
+| 4. Server failure, then "Try Again" | **Done**. One retry sends exactly one more `POST`, and one more presign and upload (see below) |
 | 5. Observer opens the URL | **Done** |
 | 6. Planning mode | **Done**. No image, no presign, `POST` to `.../web/plan` |
 | Edge: multi tree with a Polygon from a GeoJSON file | **Done**. Sends a `FeatureCollection` and the summed tree count |
 | Edge: a file of the wrong shape is refused | **Done** for a Polygon on a single tree. A Point on a multi tree is **done** as `test.fail()` (#1157) |
+| Extra: a single tree takes a Point GeoJSON file | **Done**. Sent as a `FeatureCollection` with one feature, not a bare Point |
 | Edge: unknown species | **Done** |
 | Extra: `scientificSpeciesUid` holds the species uid | **Done** as `test.fail()` (#1156) |
 
@@ -571,6 +572,14 @@ What writing it taught, for later flows:
 - **File inputs take a buffer.** `setInputFiles({ name, mimeType, buffer })`
   works for the dropzone too, so small made-up files can live in the spec next
   to the test that reads them.
+- **"Try Again" uploads the image again.** `handleRetry` runs the whole submit,
+  so each try asks for a new presign and sends a new `PUT /api/upload-image`.
+  The test pins it as today's behaviour, two of each after one retry. Each
+  retry leaves one unused file in storage; that is a choice, not a filed bug.
+- **The type cards hide their radio.** Each radio is `sr-only` inside a
+  `<label>` card, and the card takes the click, so `.check()` on the radio
+  times out. Click the card text, then assert the radio with `toBeChecked()`.
+  Do not use `force: true`.
 
 ---
 
