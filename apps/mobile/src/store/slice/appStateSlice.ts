@@ -31,6 +31,7 @@ const initialState: AppInitialState = {
   },
   appModeOverride: null,
   onboardingSeen: false,
+  showSiteGrid: true,
 }
 
 const appStateSlice = createSlice({
@@ -140,12 +141,15 @@ const appStateSlice = createSlice({
     markOnboardingSeen(state) {
       state.onboardingSeen = true
     },
+    setShowSiteGrid(state, action: PayloadAction<boolean>) {
+      state.showSiteGrid = action.payload
+    },
     logoutAppUser(state) {
-      return { ...initialState, speciesSync: true, speciesLocalURL: state.speciesLocalURL, lastServerInterventionpage: '', seenTours: state.seenTours, analyticsConsent: state.analyticsConsent, rating: state.rating, appModeOverride: state.appModeOverride ?? null, onboardingSeen: state.onboardingSeen ?? false }
+      return { ...initialState, speciesSync: true, speciesLocalURL: state.speciesLocalURL, lastServerInterventionpage: '', seenTours: state.seenTours, analyticsConsent: state.analyticsConsent, rating: state.rating, appModeOverride: state.appModeOverride ?? null, onboardingSeen: state.onboardingSeen ?? false, showSiteGrid: state.showSiteGrid !== false }
     },
   },
 })
 
-export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingAsked, markRated, setRatingDontAskAgain, setAppModeOverride, markOnboardingSeen } = appStateSlice.actions
+export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingAsked, markRated, setRatingDontAskAgain, setAppModeOverride, markOnboardingSeen, setShowSiteGrid } = appStateSlice.actions
 
 export default appStateSlice.reducer

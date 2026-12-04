@@ -23,6 +23,7 @@ import Plots from './monitoringPlots/plots.json'
 import Other from './user/other.json'
 import SimpleMode from './user/simpleMode.json'
 import Onboarding from './user/onboarding.json'
+import SiteGrid from './user/siteGrid.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -49,4 +50,5 @@ export default {
   ...Other,
   ...SimpleMode,
   ...Onboarding,
+  ...SiteGrid,
 };

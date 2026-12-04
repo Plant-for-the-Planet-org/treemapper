@@ -359,6 +359,14 @@ export const syncSiteToTtc = async (token: string, prjId: string, siteUid: strin
 };
 
 
+// Turn a site's grid on (the server builds it from the outline) or off.
+// Sending enabled: true again rebuilds it. Owner or admin.
+export const setSiteGrid = async (token: string, prjId: string, siteUid: string, enabled: boolean) => {
+  const uri = `${putUrlApi.updateSiteData}/${prjId}/sites/${siteUid}/grid`;
+  const result = await fetchPutCall(uri, { enabled }, token);
+  return result;
+};
+
 //intervention
 
 

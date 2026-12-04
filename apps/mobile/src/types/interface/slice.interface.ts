@@ -34,6 +34,10 @@ export interface AppInitialState {
   // The first-launch slides were shown (or skipped because this install
   // already had an account or data). Device-level, survives logout.
   onboardingSeen: boolean
+  // Show site grids on the home map. Device-level, survives logout. Optional
+  // because installs from before it rehydrate without the key: read
+  // `!== false`, so a missing value means on.
+  showSiteGrid?: boolean
 }
 
 export type AnalyticsConsent = 'unset' | 'granted' | 'denied'

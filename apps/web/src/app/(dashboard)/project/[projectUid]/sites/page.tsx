@@ -4,7 +4,9 @@ import React, { useState, useEffect } from 'react';
 
 import useProjectStore from '@shared-core/store/useProjectStore';
 import { useToken } from '@/context/useTokenContext';
-import { getUserProjectSites, updateDashboardSite, syncSiteToTtc } from '@shared-core/fetchApi/api.fetch';
+import { getUserProjectSites, updateDashboardSite, syncSiteToTtc, setSiteGrid } from '@shared-core/fetchApi/api.fetch';
+import { parseSiteGrid } from '@/lib/siteGrid';
+import { canWriteToProject } from '@/lib/projectAccess';
 import { toast } from 'react-toastify';
 import { findAreaInHa } from '@/utils/geoJSON.helper';
 import { DeleteModal } from './component/DeleteModal';
@@ -37,6 +39,7 @@ const SiteManagementPage = () => {
   const [mobileView, setMobileView] = useState<'list' | 'detail'>('list')
   const [syncingTtc, setSyncingTtc] = useState(false)
   const [bulkSyncingTtc, setBulkSyncingTtc] = useState(false)
+  const [savingGrid, setSavingGrid] = useState(false)
 
   useEffect(() => {
     if (isEditing && selectedSite) {
@@ -104,7 +107,8 @@ const SiteManagementPage = () => {
         geometry: item.originalGeometry,
         member: item.members,
         remoteId: item.remoteId ?? null,
-        remoteSyncStatus: item.remoteSyncStatus ?? null
+        remoteSyncStatus: item.remoteSyncStatus ?? null,
+        grid: parseSiteGrid(item.metadata?.grid),
       };
     });
   };
@@ -227,6 +231,29 @@ const SiteManagementPage = () => {
     }
   };
 
+  // Turn the selected site's grid on or off. Turning it on while it is already
+  // on rebuilds it from the current outline.
+  const handleSetGrid = async (enabled: boolean) => {
+    if (!selectedSite) return;
+    setSavingGrid(true);
+    try {
+      const response = await setSiteGrid(accessToken || '', selectedProject?.uid, selectedSite.id, enabled);
+      if (response?.statusCode !== 200) {
+        toast.error(response?.message || 'Could not update the grid');
+        return;
+      }
+      const grid = parseSiteGrid(response?.data?.grid);
+      const updated = { ...selectedSite, grid };
+      setSites(prev => prev.map(s => (s.id === updated.id ? updated : s)));
+      setSelectedSite(updated);
+      toast.success(enabled ? 'Grid is on' : 'Grid is off');
+    } catch (error) {
+      toast.error('Could not update the grid');
+    } finally {
+      setSavingGrid(false);
+    }
+  };
+
   const handleDelete = () => {
     const updatedSites = sites.filter(site => site.id !== selectedSite.id);
     setSites(updatedSites);
@@ -275,6 +302,11 @@ const SiteManagementPage = () => {
             isSyncingTtc={syncingTtc}
             canManageSites={canManageSites}
             canSyncTtc={canSyncTtc}
+            onSetGrid={handleSetGrid}
+            savingGrid={savingGrid}
+            projectUid={selectedProject?.uid}
+            token={accessToken}
+            canViewFullMap={canWriteToProject(userRole)}
             setSiteAccessModal={setSiteAccessModal}
             siteAccessModal={siteAccessModal}
             onDelete={() => setShowDeleteModal(true)}

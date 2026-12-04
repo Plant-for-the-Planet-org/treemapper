@@ -11,6 +11,8 @@ import i18next from 'src/locales'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { RootStackParamList } from 'src/types/type/navigation.type'
 import { Colors, Typography } from 'src/utils/constants'
+import useSiteGrids from 'src/hooks/useSiteGrids'
+import { findCell } from 'src/utils/helpers/siteGrid'
 import { durationSeconds, endPatrol, formatDistance, formatDuration } from 'src/patrol/patrolStore'
 import { isPatrolTrackingRunning, reconcilePatrolTracking, stopPatrolTracking } from 'src/patrol/patrolTracking'
 
@@ -63,9 +65,15 @@ const ActivePatrolView = () => {
     if (ended) navigation.replace('PatrolDetail', { patrolId })
   }, [ended, navigation, patrolId])
 
+  // Above the early return: hooks must run in the same order every render.
+  const gridSites = useSiteGrids()
+
   if (!patrol || ended) return null
 
   const last = points.length ? points[points.length - 1] : null
+  // "You are in D4", from the latest tracked point. Works offline.
+  const gridHit = last ? findCell(gridSites, last.lon, last.lat, patrol?.site_id || null) : null
+  const gridCell = gridHit?.inSite ? gridHit.label : null
   const sinceLast = last ? Math.round((now - last.t) / 1000) : null
 
   const confirmEnd = () => {
@@ -97,6 +105,11 @@ const ActivePatrolView = () => {
               : i18next.t('label.patrol_waiting_gps')}
           </Text>
         </View>
+        {gridCell && (
+          <View style={[styles.banner, styles.gridBanner]}>
+            <Text style={styles.gridText}>{i18next.t('label.site_grid_you_are_in', { cell: gridCell })}</Text>
+          </View>
+        )}
       </View>
       <View style={styles.sheet}>
         <View style={styles.stats}>
@@ -153,6 +166,8 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
   },
+  gridBanner: { top: 52, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FCD34D' },
+  gridText: { fontFamily: Typography.FONT_FAMILY_BOLD, fontSize: Typography.FONT_SIZE_14, color: '#92400e' },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.BACKDROP_RED },
   bannerText: { fontFamily: Typography.FONT_FAMILY_SEMI_BOLD, fontSize: Typography.FONT_SIZE_12, color: Colors.DARK_TEXT },
   sheet: {

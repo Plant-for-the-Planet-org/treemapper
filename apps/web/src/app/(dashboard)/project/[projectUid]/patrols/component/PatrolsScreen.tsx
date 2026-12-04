@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Camera, Clock, Footprints, Loader2, Route, Trash2, Users } from 'lucide-react';
+import { Camera, Clock, Footprints, Grid3x3, Loader2, Route, Trash2, Users } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useToken } from '@/context/useTokenContext';
-import { deletePatrol, getPatrolDetail, getProjectPatrols } from '@shared-core/fetchApi/api.fetch';
+import { deletePatrol, getPatrolDetail, getProjectPatrols, getProjectSitesMap } from '@shared-core/fetchApi/api.fetch';
+import { findCell, parseSiteGrid, type SiteWithGrid } from '@/lib/siteGrid';
 import { isProjectAdmin } from '@/lib/projectAccess';
 import { cdnUrl } from '@/lib/cdn';
 import { Button } from '@/components/ui/button';
@@ -69,6 +70,26 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
   const [selectedPhotoUid, setSelectedPhotoUid] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [gridSites, setGridSites] = useState<SiteWithGrid[]>([]);
+
+  // Site grids, so a patrol can be read as "walked D4, D5, E5". Optional: a
+  // failure just leaves the grid off.
+  useEffect(() => {
+    if (!token || !projectUid) return;
+    let cancelled = false;
+    getProjectSitesMap(token, projectUid)
+      .then((res: any) => {
+        const features = (res?.data?.data || res?.data)?.features || [];
+        const out: SiteWithGrid[] = [];
+        for (const f of features) {
+          const grid = parseSiteGrid(f?.properties?.grid);
+          if (grid?.enabled) out.push({ uid: f.properties.uid, name: f.properties.name, grid });
+        }
+        if (!cancelled) setGridSites(out);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [token, projectUid]);
 
   const loadList = useCallback(
     async (nextPage: number) => {
@@ -156,6 +177,32 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
     ],
     [totals],
   );
+
+  // Grid cells the patrol passed through, in the order it first entered each.
+  // Prefers the patrol's own site, so overlapping grids do not mix.
+  const cellsWalked = useMemo(() => {
+    if (!detail || gridSites.length === 0) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const pts = detail.trackPoints?.length
+      ? detail.trackPoints.map((p) => [p[0], p[1]])
+      : detail.track?.coordinates ?? [];
+    for (const [lng, lat] of pts) {
+      const hit = findCell(gridSites, lng, lat, detail.site?.uid);
+      if (hit?.inSite && !seen.has(hit.label)) {
+        seen.add(hit.label);
+        out.push(hit.label);
+      }
+    }
+    return out;
+  }, [detail, gridSites]);
+
+  const cellOfPhoto = (ph: { location: GeoJSON.Point | null }) => {
+    if (!ph.location || gridSites.length === 0) return null;
+    const [lng, lat] = ph.location.coordinates;
+    const hit = findCell(gridSites, lng, lat, detail?.site?.uid);
+    return hit?.inSite ? hit.label : null;
+  };
 
   return (
     <div className="flex h-full w-full flex-col gap-4 overflow-auto p-4">
@@ -256,6 +303,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
                 photos={detail.photos}
                 selectedPhotoUid={selectedPhotoUid}
                 onPhotoClick={setSelectedPhotoUid}
+                gridSites={gridSites}
               />
 
               <div className="rounded-xl border bg-white p-4">
@@ -287,6 +335,12 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
                   <Fact label="GPS points" value={String(detail.pointCount)} />
                   <Fact label="Photos" value={String(detail.photos.length)} />
                 </dl>
+                {cellsWalked.length > 0 && (
+                  <div className="mt-4">
+                    <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Grid cells walked</div>
+                    <p className="mt-1 text-sm text-gray-800">{cellsWalked.join(', ')}</p>
+                  </div>
+                )}
                 {detail.notes && (
                   <div className="mt-4">
                     <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Notes</div>
@@ -316,7 +370,15 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
                             )}
                           </div>
                           <div className="px-2.5 py-2">
-                            <div className="text-xs text-gray-500">{formatTime(ph.takenAt)}</div>
+                            <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
+                              <span>{formatTime(ph.takenAt)}</span>
+                              {cellOfPhoto(ph) && (
+                                <span className="flex items-center gap-1" title="Grid cell">
+                                  <Grid3x3 size={12} />
+                                  {cellOfPhoto(ph)}
+                                </span>
+                              )}
+                            </div>
                             {ph.note && <div className="mt-0.5 line-clamp-2 text-sm text-gray-800">{ph.note}</div>}
                           </div>
                         </button>

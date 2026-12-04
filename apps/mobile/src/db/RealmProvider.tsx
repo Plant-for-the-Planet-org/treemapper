@@ -5,7 +5,8 @@ import { runRealmMigrations } from './migrations'
 import Realm from 'realm'
 // 30: Patrol, PatrolPoint and PatrolPhoto added (new collections only, nothing
 // to migrate).
-const schemaVersion = 30
+// 31: ProjectSite.grid added (optional JSON string, nothing to migrate).
+const schemaVersion = 31
 
 const realmConfig = {
   schemaVersion: schemaVersion,

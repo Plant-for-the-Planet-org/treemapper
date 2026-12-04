@@ -17,7 +17,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { FlagTooltip } from './FlagTooltip';
-import { LucideIcon } from 'lucide-react';
+import { Grid3x3, LucideIcon } from 'lucide-react';
 
 export const interventionTypeIcons: Record<string, LucideIcon> = {
   'enrichment-planting': Trees,
@@ -121,6 +121,8 @@ interface InterventionCardProps {
   onToggleSelect?: (e: React.MouseEvent) => void;
   isDisabled?: boolean;
   disabledTooltip?: string;
+  // Grid cell the intervention sits in, e.g. "D4", when its site has a grid.
+  gridCell?: string | null;
 }
 
 
@@ -130,7 +132,7 @@ const formatDate = (d: string) => {
 };
 
 export const InterventionCard = ({
-  intervention, isSelected, onClick, isMultiSelectMode, isChecked, onToggleSelect, isDisabled, disabledTooltip,
+  intervention, isSelected, onClick, isMultiSelectMode, isChecked, onToggleSelect, isDisabled, disabledTooltip, gridCell,
 }: InterventionCardProps) => {
   const IconComponent = interventionTypeIcons[intervention.type] || Target;
   const selected = (isSelected && !isMultiSelectMode) || isChecked;
@@ -222,10 +224,20 @@ export const InterventionCard = ({
             </div>
 
             <div className="space-y-1.5 text-xs text-muted-foreground">
-              {intervention.site && (
-                <div className="flex items-center gap-1.5">
-                  <MapPin className="h-3 w-3 text-muted-foreground/60" />
-                  <span className="truncate">{intervention.site.name}</span>
+              {(intervention.site || gridCell) && (
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {intervention.site && (
+                    <>
+                      <MapPin className="h-3 w-3 text-muted-foreground/60 shrink-0" />
+                      <span className="truncate">{intervention.site.name}</span>
+                    </>
+                  )}
+                  {gridCell && (
+                    <span className="flex items-center gap-1 shrink-0" title="Grid cell">
+                      <Grid3x3 className="h-3 w-3 text-muted-foreground/60" />
+                      <span className="font-medium text-foreground/80">{gridCell}</span>
+                    </span>
+                  )}
                 </div>
               )}
 

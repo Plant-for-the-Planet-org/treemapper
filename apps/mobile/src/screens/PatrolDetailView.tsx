@@ -21,6 +21,8 @@ import {
   updatePatrolNotes,
 } from 'src/patrol/patrolStore'
 import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
+import useSiteGrids from 'src/hooks/useSiteGrids'
+import { findCell } from 'src/utils/helpers/siteGrid'
 
 const formatDateTime = (ms: number) =>
   ms
@@ -39,7 +41,18 @@ const PatrolDetailView = () => {
     [patrol, patrol?.sync_status, patrol?.photos.length],
   )
 
+  // Above the early return: hooks must run in the same order every render.
+  const gridSites = useSiteGrids()
+
   if (!patrol || !data) return null
+
+  // Grid cell a photo was taken in, e.g. "D4". Prefers the patrol's own site
+  // so overlapping grids do not mix. Null without a fix or outside every grid.
+  const photoCell = (ph: { lat: number; lon: number }) => {
+    if (!ph.lat && !ph.lon) return null
+    const hit = findCell(gridSites, ph.lon, ph.lat, data.site_id || null)
+    return hit?.inSite ? hit.label : null
+  }
 
   const synced = data.sync_status === 'SYNCED'
 
@@ -131,7 +144,10 @@ const PatrolDetailView = () => {
                 <Image source={{ uri: updateFilePath(ph.local_uri) }} style={styles.thumb} />
                 <View style={styles.flex}>
                   <Text style={styles.text}>{ph.note || '-'}</Text>
-                  <Text style={styles.muted}>{formatDateTime(ph.taken_at)}</Text>
+                  <Text style={styles.muted}>
+                    {formatDateTime(ph.taken_at)}
+                    {photoCell(ph) ? ` · ${i18next.t('label.site_grid_cell')} ${photoCell(ph)}` : ''}
+                  </Text>
                 </View>
               </View>
             ))}

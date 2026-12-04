@@ -17,7 +17,8 @@ import {
   CloudCheck,
   MapPin,
   Satellite,
-  Loader2
+  Loader2,
+  Grid3x3,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { deleteIntervention, editIntervention } from '@shared-core/fetchApi/api.fetch';
@@ -153,6 +154,8 @@ interface InterventionDetailsProps {
   selectedProjectDetails: ProjectDetails;
   sites?: Site[];
   onBack?: () => void;
+  // Grid cell the intervention sits in, e.g. "D4", when its site has a grid.
+  gridCell?: string | null;
 }
 
 // Reusable collapsible card section (Species / Sample Trees / Technical).
@@ -197,7 +200,8 @@ export const InterventionDetails = ({
   userDetails,
   selectedProjectDetails,
   sites = [],
-  onBack
+  onBack,
+  gridCell,
 }: InterventionDetailsProps) => {
   const [showLocationDialog, setShowLocationDialog] = useState(false);
   const [showImageDialog, setShowImageDialog] = useState(false);
@@ -458,6 +462,12 @@ export const InterventionDetails = ({
                   <span className={cn('truncate', !intervention.site && 'text-muted-foreground')}>
                     {intervention.site?.name || 'Not assigned'}
                   </span>
+                  {gridCell && (
+                    <span className="flex items-center gap-1 shrink-0 text-muted-foreground" title="Grid cell">
+                      <Grid3x3 className="h-3.5 w-3.5" />
+                      Cell <span className="font-medium text-foreground">{gridCell}</span>
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

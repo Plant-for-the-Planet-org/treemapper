@@ -24,8 +24,11 @@ const CameraMainView = (props: Props) => {
   // 12 MP, and CameraX then rounds up to the nearest size the sensor supports,
   // so a phone with a big sensor can hand back a 50 MP photo. 1440x1920 is
   // plenty to identify a tree, and keeps uploads small for field connections.
+  // Pin the format too. The default, 'native', is HEIC on iOS, which Chrome
+  // and most browsers cannot show, so photos would be grey on the dashboard.
   const photoOutput = usePhotoOutput({
     targetResolution: CommonResolutions.FHD_4_3,
+    containerFormat: 'jpeg',
     quality: 0.8,
   })
   const { addNewLog } = useLogManagement()

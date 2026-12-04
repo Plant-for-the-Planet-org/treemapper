@@ -3,12 +3,37 @@ import { Platform } from 'react-native'
 import { appRealm } from 'src/db/RealmProvider'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { uploadPatrol } from 'src/api/api.fetch'
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { uploadPlotImageDetailed } from 'src/utils/helpers/monitoringPlotHelper/monitoringPlotSyncHelper'
+import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import { getPatrolData, PatrolData } from './patrolStore'
 
 export type PatrolSyncResult = { ok: true } | { ok: false; reason: string }
 
 const PATROL_PHOTO_FOLDER = 'patrol'
+
+// The web dashboard shows these as plain <img>, so only formats every browser
+// can draw may leave the phone.
+const WEB_SAFE_EXTENSIONS = ['jpg', 'jpeg', 'png']
+
+/**
+ * Hand back a JPEG or PNG for the photo. The camera writes JPEG now, but older
+ * builds wrote HEIC on iOS, and those photos may still be waiting to upload.
+ * Anything else is re-encoded to JPEG in the cache dir; the stored file is left
+ * alone. The photo is at most ~1440x1920 (CameraView), so decoding it is cheap.
+ */
+const toWebSafeImage = async (localUri?: string): Promise<string | undefined> => {
+  if (!localUri || /^https?:\/\//i.test(localUri)) return localUri
+  const ext = (localUri.split('?')[0].split('.').pop() || '').toLowerCase()
+  if (WEB_SAFE_EXTENSIONS.includes(ext)) return localUri
+  const image = await ImageManipulator.manipulate(updateFilePath(localUri)).renderAsync()
+  try {
+    const result = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 })
+    return result.uri
+  } finally {
+    image.release()
+  }
+}
 
 // Only one sync per patrol at a time: the detail screen and the list can both
 // start one, and two in flight would upload the same photos twice.
@@ -72,7 +97,15 @@ const runSync = async (patrolId: string): Promise<PatrolSyncResult> => {
   // sync that fails halfway does not upload it again next time.
   for (const ph of p.photos) {
     if (ph.remote_name) continue
-    const attempt = await uploadPlotImageDetailed(ph.local_uri, PATROL_PHOTO_FOLDER)
+    let uploadUri: string | undefined
+    try {
+      uploadUri = await toWebSafeImage(ph.local_uri)
+    } catch (error: any) {
+      const reason = `A photo could not be converted to JPEG: ${error?.message || 'unknown error'}`
+      setStatus(patrolId, { sync_status: 'FAILED', sync_error: reason })
+      return { ok: false, reason }
+    }
+    const attempt = await uploadPlotImageDetailed(uploadUri, PATROL_PHOTO_FOLDER)
     if (!attempt.filename) {
       const reason = attempt.reason || 'A photo could not be uploaded.'
       setStatus(patrolId, { sync_status: 'FAILED', sync_error: reason })

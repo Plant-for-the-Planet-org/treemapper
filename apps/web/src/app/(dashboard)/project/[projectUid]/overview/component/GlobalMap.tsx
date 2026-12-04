@@ -34,6 +34,7 @@ import {
     Minimize2,
     Scan,
     ListFilter,
+    Grid3x3,
     PanelLeftClose,
     PanelLeftOpen,
     Pentagon,
@@ -41,6 +42,8 @@ import {
 } from 'lucide-react';
 import * as turf from '@turf/turf';
 import { cn } from '@/lib/utils';
+import SiteGridLayer from '@/components/map/SiteGridLayer';
+import { cellBounds, findCell, parseCellLabel, parseSiteGrid, type SiteWithGrid } from '@/lib/siteGrid';
 import type {
     MapIntervention,
     MapTree,
@@ -210,6 +213,58 @@ const TypeSwatch: React.FC<{ type: string; size?: number; muted?: boolean }> = (
                 border: muted ? '2px dashed #A1A1AA' : `2px solid ${color}`,
             }}
         />
+    );
+};
+
+// "Go to cell": type a grid cell name like D4 and the map flies to it. With
+// more than one gridded site, the picked site wins, then the first site whose
+// grid has a cell of that name touching the site.
+const GridCellSearch: React.FC<{
+    gridSites: SiteWithGrid[];
+    preferSiteUid: string | null;
+    onGo: (hit: { siteUid: string; label: string; bounds: [number, number, number, number] }) => void;
+    onClear: () => void;
+}> = ({ gridSites, preferSiteUid, onGo, onClear }) => {
+    const [value, setValue] = useState('');
+    const [error, setError] = useState(false);
+    if (gridSites.length === 0) return null;
+
+    const go = () => {
+        const ordered = preferSiteUid
+            ? [...gridSites.filter(s => s.uid === preferSiteUid), ...gridSites.filter(s => s.uid !== preferSiteUid)]
+            : gridSites;
+        let fallback: { siteUid: string; label: string; bounds: [number, number, number, number] } | null = null;
+        for (const s of ordered) {
+            const cell = parseCellLabel(s.grid, value);
+            if (!cell) continue;
+            const bounds = cellBounds(s.grid, cell.col, cell.row);
+            const mid = findCell([s], (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2);
+            const hit = { siteUid: s.uid, label: mid?.label ?? value.trim().toUpperCase(), bounds };
+            if (mid?.inSite) { setError(false); onGo(hit); return; }
+            fallback ??= hit;
+        }
+        if (fallback) { setError(false); onGo(fallback); return; }
+        setError(true);
+    };
+
+    return (
+        <div className="relative" title="Go to a grid cell, like D4">
+            <Grid3x3 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+            <Input
+                value={value}
+                onChange={e => { setValue(e.target.value); setError(false); if (!e.target.value) onClear(); }}
+                onKeyDown={e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') { setValue(''); onClear(); } }}
+                placeholder="Go to cell"
+                aria-label="Go to grid cell"
+                aria-invalid={error}
+                className={cn(TOOLBAR_BUTTON, 'w-[130px] pl-9 uppercase placeholder:normal-case', error && 'border-destructive')}
+            />
+            {error && (
+                <div className="absolute left-0 top-full mt-1 whitespace-nowrap rounded-md bg-background px-2 py-1 text-xs text-destructive shadow-sm border border-border">
+                    No cell with that name
+                </div>
+            )}
+        </div>
     );
 };
 
@@ -498,12 +553,15 @@ const MapControls: React.FC<{
     hasLandmarks: boolean;
     showLandmarks: boolean;
     onShowLandmarks: (v: boolean) => void;
+    hasGrid: boolean;
+    showGrid: boolean;
+    onShowGrid: (v: boolean) => void;
     onFit: () => void;
     isFullscreen: boolean;
     onToggleFullscreen: () => void;
     onZoomIn: () => void;
     onZoomOut: () => void;
-}> = ({ basemap, onBasemap, hasSites, showSiteBoundaries, onShowSiteBoundaries, hasLandmarks, showLandmarks, onShowLandmarks, onFit, isFullscreen, onToggleFullscreen, onZoomIn, onZoomOut }) => (
+}> = ({ basemap, onBasemap, hasSites, showSiteBoundaries, onShowSiteBoundaries, hasLandmarks, showLandmarks, onShowLandmarks, hasGrid, showGrid, onShowGrid, onFit, isFullscreen, onToggleFullscreen, onZoomIn, onZoomOut }) => (
     <div className="flex flex-col items-end gap-2">
         <div className={CONTROL_GROUP}>
             <Popover>
@@ -546,9 +604,29 @@ const MapControls: React.FC<{
                             <Switch checked={showLandmarks} onCheckedChange={onShowLandmarks} />
                         </label>
                     )}
+                    {hasGrid && (
+                        <label className="flex items-center justify-between gap-2 pt-3 border-t border-border cursor-pointer">
+                            <span className="text-sm text-foreground">Site grid</span>
+                            <Switch checked={showGrid} onCheckedChange={onShowGrid} />
+                        </label>
+                    )}
                 </PopoverContent>
             </Popover>
         </div>
+        {hasGrid && (
+            <div className={CONTROL_GROUP}>
+                <button
+                    type="button"
+                    onClick={() => onShowGrid(!showGrid)}
+                    className={cn(CONTROL_BUTTON, showGrid && 'bg-amber-50 text-amber-700 hover:bg-amber-100')}
+                    aria-pressed={showGrid}
+                    aria-label={showGrid ? 'Hide site grid' : 'Show site grid'}
+                    title={showGrid ? 'Hide site grid' : 'Show site grid'}
+                >
+                    <Grid3x3 className="w-[18px] h-[18px]" />
+                </button>
+            </div>
+        )}
         <div className={CONTROL_GROUP}>
             <button type="button" onClick={onFit} className={CONTROL_BUTTON} aria-label="Fit to project" title="Fit to project">
                 <Scan className="w-[18px] h-[18px]" />
@@ -584,7 +662,9 @@ const InterventionSidebar: React.FC<{
     onHidSearch: (v: string) => void;
     total: number;
     onCollapse: () => void;
-}> = ({ interventions, selectedId, onSelect, hidSearch, onHidSearch, total, onCollapse }) => {
+    // Grid cell name for an intervention, or null. Omitted when no site has a grid.
+    cellOf?: (intervention: MapIntervention) => string | null;
+}> = ({ interventions, selectedId, onSelect, hidSearch, onHidSearch, total, onCollapse, cellOf }) => {
     const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -681,6 +761,15 @@ const InterventionSidebar: React.FC<{
                                                 <span>trees</span>
                                             </span>
                                             {hasArea && <span>{resolveArea(i)}</span>}
+                                            {(() => {
+                                                const cell = cellOf?.(i);
+                                                return cell ? (
+                                                    <span className="flex items-center gap-1" title="Grid cell">
+                                                        <Grid3x3 className="h-3 w-3" />
+                                                        <span className="font-medium text-foreground/80">{cell}</span>
+                                                    </span>
+                                                ) : null;
+                                            })()}
                                         </div>
                                     </div>
                                 </div>
@@ -854,9 +943,11 @@ const InterventionPanel: React.FC<{
     isLoading?: boolean;
     projectUid: string;
     siteName?: string | null;
+    // Grid cell the intervention sits in, e.g. "D4", when its site has a grid.
+    gridCell?: string | null;
     onClose: () => void;
     onSelectTree: (tree: MapTree) => void;
-}> = ({ intervention, trees, isLoading = false, projectUid, siteName, onClose, onSelectTree }) => {
+}> = ({ intervention, trees, isLoading = false, projectUid, siteName, gridCell, onClose, onSelectTree }) => {
     // No "supporting donations" list here: which donations paid for a given
     // intervention is TTC's data, and TreeMapper deliberately keeps no
     // per-intervention donor read, so there is nothing truthful to show.
@@ -947,7 +1038,18 @@ const InterventionPanel: React.FC<{
                             {getInterventionLabel(intervention.type)}
                         </h2>
                     </div>
-                    {siteName && <div className="text-[13px] text-muted-foreground">{siteName}</div>}
+                    {(siteName || gridCell) && (
+                        <div className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+                            {siteName && <span>{siteName}</span>}
+                            {siteName && gridCell && <span aria-hidden>·</span>}
+                            {gridCell && (
+                                <span className="inline-flex items-center gap-1" title="Grid cell">
+                                    <Grid3x3 className="w-3.5 h-3.5" />
+                                    Cell {gridCell}
+                                </span>
+                            )}
+                        </div>
+                    )}
                     <div className="flex items-center gap-2">
                         <SyncStatus status={intervention.status} captureStatus={intervention.captureStatus} />
                         <span className="text-xs text-muted-foreground">
@@ -1590,11 +1692,17 @@ const ProjectMap: React.FC<{
     mapTopRight?: React.ReactNode;
     /** Owner/admin only: shows the add/edit/move/delete landmark controls. */
     canManageLandmarks?: boolean;
-}> = ({ projectId, token, mapTopRight, canManageLandmarks = false }) => {
+    /** Show only this site's interventions and frame the map on it (Sites page, full screen). */
+    focusSiteUid?: string | null;
+}> = ({ projectId, token, mapTopRight, canManageLandmarks = false, focusSiteUid = null }) => {
     const [interventions, setInterventions] = useState<MapIntervention[]>([]);
     const [trees, setTrees] = useState<MapTree[]>([]);
     const [sites, setSites] = useState<SiteFeatureCollection>({ type: 'FeatureCollection', features: [] });
+    const [sitesLoaded, setSitesLoaded] = useState(false);
     const [showSiteBoundaries, setShowSiteBoundaries] = useState(true);
+    // Site grids are on by default where an admin turned one on.
+    const [showGrid, setShowGrid] = useState(true);
+    const [gridHighlight, setGridHighlight] = useState<{ siteUid: string; label: string } | null>(null);
     const [basemap, setBasemap] = useState<BasemapKey>('satellite');
     const [selectedSiteId, setSelectedSiteId] = useState<number | null>(null);
     const [bounds, setBounds] = useState<ProjectMapBounds | null>(null);
@@ -1704,6 +1812,8 @@ const ProjectMap: React.FC<{
         } catch (err) {
             // Boundaries are supplementary; never block the map on a sites failure.
             console.warn('Failed to load site boundaries:', err);
+        } finally {
+            setSitesLoaded(true);
         }
     }, [projectId, token]);
 
@@ -1735,7 +1845,22 @@ const ProjectMap: React.FC<{
 
     useEffect(() => { loadSites(); }, [loadSites]);
 
+    // Focused on one site: frame that site once, instead of the whole project.
+    // A site the map cannot draw (e.g. still pending review) falls back to the
+    // project frame below.
+    const focusSiteId = useMemo(
+        () => (focusSiteUid ? sites.features.find(s => s.properties.uid === focusSiteUid)?.id ?? null : null),
+        [focusSiteUid, sites.features],
+    );
+    const focusFramedRef = useRef(false);
     useEffect(() => {
+        if (!mapLoaded || focusSiteId == null || focusFramedRef.current) return;
+        focusFramedRef.current = true;
+        handleSelectSite(focusSiteId);
+    }, [mapLoaded, focusSiteId, handleSelectSite]);
+
+    useEffect(() => {
+        if (focusSiteUid && (!sitesLoaded || focusSiteId != null)) return;
         if (mapLoaded && bounds && interventions.length > 0) {
             try {
                 mapRef.current?.fitBounds(bounds.bounds, {
@@ -1745,30 +1870,36 @@ const ProjectMap: React.FC<{
                 });
             } catch { /* ignore */ }
         }
-    }, [mapLoaded, bounds, interventions.length]);
+    }, [mapLoaded, bounds, interventions.length, focusSiteUid, sitesLoaded, focusSiteId]);
+
+    // Interventions in scope: the whole project, or only the focused site.
+    const scopedInterventions = useMemo(
+        () => (focusSiteUid ? interventions.filter(i => i.siteUid === focusSiteUid) : interventions),
+        [interventions, focusSiteUid],
+    );
 
     // Interventions inside the date range (start date). The overview already
     // receives only public, approved interventions from the server.
     const datedInterventions = useMemo(() => {
-        if (!dateRange) return interventions;
+        if (!dateRange) return scopedInterventions;
         const from = dateRange.from.getTime();
         const to = dateRange.to.getTime();
-        return interventions.filter(i => {
+        return scopedInterventions.filter(i => {
             const t = new Date(i.interventionStartDate).getTime();
             return isFinite(t) && t >= from && t <= to;
         });
-    }, [interventions, dateRange]);
+    }, [scopedInterventions, dateRange]);
 
     // Legend rows: the types this project uses, most common first, counted
     // inside the date range.
     const typeCounts = useMemo(() => {
         const counts: Record<string, number> = {};
-        interventions.forEach(i => { counts[i.type] = 0; });
+        scopedInterventions.forEach(i => { counts[i.type] = 0; });
         datedInterventions.forEach(i => { counts[i.type] = (counts[i.type] ?? 0) + 1; });
         return Object.entries(counts)
             .map(([type, count]) => ({ type, count }))
             .sort((a, b) => b.count - a.count || getInterventionLabel(a.type).localeCompare(getInterventionLabel(b.type)));
-    }, [interventions, datedInterventions]);
+    }, [scopedInterventions, datedInterventions]);
 
     const toggleType = useCallback((type: string) => {
         setHiddenTypes(prev => {
@@ -1856,6 +1987,33 @@ const ProjectMap: React.FC<{
         .map(s => ({ id: s.id, name: s.properties.name, point: getSiteLabelPoint(s.geometry) }))
         .filter((l): l is { id: number; name: string; point: [number, number] } => !!l.point && !!l.name),
     [sites.features]);
+
+    const gridSites = useMemo<SiteWithGrid[]>(() => sites.features
+        .map(s => ({ uid: s.properties.uid, name: s.properties.name, grid: parseSiteGrid(s.properties.grid) }))
+        .filter((s): s is SiteWithGrid => !!s.grid?.enabled),
+    [sites.features]);
+    const selectedSiteUid = useMemo(
+        () => sites.features.find(s => s.id === selectedSiteId)?.properties.uid ?? null,
+        [sites.features, selectedSiteId],
+    );
+
+    // Grid cell name for a point, e.g. "D4", or null outside every grid.
+    const gridCellAt = useCallback((lng: number, lat: number): string | null => {
+        const hit = findCell(gridSites, lng, lat, selectedSiteUid);
+        return hit?.inSite ? hit.label : null;
+    }, [gridSites, selectedSiteUid]);
+
+    const goToGridCell = useCallback((hit: { siteUid: string; label: string; bounds: [number, number, number, number] }) => {
+        setShowGrid(true);
+        setGridHighlight({ siteUid: hit.siteUid, label: hit.label });
+        try {
+            mapRef.current?.fitBounds(hit.bounds, {
+                padding: { top: 120, bottom: 120, left: 120, right: 120 },
+                duration: 1000,
+                maxZoom: 17,
+            });
+        } catch { /* ignore */ }
+    }, []);
 
     const siteNameOf = useCallback((intervention: MapIntervention): string | null => {
         try {
@@ -2446,6 +2604,7 @@ const ProjectMap: React.FC<{
                     onHidSearch={setHidSearch}
                     total={interventions.length}
                     onCollapse={() => toggleSidebar(false)}
+                    cellOf={gridSites.length > 0 ? (i) => { const [lng, lat] = getMarkerPosition(i); return gridCellAt(lng, lat); } : undefined}
                 />
             )}
 
@@ -2481,6 +2640,10 @@ const ProjectMap: React.FC<{
                     pointGeoJSON={pointGeoJSON}
                     hasSelection={mapState.selectedInterventionId != null}
                 />
+
+                {showGrid && gridSites.length > 0 && (
+                    <SiteGridLayer sites={gridSites} highlight={gridHighlight} idPrefix="overview-grid" />
+                )}
 
                 {/* Pulsing ring on a selected point intervention */}
                 {selectedPulseGeoJSON.features.length > 0 && (
@@ -2530,7 +2693,7 @@ const ProjectMap: React.FC<{
                         <SiteLabel
                             name={l.name}
                             active={selectedSiteId === l.id}
-                            onClick={() => handleSelectSite(selectedSiteId === l.id ? null : l.id)}
+                            onClick={() => handleSelectSite(selectedSiteId === l.id && !focusSiteUid ? null : l.id)}
                         />
                     </Marker>
                 ))}
@@ -2614,10 +2777,18 @@ const ProjectMap: React.FC<{
                             <span className="tabular-nums">{formatNum(filteredInterventions.length)}</span>
                         </Button>
                     )}
-                    <SiteSelect
-                        sites={sites.features}
-                        selectedSiteId={selectedSiteId}
-                        onSelectSite={handleSelectSite}
+                    {!focusSiteUid && (
+                        <SiteSelect
+                            sites={sites.features}
+                            selectedSiteId={selectedSiteId}
+                            onSelectSite={handleSelectSite}
+                        />
+                    )}
+                    <GridCellSearch
+                        gridSites={gridSites}
+                        preferSiteUid={selectedSiteUid}
+                        onGo={goToGridCell}
+                        onClear={() => setGridHighlight(null)}
                     />
                     <DateFilter range={dateRange} onChange={setDateRange} />
                     {canManageLandmarks && !placing && (
@@ -2763,6 +2934,9 @@ const ProjectMap: React.FC<{
                     hasLandmarks={landmarks.length > 0}
                     showLandmarks={showLandmarks}
                     onShowLandmarks={setShowLandmarks}
+                    hasGrid={gridSites.length > 0}
+                    showGrid={showGrid}
+                    onShowGrid={setShowGrid}
                     onFit={() => (selectedSiteId != null ? handleSelectSite(selectedSiteId) : fitProject())}
                     isFullscreen={isFullscreen}
                     onToggleFullscreen={toggleFullscreen}
@@ -2785,6 +2959,7 @@ const ProjectMap: React.FC<{
                         <LandmarkPanel
                             key={selectedLandmark.uid}
                             landmark={selectedLandmark}
+                            gridCell={(() => { const a = landmarkAnchor(selectedLandmark.location); return a ? gridCellAt(a[0], a[1]) : null; })()}
                             canManage={canManageLandmarks}
                             onClose={() => setSelectedLandmarkUid(null)}
                             onEdit={() => setLandmarkForm({ mode: 'edit', landmark: selectedLandmark })}
@@ -2818,6 +2993,7 @@ const ProjectMap: React.FC<{
                             isLoading={isLoadingDetail}
                             projectUid={projectId}
                             siteName={siteNameOf(detailIntervention)}
+                            gridCell={(() => { const [lng, lat] = getMarkerPosition(detailIntervention); return gridCellAt(lng, lat); })()}
                             onClose={() => selectIntervention(null)}
                             onSelectTree={(tree) => {
                                 setMapState(prev => ({ ...prev, selectedTreeId: tree.id, showTreeDetails: true }));

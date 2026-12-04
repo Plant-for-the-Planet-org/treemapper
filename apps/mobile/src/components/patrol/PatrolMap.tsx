@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, TouchableOpacity, View } from 'react-native'
 import {
   Camera,
   CameraRef,
@@ -9,6 +9,15 @@ import {
   UserLocation,
 } from '@maplibre/maplibre-react-native'
 import { Colors } from 'src/utils/constants'
+import { useDispatch, useSelector } from 'react-redux'
+import { RootState } from 'src/store'
+import { updateMainMapView } from 'src/store/slice/displayMapSlice'
+import SatelliteLayer from 'assets/mapStyle/satelliteView'
+import SatelliteIcon from 'assets/images/svg/SatelliteIcon.svg'
+import SatelliteIconOn from 'assets/images/svg/SatelliteIconOn.svg'
+import SiteGridSource from 'src/components/map/SiteGridSource'
+import useSiteGrids from 'src/hooks/useSiteGrids'
+import { findCell } from 'src/utils/helpers/siteGrid'
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
@@ -31,6 +40,19 @@ const PHOTO_COLOR = '#2F80ED'
 const PatrolMap = ({ points, photos, live }: Props) => {
   const cameraRef = useRef<CameraRef>(null)
   const fitted = useRef(false)
+  // Site grid under the track, following the home map's show/hide setting.
+  const gridSites = useSiteGrids()
+  const showSiteGrid = useSelector((state: RootState) => state.appState.showSiteGrid !== false)
+  // Same setting as every other map, so the choice carries across screens.
+  const dispatch = useDispatch()
+  const isSatellite = useSelector((state: RootState) => state.displayMapState.mainMapView === 'SATELLITE')
+  const toggleSatellite = () => dispatch(updateMainMapView(isSatellite ? 'VECTOR' : 'SATELLITE'))
+  const lastPoint = points.length ? points[points.length - 1] : null
+  const currentCell = useMemo(() => {
+    if (!live || !lastPoint) return null
+    const hit = findCell(gridSites, lastPoint.lon, lastPoint.lat)
+    return hit?.inSite ? { siteUid: hit.siteUid, label: hit.label } : null
+  }, [live, gridSites, lastPoint?.lon, lastPoint?.lat])
 
   const track = useMemo(
     () => ({
@@ -102,13 +124,14 @@ const PatrolMap = ({ points, photos, live }: Props) => {
 
   return (
     <View style={styles.container}>
-      <Map style={styles.map} logo={false} attribution={false} mapStyle={MapStyle}>
+      <Map style={styles.map} logo={false} attribution={false} mapStyle={isSatellite ? SatelliteLayer : MapStyle}>
         <Camera
           ref={cameraRef}
           initialViewState={initial ? { center: [initial.lon, initial.lat], zoom: 16 } : undefined}
           trackUserLocation={live ? 'course' : undefined}
         />
         {live && <UserLocation heading minDisplacement={1} />}
+        {showSiteGrid && <SiteGridSource sites={gridSites} current={currentCell} />}
         <GeoJSONSource id="patrol-track" data={track as any}>
           <Layer
             id="patrol-track-casing"
@@ -134,6 +157,14 @@ const PatrolMap = ({ points, photos, live }: Props) => {
           />
         </GeoJSONSource>
       </Map>
+      <TouchableOpacity
+        style={styles.layerButton}
+        onPress={toggleSatellite}
+        accessibilityRole="button"
+        accessibilityLabel="Satellite view"
+        accessibilityState={{ selected: isSatellite }}>
+        {isSatellite ? <SatelliteIconOn width={25} height={25} /> : <SatelliteIcon width={25} height={25} />}
+      </TouchableOpacity>
     </View>
   )
 }
@@ -143,4 +174,20 @@ export default PatrolMap
 const styles = StyleSheet.create({
   container: { flex: 1, overflow: 'hidden' },
   map: { flex: 1 },
+  layerButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.WHITE,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+  },
 })

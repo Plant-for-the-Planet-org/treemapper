@@ -27,6 +27,7 @@ import Rating from './user/rating.json'
 import SimpleMode from './user/simpleMode.json'
 import Onboarding from './user/onboarding.json'
 import Patrol from './user/patrol.json'
+import SiteGrid from './user/siteGrid.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -57,4 +58,5 @@ export default {
   ...SimpleMode,
   ...Onboarding,
   ...Patrol,
+  ...SiteGrid,
 };

@@ -2,7 +2,7 @@
 // redraw (an area) and delete are shown only to owners/admins (the same roles
 // the server's write routes allow).
 import React, { useState } from 'react';
-import { X, MapPin, User, Copy, Check, Pencil, Move, Trash2, Loader2, Eye, EyeOff, PenLine } from 'lucide-react';
+import { X, MapPin, User, Copy, Check, Pencil, Move, Trash2, Loader2, Eye, EyeOff, PenLine, Grid3x3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -49,7 +49,9 @@ const LandmarkPanel: React.FC<{
     /** Pick a new spot (a point) or draw the shape again (an area). */
     onReshape: () => void;
     onDelete: () => Promise<void>;
-}> = ({ landmark, canManage, onClose, onEdit, onReshape, onDelete }) => {
+    // Grid cell the landmark sits in, e.g. "D4", when its site has a grid.
+    gridCell?: string | null;
+}> = ({ landmark, canManage, onClose, onEdit, onReshape, onDelete, gridCell }) => {
     const cfg = LANDMARK_TYPE_CONFIG[landmark.type] ?? LANDMARK_TYPE_CONFIG.other;
     const Icon = cfg.icon;
     const geometry = landmark.location;
@@ -110,13 +112,26 @@ const LandmarkPanel: React.FC<{
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto">
-                {landmark.siteName && (
-                    <div className="px-4 pt-3">
-                        <div className="text-xs text-muted-foreground mb-0.5">Site</div>
-                        <div className="flex items-center gap-1.5 text-sm text-foreground">
-                            <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
-                            {landmark.siteName}
-                        </div>
+                {(landmark.siteName || gridCell) && (
+                    <div className="px-4 pt-3 flex gap-6">
+                        {landmark.siteName && (
+                            <div>
+                                <div className="text-xs text-muted-foreground mb-0.5">Site</div>
+                                <div className="flex items-center gap-1.5 text-sm text-foreground">
+                                    <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
+                                    {landmark.siteName}
+                                </div>
+                            </div>
+                        )}
+                        {gridCell && (
+                            <div>
+                                <div className="text-xs text-muted-foreground mb-0.5">Grid cell</div>
+                                <div className="flex items-center gap-1.5 text-sm text-foreground">
+                                    <Grid3x3 className="w-3.5 h-3.5 text-muted-foreground" />
+                                    {gridCell}
+                                </div>
+                            </div>
+                        )}
                     </div>
                 )}
 

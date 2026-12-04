@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Map, { Layer, Source } from 'react-map-gl/maplibre';
+import SiteGridLayer from '@/components/map/SiteGridLayer';
+import type { SiteWithGrid } from '@/lib/siteGrid';
 import type { LayerProps, MapLayerMouseEvent, MapRef, StyleSpecification } from 'react-map-gl/maplibre';
 import { AlertTriangle } from 'lucide-react';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -52,6 +54,8 @@ interface Props {
   selectedPhotoUid?: string | null;
   onPhotoClick?: (uid: string) => void;
   height?: number;
+  /** Site grids to draw under the track (see lib/siteGrid.ts). */
+  gridSites?: SiteWithGrid[];
 }
 
 /**
@@ -59,7 +63,7 @@ interface Props {
  * blue pin per photo. Pins are a circle layer, not DOM markers, so a patrol
  * with many photos stays smooth.
  */
-const PatrolMap = ({ track, photos, selectedPhotoUid, onPhotoClick, height = 420 }: Props) => {
+const PatrolMap = ({ track, photos, selectedPhotoUid, onPhotoClick, height = 420, gridSites = [] }: Props) => {
   const mapRef = useRef<MapRef>(null);
   const [isSatellite, setIsSatellite] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -147,6 +151,7 @@ const PatrolMap = ({ track, photos, selectedPhotoUid, onPhotoClick, height = 420
         }}
         cursor="auto"
       >
+        {gridSites.length > 0 && <SiteGridLayer sites={gridSites} idPrefix="patrol-grid" />}
         {track && (
           <Source id="patrol-track" type="geojson" data={{ type: 'Feature', properties: {}, geometry: track }}>
             <Layer {...trackCasing} />
