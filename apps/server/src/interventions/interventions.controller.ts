@@ -14,6 +14,7 @@ import {
   Patch,
   Put,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { InterventionsService, PaginatedInterventionsResponse, TransferInterventionOwnershipDto } from './interventions.service';
 import {
@@ -119,7 +120,8 @@ export class InterventionsController {
     @Param('userId', ParseIntPipe) userId: number,
     @CurrentUser() req: any,
   ) {
-    const requesterId = req.user?.id || req.user?.sub;
+    // @CurrentUser() is the user itself, not the request.
+    const requesterId = req?.id;
     if (!requesterId) {
       throw new BadRequestException('User authentication required');
     }
@@ -166,7 +168,8 @@ export class InterventionsController {
     @CurrentUser() req: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
-    const requesterId = req.user?.id || req.user?.sub;
+    // @CurrentUser() is the user itself, not the request.
+    const requesterId = req?.id;
     return await this.interventionsService.interventionEdit(
       interventionId,
       transferDto,
@@ -180,18 +183,20 @@ export class InterventionsController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async transferOwnership(
-    @Param('interventionId', ParseIntPipe) interventionId: number,
+    @Param('interventionId') interventionRef: string,
     @Body() transferDto: TransferInterventionOwnershipDto,
-    @CurrentUser() req: any, // Replace with your user request type
+    @CurrentUser() req: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
-    // Validate intervention ID
-    if (interventionId <= 0) {
-      throw new BadRequestException('Intervention ID must be greater than 0');
+    // The web client holds the intervention uid; older callers sent the id.
+    const interventionId = await this.interventionsService.interventionIdFromRef(interventionRef, membership.projectId);
+    if (!interventionId) {
+      throw new NotFoundException('Intervention not found');
     }
 
     // Extract user ID from request (adjust based on your auth implementation)
-    const requesterId = req.user?.id || req.user?.sub;
+    // @CurrentUser() is the user itself, not the request.
+    const requesterId = req?.id;
     if (!requesterId) {
       throw new BadRequestException('User authentication required');
     }
@@ -405,35 +410,18 @@ export class InterventionsController {
   @Get(':id/map/tree')
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
-  async getInterventionTrees(req: any, res: any, @Membership() membership: ProjectGuardResponse,) {
-    try {
-      // Accept interventionId from multiple locations to be resilient:
-      // - req.params.interventionId
-      // - req.params.id (route param)
-      // - req.query.interventionId
-      const rawId = req.params?.interventionId ?? req.params?.id ?? req.query?.interventionId;
-      const interventionId = Number(rawId);
-
-      if (!interventionId || isNaN(interventionId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Valid intervention ID is required',
-        });
-      }
-
-      const data = await this.interventionsService.getInterventionTrees(interventionId);
-
-      res.json({
-        success: true,
-        data,
-      });
-    } catch (error) {
-      console.error('Error fetching intervention trees:', error);
-      res.status(500).json({
-        success: false,
-        message: 'Failed to fetch tree data',
-      });
-    }
+  async getInterventionTrees(
+    @Query('interventionId', ParseIntPipe) interventionId: number,
+    @Membership() membership: ProjectGuardResponse,
+  ) {
+    // This took bare `req, res` parameters with no decorators, so both were
+    // undefined and the route always failed. The intervention id comes from
+    // the query and must belong to the project in the path, or any member of
+    // one project could read another project's trees by number.
+    const siteUid = await this.interventionsService.siteUidOfIntervention(interventionId, membership.projectId);
+    if (siteUid === undefined) throw new NotFoundException('Intervention not found');
+    assertSiteAccess(membership, siteUid, 'read');
+    return this.interventionsService.getInterventionTrees(interventionId);
   }
 
   @Get(':id/intervention/:interventionId/detail')

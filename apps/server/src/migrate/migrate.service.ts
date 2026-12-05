@@ -753,7 +753,9 @@ export class MigrationService {
     }
 
     private transformUserData(oldUserData: any, userId: number): any {
-        const userFinalType = ['individual', 'tpo', 'organization', 'other', 'school', 'superadmin'].includes(oldUserData.type) ? oldUserData.type : 'other'
+        // Same allow-list as sanitizeExternalUserType: 'superadmin' is never taken
+        // from the old backend, even though prepareUpdateData would drop it later.
+        const userFinalType = (EXTERNAL_ASSIGNABLE_USER_TYPES as readonly string[]).includes(oldUserData.type) ? oldUserData.type : 'other'
         let flag = false
         let flagReason: FlagReasonEntry[] = []
         if (userFinalType === 'other') {

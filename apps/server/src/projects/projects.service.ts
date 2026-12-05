@@ -508,9 +508,12 @@ export class ProjectsService {
         .limit(1);
       if (!proj) return null;
 
+      // A deleted workspace grants nothing: its former admins must not keep
+      // admin rights over the projects that were left inside it.
       const [member] = await this.drizzleService.db
         .select({ role: workspaceMember.role })
         .from(workspaceMember)
+        .innerJoin(workspace, and(eq(workspace.id, workspaceMember.workspaceId), isNull(workspace.deletedAt)))
         .where(
           and(
             eq(workspaceMember.workspaceId, proj.workspaceId),

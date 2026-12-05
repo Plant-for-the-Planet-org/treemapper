@@ -24,6 +24,9 @@ type WorkspaceSettingsPatch = Omit<Partial<WorkspaceSettings>, 'notifications' |
 
 const IMPERSONATION_TTL_MS = 30 * 60 * 1000;
 
+
+/** Workspaces the code identifies by slug. */
+const RESERVED_WORKSPACE_SLUGS = ['platform-projects', 'private-projects'];
 @Injectable()
 export class WorkspaceService {
   private readonly logger = new Logger(WorkspaceService.name);
@@ -331,6 +334,34 @@ export class WorkspaceService {
   }
 
   async updateWorkspace(uid: string, data: UpdateWorkspaceDto, userId?: number) {
+    if (data.slug !== undefined) {
+      const [current] = await this.drizzle.db
+        .select({ slug: workspace.slug })
+        .from(workspace)
+        .where(eq(workspace.uid, uid))
+        .limit(1);
+      if (!current) throw new NotFoundException('Workspace not found');
+      if (data.slug !== current.slug) {
+        // Code finds the platform and private workspaces by slug (project
+        // creation, onboarding, the platform read-only rule), so neither may
+        // be renamed away, and no other workspace may take one of the names.
+        if (RESERVED_WORKSPACE_SLUGS.includes(current.slug) || RESERVED_WORKSPACE_SLUGS.includes(data.slug)) {
+          throw new ForbiddenException({
+            message: 'This workspace address is reserved and cannot be changed.',
+            code: 'workspace_slug_reserved',
+          });
+        }
+        const [taken] = await this.drizzle.db
+          .select({ id: workspace.id })
+          .from(workspace)
+          .where(eq(workspace.slug, data.slug))
+          .limit(1);
+        if (taken) {
+          throw new ConflictException({ message: 'That workspace address is already in use.', code: 'workspace_slug_taken' });
+        }
+      }
+    }
+
     const result = await this.drizzle.db
       .update(workspace)
       .set(data)

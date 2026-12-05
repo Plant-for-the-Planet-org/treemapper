@@ -1,3 +1,4 @@
+import { IsBoolean, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException, HttpException, HttpStatus, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
 import { and, eq, desc, asc, like, gte, lte, inArray, sql, count, isNull, or, ilike } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
@@ -54,11 +55,23 @@ import { InferInsertModel, InferSelectModel } from 'drizzle-orm';
 
 
 // DTO for ownership transfer request
+// Every field carries a validator: with the global whitelist pipe, a property
+// without one is refused, which made every transfer a 400.
 export class TransferInterventionOwnershipDto {
+  @IsInt()
+  @Min(1)
   newOwnerId: number;
+
+  @IsOptional() @IsString() @MaxLength(500)
   reason?: string;
+
+  @IsOptional() @IsString() @MaxLength(1000)
   transferMessage?: string;
+
+  @IsOptional() @IsBoolean()
   notifyNewOwner?: boolean = true;
+
+  @IsOptional() @IsBoolean()
   notifyOldOwner?: boolean = true;
 }
 
@@ -3073,6 +3086,21 @@ async interventionEdit(
    * checks. `undefined` when the record does not exist here (the caller then
    * lets the normal not-found path answer), `null` when it has no site.
    */
+  /** Numeric id for an intervention given by uid or id, only within the project. */
+  async interventionIdFromRef(ref: string, projectId: number): Promise<number | null> {
+    const byId = /^\d+$/.test(ref) ? Number(ref) : null;
+    const [row] = await this.drizzleService.db
+      .select({ id: intervention.id })
+      .from(intervention)
+      .where(and(
+        byId !== null && byId <= 2_147_483_647 ? eq(intervention.id, byId) : eq(intervention.uid, ref),
+        eq(intervention.projectId, projectId),
+        isNull(intervention.deletedAt),
+      ))
+      .limit(1);
+    return row?.id ?? null;
+  }
+
   async siteUidOfIntervention(interventionId: number, projectId: number): Promise<string | null | undefined> {
     const [row] = await this.drizzleService.db
       .select({ siteUid: site.uid })

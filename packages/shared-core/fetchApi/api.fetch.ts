@@ -472,8 +472,10 @@ export const bulkUpdateInterventionStartDate = async (
   return result
 }
 
-export const ownerrhsipTranferCall = async (token: string, params: any, project, intervention) => {
-  const uri = `${putUrlApi.ownershipTransfer}/${intervention}/${project}}/owner`
+// Argument order matches the one caller (OwnershipTransferModal). The URL had a
+// stray `}` and the two ids swapped, so this request never reached the route.
+export const ownerrhsipTranferCall = async (token: string, params: any, interventionUid: string, projectUid: string) => {
+  const uri = `${putUrlApi.ownershipTransfer}/${interventionUid}/${projectUid}/owner`
   const result = await fetchPutCall(uri, params, token)
   return result
 }
