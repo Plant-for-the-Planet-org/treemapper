@@ -52,8 +52,13 @@ const appStateSlice = createSlice({
     ) {
       state.accessToken = action.payload.accessToken
       state.expiringAt = action.payload.expiringAt
-      state.idToken = action.payload.idToken
-      state.refreshToken = action.payload.refreshToken
+      // The refresh token and id token stay in the Auth0 SDK's native secure
+      // store (Keychain / Keystore). Nothing here reads them, and this slice is
+      // persisted to AsyncStorage, which is plain text on the device and is
+      // included in Android backups. A refresh token there is a long-lived
+      // login anyone with the file can use.
+      state.idToken = ''
+      state.refreshToken = ''
     },
     updateSpeciesSyncStatus(state, action: PayloadAction<boolean>) {
       state.speciesSync = action.payload
@@ -71,7 +76,6 @@ const appStateSlice = createSlice({
       state.userSpecies = action.payload
     },
     updateUserPojectSpecies(state, action: PayloadAction<IScientificSpecies[]>) {
-      console.log('Updating user project species in state with', action.payload, 'species')
       state.userProjectSpecies = action.payload
     },
     updateLastSyncData(state, action: PayloadAction<number>) {

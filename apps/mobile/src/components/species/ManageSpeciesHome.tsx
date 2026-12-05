@@ -62,8 +62,9 @@ const ManageSpeciesHome = (props: Props) => {
     setLoading(true)
     try {
       const { responseData, responseError } = await getUserAllSpeceis(currentProjectUid)
-      console.log('Fetched user species from server:', responseData, 'error:', responseError)
       if (responseError) {
+        // Keep the species already saved on the phone.
+        setLoading(false)
         return
       }
       const normalizedSpecies: IScientificSpecies[] = (responseData ?? []).map((specie) => ({
@@ -77,7 +78,6 @@ const ManageSpeciesHome = (props: Props) => {
         isUploaded: true,
         isUpdated: true,
       }))
-      console.log('Updating user project species in state with',normalizedSpecies, 'species')
       dispatch(updateUserPojectSpecies(normalizedSpecies))
       setLoading(false)
     } catch (error) {

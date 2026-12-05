@@ -133,10 +133,12 @@ const DeepLinkModal = () => {
         setTimeout(() => {
           handleClose();
         }, 2500);
-      } else if (result?.response?.message) {
+      } else if (!result?.success) {
         // Server sent a specific reason (wrong account, expired, already a
-        // member, restricted domain, ...). Show it as-is.
-        showError(result.response.message, result.response.code);
+        // member, restricted domain, ...): show it as-is. With no reason (a
+        // network failure has no body at all) say it failed. This used to fall
+        // through to the success message below.
+        showError(result?.response?.message || 'Failed to accept invitation. Please try again.', result?.response?.code);
       } else {
         setSuccessMessage('Invitation accepted successfully');
         refreshProjectsAfterAccept();

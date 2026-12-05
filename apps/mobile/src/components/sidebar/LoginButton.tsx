@@ -97,7 +97,7 @@ const LoginButton = ({ containerStyle, buttonStyle }: Props = {}) => {
           idToken: credentials.idToken,
           accessToken: credentials.accessToken,
           expiringAt: credentials.expiresAt,
-          refreshToken: credentials.refreshToken
+          refreshToken: '',
         }),
       )
       dispatch(updateName({ firstName, lastName }))

@@ -11,6 +11,25 @@ const postTimeConvertor = (t: number) => {
     return moment(t).format('YYYY-MM-DD')
 }
 
+// deviceLocation is stored as a JSON string on the history row. Send the
+// object, as the status event already did, not the string.
+const parseDeviceLocation = (value: string) => {
+    try {
+        return value ? JSON.parse(value) : undefined
+    } catch {
+        return undefined
+    }
+}
+
+// Remeasurements are filed against the tree's server id. Until the tree itself
+// has uploaded there is none, and the PUT would go to /intervention//remeasure
+// and be quarantined as a server rejection. Wait for a later pass instead.
+const treeNotUploaded = (d: SampleTree | null): BodyPayload | null => {
+    if (!d) return { pData: null, message: 'Tree record missing in local DB', fixRequired: 'UNKNOWN', error: '' }
+    if (!d.sloc_id) return { pData: null, message: 'Tree not uploaded yet', fixRequired: 'NO', error: '' }
+    return null
+}
+
 
 export const postDataConvertor = (d: InterventionData[]) => {
     const quae: QuaeBody[] = []
@@ -30,6 +49,10 @@ export const postDataConvertor = (d: InterventionData[]) => {
             return
         }
         if (el.intervention_key === 'single-tree-registration') {
+            // A single tree record with no tree cannot be uploaded, and reading
+            // sample_trees[0] on it would throw inside the render that builds
+            // this queue, taking the home screen down with it.
+            if (el.sample_trees.length === 0) return
             if (el.hid === '') {
                 quae.push({
                     type: 'singleTree',
@@ -192,10 +215,14 @@ export const getPostBody = async (r: QuaeBody): Promise<BodyPayload> => {
 export const getRemeasurementBody = async (r: QuaeBody): Promise<BodyPayload> => {
     if (r.type === 'remeasurementData') {
         const TreeDetails = appRealm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, r.p2Id);
+        const pending = treeNotUploaded(TreeDetails)
+        if (pending) return pending
         return convertRemeasurementBody(TreeDetails)
     }
     if (r.type === 'remeasurementStatus') {
         const TreeDetails = appRealm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, r.p2Id);
+        const pending = treeNotUploaded(TreeDetails)
+        if (pending) return pending
         return convertRemeasurementStatus(TreeDetails)
     }
     return { pData: null, message: '', fixRequired: "NO", error: "" }
@@ -421,6 +448,9 @@ const handleAdditionalData = (aData: FormElement[]) => {
 export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPayload> => {
     try {
         const getHistory = d.history.find(el => el.dataStatus === 'REMEASUREMENT_DATA_UPLOAD')
+        if (!getHistory) {
+            return { pData: null, message: 'Remeasurement entry missing on this tree', fixRequired: 'UNKNOWN', error: '' }
+        }
         const postData: any = {
             "type": "measurement",
             "eventDate": postTimeConvertor(getHistory.eventDate),
@@ -433,18 +463,18 @@ export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPaylo
                     comment: getHistory.additionalDetails[0].value,
                 },
                 "app": {
-                    deviceLocation: getHistory.additionalDetails[1].value,
+                    deviceLocation: parseDeviceLocation(getHistory.additionalDetails[1].value),
                 },
                 "private": {
                     withinRange: getHistory.additionalDetails[2].value,
                 }
             } : {}
         }
-        console.log('Remeasurement body metadata', JSON.stringify(postData, null, 2))
-
         // Image is uploaded by file path (presigned URL) to the new backend.
-        if (d.image_url) {
-            postData.imageFile = updateFilePath(d.image_url);
+        // Use the photo recorded on this history entry, not the tree's current
+        // image_url, which is shared state a later edit can change.
+        if (getHistory.imageUrl) {
+            postData.imageFile = updateFilePath(getHistory.imageUrl);
         }
 
         return { pData: postData, message: "", fixRequired: 'NO', error: "", historyID: getHistory.history_id, treeID: d.sloc_id }
@@ -457,6 +487,9 @@ export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPaylo
 export const convertRemeasurementStatus = async (d: SampleTree): Promise<BodyPayload> => {
     try {
         const getHistory = d.history.find(el => el.dataStatus === 'REMEASUREMENT_EVENT_UPDATE')
+        if (!getHistory) {
+            return { pData: null, message: 'Remeasurement entry missing on this tree', fixRequired: 'UNKNOWN', error: '' }
+        }
         const postData: any = {
             "type": "status",
             "eventDate": postTimeConvertor(getHistory.eventDate || Date.now()),
@@ -467,7 +500,7 @@ export const convertRemeasurementStatus = async (d: SampleTree): Promise<BodyPay
                     comment: getHistory.additionalDetails[0].value,
                 },
                 "app": {
-                    deviceLocation: JSON.parse(getHistory.additionalDetails[1].value),
+                    deviceLocation: parseDeviceLocation(getHistory.additionalDetails[1].value),
                 },
                 "private": {
                     withinRange: getHistory.additionalDetails[2].value,

@@ -21,6 +21,7 @@ import { getPostBody, getRemeasurementBody, postDataConvertor } from 'src/utils/
 import { getMobileHealth, getPersonalProject, mobileInterventionImageUplaod, presingedUrl, recordPlannedIntervention, remeasuremenMobile, uploadAllIntervention } from 'src/api/api.fetch';
 import { updateLastSyncData, updateNewIntervention } from 'src/store/slice/appStateSlice';
 import { useNetInfo } from "@react-native-community/netinfo";
+import { File } from 'expo-file-system';
 import { FIX_REQUIRED } from 'src/types/type/app.type';
 import i18next from 'src/locales/index';
 import { formatRelativeTimeCustom } from 'src/utils/helpers/appHelper/dataAndTimeHelper';
@@ -55,6 +56,11 @@ const isRejectedByServer = (status?: number) =>
     typeof status === 'number' && status >= 400 && status < 500 &&
     status !== 401 && status !== 408 && status !== 429
 
+// Backstop for the pass loop in startSyncingData.
+const MAX_SYNC_PASSES = 10
+
+const itemKey = (el: QuaeBody) => `${el.type}:${el.p1Id}:${el.p2Id ?? ''}`
+
 const TYPE_LABELS: Record<string, string> = {
     intervention: 'Intervention',
     singleTree: 'Single Tree',
@@ -75,6 +81,10 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
     // during the async project-check before the spinner turned on. This ref
     // blocks a second start the instant the first one begins.
     const isStartingRef = useRef(false)
+    // Items the server accepted but whose local status write then failed. They
+    // still look pending, so another pass would upload them again and create a
+    // duplicate on the server. Parked for the rest of this sync run.
+    const parkedRef = useRef<Set<string>>(new Set())
 
     const { syncRequired, isSyncing } = useSelector((state: RootState) => state.syncState)
     const realm = useRealm()
@@ -225,7 +235,12 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
 
             dispatch(updateLastSyncData(Date.now()))
 
-            while (true) {
+            parkedRef.current = new Set()
+            // Dependencies are at most a few levels deep (intervention, then
+            // sample tree, then image), so a handful of passes always suffices.
+            // The cap is a backstop: a handler that reports progress without
+            // changing local state must not keep this loop running forever.
+            for (let pass = 0; pass < MAX_SYNC_PASSES; pass++) {
                 const { uploaded, failed, quarantined, remaining } = await runSyncPass()
                 if (remaining === 0) break          // nothing left to upload
                 totalUploaded += uploaded
@@ -278,7 +293,9 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
     // in turn. Returns counts so the caller can decide whether to run again.
     const runSyncPass = async (): Promise<{ uploaded: number; failed: number; quarantined: number; remaining: number }> => {
         const qData = postDataConvertor(JSON.parse(JSON.stringify(interventionData)))
-        const queue = [...qData].sort((a, b) => a.priority - b.priority)
+        const queue = [...qData]
+            .filter(item => !parkedRef.current.has(itemKey(item)))
+            .sort((a, b) => a.priority - b.priority)
         if (queue.length === 0) return { uploaded: 0, failed: 0, quarantined: 0, remaining: 0 }
 
         setSyncStatuses(queue.map((item, idx) => ({ type: item.type, index: idx, status: 'pending' })))
@@ -321,6 +338,51 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
         return 'quarantined'
     }
 
+    // Uploads a photo that travels with a record (planned tree, remeasurement).
+    // A photo whose file is gone from the device can never upload, so the
+    // record goes ahead without it. A photo that exists but failed to upload is
+    // a transient failure: report it so the record stays queued, rather than
+    // marking the record synced and losing the photo for good.
+    const uploadOptionalPhoto = async (imageFile?: string): Promise<{ fileName?: string; failed: boolean }> => {
+        if (!imageFile) return { failed: false }
+        try {
+            const uri = imageFile.startsWith('file://') ? imageFile : `file://${imageFile}`
+            if (!new File(uri).exists) {
+                addNewLog({ logType: 'DATA_SYNC', message: 'Photo missing on device, uploading record without it', logLevel: 'warn', statusCode: '' })
+                return { failed: false }
+            }
+        } catch (_) {
+            // Could not check; try the upload and let it decide.
+        }
+        try {
+            const presignedResponse = await presingedUrl({ fileName: `${Date.now()}.jpg`, fileType: 'image/jpg', folder: 'tree' })
+            if (!presignedResponse.success || presignedResponse.response?.code !== 'success') {
+                return { failed: true }
+            }
+            const signedUrl = presignedResponse.response.data.data.uploadUrl;
+            const fileName = presignedResponse.response.data.data.fileName;
+            const uploadResponse = await fetch(signedUrl, {
+                method: 'PUT',
+                body: { uri: imageFile, type: 'image/jpg', name: fileName || 'image.jpg' } as any,
+                headers: { 'Content-Type': 'image/jpg' },
+            });
+            if (!uploadResponse.ok) return { failed: true }
+            return { fileName, failed: false }
+        } catch (error) {
+            addNewLog({ logType: 'DATA_SYNC', message: 'Photo upload failed, record kept in queue', logLevel: 'error', statusCode: '', logStack: JSON.stringify(error) })
+            return { failed: true }
+        }
+    }
+
+    // The upload (if any) went through but the local status write did not, so
+    // the record still reads as pending. Park it so this run does not send it
+    // again; the next sync retries the write.
+    const localWriteFailed = (el: QuaeBody): UploadOutcome => {
+        parkedRef.current.add(itemKey(el))
+        addNewLog({ logType: 'DATA_SYNC', message: `Local status update failed after upload (${el.type}) ${el.p1Id}`, logLevel: 'error', statusCode: '' })
+        return 'retryable'
+    }
+
     // Body conversion returned no payload. fixRequired != "NO" marks corrupt
     // or missing local data (quarantine); otherwise a dependency is simply
     // not uploaded yet and a later pass resolves it (retryable).
@@ -335,7 +397,8 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
     // resolves the tree locally to SYNCED so its parent intervention can finish.
     const handleSkipRemeasurement = async (el: QuaeBody): Promise<UploadOutcome> => {
         try {
-            await updateRemeasurementStatus(el.p1Id, el.p2Id, '', true);
+            const saved = await updateRemeasurementStatus(el.p1Id, el.p2Id, '', true);
+            if (!saved) return localWriteFailed(el)
             return 'success'
         } catch (error) {
             addNewLog({ logType: 'DATA_SYNC', message: 'Skip remeasurement local update error', logLevel: 'error', statusCode: '', logStack: JSON.stringify(error) })
@@ -349,7 +412,8 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             if (!converted?.pData) return handleUnconvertedBody(el, converted)
             const { responseData, responseError, status } = await uploadAllIntervention(converted.pData);
             if (!responseError && responseData && responseData.parentHid && responseData.parentId) {
-                await updateInterventionStatus(el.p1Id, responseData.parentHid, responseData.parentId, el.nextStatus);
+                const saved = await updateInterventionStatus(el.p1Id, responseData.parentHid, responseData.parentId, el.nextStatus);
+                if (!saved) return localWriteFailed(el)
                 return 'success'
             }
             if (isRejectedByServer(status)) {
@@ -370,9 +434,9 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             const { responseData, responseError, status } = await uploadAllIntervention(converted.pData);
             if (!responseError && responseData && responseData.treeId && responseData.parentId) {
                 const result = await updateInterventionStatus(el.p1Id, responseData.parentHid, responseData.parentId, el.nextStatus);
-                if (result) {
-                    await updateTreeStatus(el.p2Id, responseData.treeHid, responseData.treeId, el.nextStatus, responseData.parentId, responseData.coordinates);
-                }
+                if (!result) return localWriteFailed(el)
+                const treeSaved = await updateTreeStatus(el.p2Id, responseData.treeHid, responseData.treeId, el.nextStatus, responseData.parentId, responseData.coordinates);
+                if (!treeSaved) return localWriteFailed(el)
                 return 'success'
             }
             if (isRejectedByServer(status)) {
@@ -398,28 +462,9 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             }
 
             // Upload the tree image first (if captured), then attach its filename to the record.
-            let imageFilename: string | undefined = undefined;
-            if (pData.imageFile) {
-                try {
-                    const presignedResponse = await presingedUrl({
-                        fileName: String(new Date().getTime()),
-                        fileType: 'image/jpg',
-                        folder: 'tree'
-                    });
-                    if (presignedResponse.success && presignedResponse.response?.code === 'success') {
-                        const signedUrl = presignedResponse.response.data.data.uploadUrl;
-                        const fileName = presignedResponse.response.data.data.fileName;
-                        const uploadResponse = await fetch(signedUrl, {
-                            method: 'PUT',
-                            body: { uri: pData.imageFile, type: 'image/jpg', name: fileName || 'image.jpg' } as any,
-                            headers: { 'Content-Type': 'image/jpg' },
-                        });
-                        if (uploadResponse.ok) imageFilename = fileName;
-                    }
-                } catch (_) {
-                    // continue without image
-                }
-            }
+            const photo = await uploadOptionalPhoto(pData.imageFile)
+            if (photo.failed) return 'retryable'
+            const imageFilename = photo.fileName
 
             const requestBody: any = {
                 geometry: pData.geometry,
@@ -439,7 +484,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
                 const treeResult = result.tree || {};
                 const persisted = await markPlannedInterventionSynced(el.p1Id, el.p2Id, treeResult.treeHid || '', treeResult.treeUid || '', imageFilename);
                 addNewLog({ logType: 'DATA_SYNC', message: `Planned markSynced persisted=${persisted} p1Id=${el.p1Id} p2Id=${el.p2Id}`, logLevel: persisted ? 'info' : 'error', statusCode: '' })
-                if (!persisted) return 'retryable'
+                if (!persisted) return localWriteFailed(el)
                 return 'success'
             }
             if (isRejectedByServer(status)) {
@@ -461,28 +506,9 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             let requestBody: any = { type: pData.type, metadata: pData.metadata || {} };
             if (pData.eventDate) requestBody.eventDate = pData.eventDate;
 
-            let imageFilename: string | undefined = undefined;
-            if (pData.imageFile) {
-                try {
-                    const presignedResponse = await presingedUrl({
-                        fileName: String(new Date().getTime()),
-                        fileType: 'image/jpg',
-                        folder: 'tree'
-                    });
-                    if (presignedResponse.success && presignedResponse.response?.code === 'success') {
-                        const signedUrl = presignedResponse.response.data.data.uploadUrl;
-                        const fileName = presignedResponse.response.data.data.fileName;
-                        const uploadResponse = await fetch(signedUrl, {
-                            method: 'PUT',
-                            body: { uri: pData.imageFile, type: 'image/jpg', name: fileName || 'image.jpg' } as any,
-                            headers: { 'Content-Type': 'image/jpg' },
-                        });
-                        if (uploadResponse.ok) imageFilename = fileName;
-                    }
-                } catch (_) {
-                    // continue without image
-                }
-            }
+            const photo = await uploadOptionalPhoto(pData.imageFile)
+            if (photo.failed) return 'retryable'
+            const imageFilename = photo.fileName
 
             if (pData.type === 'measurement') {
                 if (pData.measurements?.height !== undefined) requestBody.height = pData.measurements.height;
@@ -496,7 +522,8 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
 
             const apiResult = await remeasuremenMobile(treeID ?? '', requestBody);
             if (apiResult?.success) {
-                await updateRemeasurementStatus(el.p1Id, el.p2Id, historyID ?? '');
+                const saved = await updateRemeasurementStatus(el.p1Id, el.p2Id, historyID ?? '');
+                if (!saved) return localWriteFailed(el)
                 return 'success'
             }
             if (isRejectedByServer(apiResult?.status)) {
@@ -517,7 +544,8 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             const pData = converted.pData;
             const { responseData, responseError, status } = await uploadAllIntervention(pData);
             if (!responseError && responseData && responseData.parentHid && responseData.parentId) {
-                await updateTreeStatus(el.p2Id, responseData.parentHid, responseData.parentId, el.nextStatus, pData.parent, responseData.coordinates);
+                const saved = await updateTreeStatus(el.p2Id, responseData.parentHid, responseData.parentId, el.nextStatus, pData.parent, responseData.coordinates);
+                if (!saved) return localWriteFailed(el)
                 return 'success'
             }
             if (isRejectedByServer(status)) {
@@ -537,11 +565,11 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             if (!converted?.pData) return handleUnconvertedBody(el, converted)
             const pData = converted.pData;
             const presignedResponse = await presingedUrl({
-                fileName: String(new Date().getMilliseconds()),
+                fileName: `${Date.now()}.jpg`,
                 fileType: 'image/jpg',
                 folder: 'tree'
             });
-            if (presignedResponse.response.code !== 'success') throw new Error('Failed to get upload URL');
+            if (presignedResponse.response?.code !== 'success') throw new Error('Failed to get upload URL');
             const signedUrl = presignedResponse.response.data.data.uploadUrl;
             const fileName = presignedResponse.response.data.data.fileName;
             const uploadResponse = await fetch(signedUrl, {
@@ -557,7 +585,8 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
                 }
                 throw new Error(`Image attach failed with status: ${attachResult.status}`)
             }
-            await updateTreeImageStatus(el.p2Id, el.p1Id, fileName);
+            const saved = await updateTreeImageStatus(el.p2Id, el.p1Id, fileName);
+            if (!saved) return localWriteFailed(el)
             return 'success'
         } catch (error) {
             addNewLog({ logType: 'DATA_SYNC', message: 'Image Upload API response error (Inside Catch)', logLevel: 'error', statusCode: '', logStack: JSON.stringify(error) });
