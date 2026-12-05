@@ -162,6 +162,10 @@ export function LayoutEditor({
   blocksRef.current = blocks
 
   const [savedJson, setSavedJson] = useState(() => JSON.stringify(toStoredLayout(initial)))
+  // The layout the server holds right now. Starts as the page-load layout and
+  // moves forward on every save, so Discard returns to the last save rather
+  // than to what the page loaded with (which would undo a save on the next one).
+  const savedBlocksRef = useRef<BlockSpec[]>(initial)
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState<AddTarget | null>(null)
   const [saving, setSaving] = useState(false)
@@ -277,6 +281,7 @@ export function LayoutEditor({
       })
       if (result?.statusCode !== 200) throw new Error(result?.message || 'Request failed')
 
+      savedBlocksRef.current = blocks
       setSavedJson(JSON.stringify(toStoredLayout(blocks)))
       setStatus({
         kind: 'ok',
@@ -292,15 +297,15 @@ export function LayoutEditor({
   }, [accessToken, blocks, projectUid, theme])
 
   const discard = useCallback(() => {
-    const original = resolveLayout(theme, data.layout)
-    dispatch({ type: 'reset', blocks: original })
-    setSavedJson(JSON.stringify(toStoredLayout(original)))
+    const saved = savedBlocksRef.current
+    dispatch({ type: 'reset', blocks: saved })
+    setSavedJson(JSON.stringify(toStoredLayout(saved)))
     setConfirmDiscard(false)
     setSelectedKey(null)
     setAdding(null)
     setStatus(null)
     setEditing(false)
-  }, [data.layout, theme])
+  }, [])
 
   const leaveEditing = useCallback(() => {
     if (dirty) {

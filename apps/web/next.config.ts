@@ -35,6 +35,17 @@ const nextConfig: NextConfig = {
         source: '/embed/:path*',
         headers: [{ key: 'Content-Security-Policy', value: 'frame-ancestors *' }],
       },
+      // Every other page refuses to be framed by another site, so a signed-in
+      // dashboard cannot be loaded in a hidden iframe and clicked through
+      // (clickjacking). 'self' keeps same-origin frames working: the silent
+      // auth iframe and the embed preview in Impact Page settings.
+      {
+        source: '/((?!embed/).*)',
+        headers: [
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+        ],
+      },
       {
         source: '/embed.js',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=3600' }],
