@@ -77,7 +77,7 @@ async getAllSites(
 async getProjectSitesMap(
   @Membership() membership: ProjectGuardResponse,
 ) {
-  return this.siteService.getProjectSitesMap(membership.projectId);
+  return this.siteService.getProjectSitesMap(membership.projectId, membership);
 }
 
 

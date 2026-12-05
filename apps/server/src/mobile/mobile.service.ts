@@ -11,6 +11,7 @@ import { project, projectMember, workspace, site, scientificSpecies, interventio
 import { CreateFeedbackDto } from './dto/feedback.dto';
 import { RecordPlannedInterventionDto } from './dto/record-planned-intervention.dto';
 import { interventionRequiresApproval, siteRequiresApproval } from '../approval-board/approval.util';
+import { assertSiteAccess } from '../common/site-access';
 import { booleanValid } from '@turf/boolean-valid';
 import { getType } from '@turf/invariant';
 import { ExtendedUser, User } from 'src/users/entities/user.entity';
@@ -520,6 +521,7 @@ export class MobileService {
           id: tree.id,
           interventionId: tree.interventionId,
           projectId: intervention.projectId,
+          siteId: intervention.siteId,
         })
         .from(tree)
         .innerJoin(intervention, eq(tree.interventionId, intervention.id))
@@ -530,7 +532,7 @@ export class MobileService {
         throw new NotFoundException('Tree not found');
       }
 
-      await this.authzService.assertProjectMembership(userData.id, treeResult[0].projectId);
+      await this.authzService.assertCanWriteRecord(userData.id, treeResult[0].projectId, treeResult[0].siteId ?? null);
 
       return await this.drizzleService.db.transaction(async (tx) => {
 
@@ -587,6 +589,7 @@ export class MobileService {
           type: intervention.type,
           status: intervention.status,
           reviewStatus: intervention.reviewStatus,
+          siteUid: sql<string | null>`(select ${site.uid} from ${site} where ${site.id} = ${intervention.siteId})`,
           originalGeometry: intervention.originalGeometry,
           interventionStartDate: intervention.interventionStartDate,
         })
@@ -642,6 +645,9 @@ export class MobileService {
       // on web only owners and admins edit those. So after the first
       // recording, a contributor may only re-send their own tree (a retry
       // after a lost response) and only while it is not yet approved.
+      // The plan's site limits apply like any other write.
+      assertSiteAccess(membership, interventionRow.siteUid, 'write');
+
       const isPlan = interventionRow.status === 'planning';
       const isManager = membership.role === 'owner' || membership.role === 'admin';
       if (!isPlan && !isManager) {
@@ -2268,7 +2274,7 @@ export class MobileService {
       // Intervention UIDs are not always 'inv_'-prefixed (web bulk uploads
       // keep the client-provided id), so try tree first, then intervention.
       let [treeRow] = await this.drizzleService.db
-        .select({ tree, projectId: intervention.projectId })
+        .select({ tree, projectId: intervention.projectId, siteId: intervention.siteId })
         .from(tree)
         .innerJoin(intervention, eq(tree.interventionId, intervention.id))
         .where(eq(tree.uid, remeasurementDTO.tree))
@@ -2276,7 +2282,7 @@ export class MobileService {
 
       if (!treeRow) {
         [treeRow] = await this.drizzleService.db
-          .select({ tree, projectId: intervention.projectId })
+          .select({ tree, projectId: intervention.projectId, siteId: intervention.siteId })
           .from(tree)
           .innerJoin(intervention, eq(tree.interventionId, intervention.id))
           .where(eq(intervention.uid, remeasurementDTO.tree))
@@ -2287,7 +2293,7 @@ export class MobileService {
         throw new NotFoundException('Tree not found');
       }
 
-      await this.authzService.assertProjectMembership(membership, treeRow.projectId);
+      await this.authzService.assertCanWriteRecord(membership, treeRow.projectId, treeRow.siteId ?? null);
 
       const currentTree = treeRow.tree;
       const now = new Date();

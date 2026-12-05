@@ -7,6 +7,8 @@ import { DrizzleService } from '../database/drizzle.service';
 import { ProjectGuardResponse, ProjectsService } from 'src/projects/projects.service';
 import { AuditService } from '../audit/audit.service';
 import { siteRequiresApproval, publishedSiteFilter } from '../approval-board/approval.util';
+import { ProjectCacheService } from '../cache/project-cache.service';
+import { SiteAccessMembership, siteReadFilter } from '../common/site-access';
 import { TtcSyncService } from './ttc-sync.service';
 import {
   SITE_GRID_DEFAULT_CELL_SIZE,
@@ -44,7 +46,19 @@ export class SiteService {
     private readonly auditService: AuditService,
     private readonly ttcSyncService: TtcSyncService,
     private readonly projectsService: ProjectsService,
+    private readonly projectCacheService: ProjectCacheService,
   ) { }
+
+  // The guard caches each membership (with its site limits) for ~50 minutes,
+  // so a grant or revoke must drop that entry or it changes nothing until then.
+  private async invalidateMemberSiteCache(projectId: number, userId: number): Promise<void> {
+    const [row] = await this.drizzleService.db
+      .select({ uid: project.uid })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .limit(1);
+    if (row) await this.projectCacheService.invalidateUserProject(row.uid, userId);
+  }
 
   /**
    * TTC sync is only allowed for projects in the Plant-for-the-Planet platform
@@ -359,7 +373,7 @@ export class SiteService {
   // Unlike getAllSitesByProject (which returns raw originalGeometry jsonb),
   // this reads the real PostGIS location column and emits clean GeoJSON,
   // mirroring the intervention map endpoint.
-  async getProjectSitesMap(projectId: number): Promise<any> {
+  async getProjectSitesMap(projectId: number, siteScope?: SiteAccessMembership): Promise<any> {
     if (!projectId || projectId <= 0) {
       throw new BadRequestException('Invalid project ID provided');
     }
@@ -382,6 +396,8 @@ export class SiteService {
           sql`${site.deletedAt} IS NULL`,
           // Only show approved (or never-gated) sites on the map
           publishedSiteFilter(),
+          // ...that the caller may see
+          siteScope ? siteReadFilter(siteScope) : undefined,
           sql`${site.location} IS NOT NULL`,
           sql`ST_IsValid(${site.location}) = true`,
           sql`ST_X(ST_Centroid(${site.location})) BETWEEN -180 AND 180`,
@@ -566,6 +582,7 @@ export class SiteService {
     const member = await this.drizzleService.db
       .select({
         id: projectMember.id,
+        userId: projectMember.userId,
         projectRole: projectMember.projectRole,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
@@ -621,6 +638,7 @@ export class SiteService {
       newValues: { siteAccess: 'limited_access', siteUid, grantedTo: dto.memberUid },
       source: 'web',
     });
+    await this.invalidateMemberSiteCache(siteData[0].projectId, memberData.userId);
 
     return { message: 'Site access granted successfully' };
   }
@@ -643,6 +661,7 @@ export class SiteService {
     const member = await this.drizzleService.db
       .select({
         id: projectMember.id,
+        userId: projectMember.userId,
         projectRole: projectMember.projectRole,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
@@ -679,7 +698,25 @@ export class SiteService {
       throw new BadRequestException('Member does not have access to this site');
     }
 
-    const currentRestrictedSites = memberData.restrictedSites || [];
+    // read_only means "see every site, change none". There is no way to say
+    // "see every site but one", so refuse rather than guess.
+    if (memberData.siteAccess === 'read_only') {
+      throw new BadRequestException(
+        'This member can view all sites. Switch them to chosen sites first, then remove this one.',
+      );
+    }
+
+    // From all_sites, removing one site means "every other site". It used to
+    // filter an empty list and leave the member with no site at all.
+    const currentRestrictedSites =
+      memberData.siteAccess === 'all_sites'
+        ? (
+            await this.drizzleService.db
+              .select({ uid: site.uid })
+              .from(site)
+              .where(and(eq(site.projectId, siteData[0].projectId), isNull(site.deletedAt)))
+          ).map((row) => row.uid)
+        : memberData.restrictedSites || [];
     const updatedRestrictedSites = currentRestrictedSites.filter(uid => uid !== siteUid);
 
     const newSiteAccess = updatedRestrictedSites.length > 0 ? 'limited_access' : 'deny_all';
@@ -699,6 +736,7 @@ export class SiteService {
       newValues: { siteAccess: newSiteAccess, siteUid, revokedFrom: dto.memberUid },
       source: 'web',
     });
+    await this.invalidateMemberSiteCache(siteData[0].projectId, memberData.userId);
 
     return { message: 'Site access revoked successfully' };
   }

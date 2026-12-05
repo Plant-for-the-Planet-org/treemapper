@@ -46,6 +46,7 @@ import { interventionConfigurationSeedData } from 'src/database/schema/intervent
 import { error } from 'console';
 import { AuditService } from '../audit/audit.service';
 import { interventionRequiresApproval, publishedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
+import { SiteAccessMembership, interventionSiteReadFilter } from '../common/site-access';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 import { InferInsertModel, InferSelectModel } from 'drizzle-orm';
@@ -1382,6 +1383,8 @@ export class InterventionsService {
     queryDto: GetProjectInterventionsQueryDto,
     callerRole?: string,
     callerUserId?: number,
+    // Site limits of the caller; omitted means no limit (internal callers).
+    siteScope?: SiteAccessMembership,
   ): Promise<GetProjectInterventionsResponseDto> {
     const {
       limit = 20,
@@ -1411,6 +1414,8 @@ export class InterventionsService {
       // their own page, so they never belong in the intervention list.
       fieldInterventionsOnly(),
     ];
+    const siteFilter = siteScope ? interventionSiteReadFilter(siteScope) : undefined;
+    if (siteFilter) whereConditions.push(siteFilter);
 
     // Approval board visibility: non-admins only see approved + their own pending/in_review
     const isAdmin = callerRole === 'owner' || callerRole === 'admin';
@@ -2938,7 +2943,33 @@ async interventionEdit(
     return { interventions, totalInterventions: interventions.length };
   }
 
-  async getProjectMapInterventions(projectId: number): Promise<any> {
+  /**
+   * Site uid of one intervention or tree in the project, for site access
+   * checks. `undefined` when the record does not exist here (the caller then
+   * lets the normal not-found path answer), `null` when it has no site.
+   */
+  async siteUidOfIntervention(interventionId: number, projectId: number): Promise<string | null | undefined> {
+    const [row] = await this.drizzleService.db
+      .select({ siteUid: site.uid })
+      .from(intervention)
+      .leftJoin(site, eq(intervention.siteId, site.id))
+      .where(and(eq(intervention.id, interventionId), eq(intervention.projectId, projectId)))
+      .limit(1);
+    return row ? row.siteUid ?? null : undefined;
+  }
+
+  async siteUidOfTree(treeHid: string, projectId: number): Promise<string | null | undefined> {
+    const [row] = await this.drizzleService.db
+      .select({ siteUid: site.uid })
+      .from(tree)
+      .innerJoin(intervention, eq(tree.interventionId, intervention.id))
+      .leftJoin(site, eq(intervention.siteId, site.id))
+      .where(and(eq(tree.hid, treeHid), eq(intervention.projectId, projectId), isNull(tree.deletedAt)))
+      .limit(1);
+    return row ? row.siteUid ?? null : undefined;
+  }
+
+  async getProjectMapInterventions(projectId: number, siteScope?: SiteAccessMembership): Promise<any> {
     try {
       // Validate projectId
       if (!projectId || projectId <= 0) {
@@ -2988,6 +3019,8 @@ async interventionEdit(
               isNull(intervention.deletedAt),
               // Only show approved (or never-gated) interventions on the map
               publishedInterventionFilter(),
+              // ...and only on sites the caller may see
+              siteScope ? interventionSiteReadFilter(siteScope) : undefined,
               // Monitoring plots are drawn by the plots page, not this map
               fieldInterventionsOnly(),
               // Enhanced location validation

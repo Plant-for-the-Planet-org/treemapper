@@ -34,6 +34,7 @@ import {
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'; // Adjust import path
 import { ProjectPermissionsGuard } from '../projects/guards/project-permissions.guard'; // Adjust import path
 import { ProjectRoles } from 'src/projects/decorators/project-roles.decorator';
+import { assertSiteAccess } from '../common/site-access';
 import { Membership } from 'src/projects/decorators/membership.decorator';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
 import { CurrentUser } from 'src/auth/current-user.decorator';
@@ -52,6 +53,7 @@ export class InterventionsController {
     @Body() createInterventionDto: any,
     @Membership() membership: any
   ): Promise<InterventionResponseDto> {
+    assertSiteAccess(membership, createInterventionDto?.plantProjectSite, 'write');
     return this.interventionsService.createNewInterventionWeb(createInterventionDto, membership);
   }
 
@@ -62,6 +64,7 @@ export class InterventionsController {
     @Body() dto: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    assertSiteAccess(membership, dto?.plantProjectSite, 'write');
     return this.interventionsService.createPlannedInterventionWeb(dto, membership);
   }
 
@@ -72,6 +75,7 @@ export class InterventionsController {
     @Body() dto: CreateBulkSingleTreePlanDto,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    assertSiteAccess(membership, dto?.plantProjectSite, 'write');
     return this.interventionsService.createBulkSingleTreePlanWeb(dto, membership);
   }
 
@@ -98,6 +102,7 @@ export class InterventionsController {
       queryDto,
       membership.role,
       membership.userId,
+      membership,
     );
   }
 
@@ -378,7 +383,7 @@ export class InterventionsController {
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
   async getProjectMap(req: any, res: any, @Membership() membership: ProjectGuardResponse,) {
-    const data = await this.interventionsService.getProjectMapInterventions(membership.projectId);
+    const data = await this.interventionsService.getProjectMapInterventions(membership.projectId, membership);
     return data
   }
 
@@ -389,6 +394,7 @@ export class InterventionsController {
     @Param('siteUid') siteUid: string,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    assertSiteAccess(membership, siteUid, 'read');
     return this.interventionsService.getSiteMapInterventions(membership.projectId, siteUid);
   }
 
@@ -433,6 +439,8 @@ export class InterventionsController {
     @Param('interventionId', ParseIntPipe) interventionId: number,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    const detailSite = await this.interventionsService.siteUidOfIntervention(interventionId, membership.projectId);
+    if (detailSite !== undefined) assertSiteAccess(membership, detailSite, 'read');
     try {
       const data = await this.interventionsService.getInterventionFullDetail(
         interventionId,
@@ -455,6 +463,8 @@ export class InterventionsController {
     @Param('treeHid') treeHid: string,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    const recordsSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
+    if (recordsSite !== undefined) assertSiteAccess(membership, recordsSite, 'read');
     try {
       const result = await this.interventionsService.getTreeRecords(
         treeHid,
@@ -477,6 +487,8 @@ export class InterventionsController {
     @Param('treeHid') treeHid: string,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    const detailTreeSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
+    if (detailTreeSite !== undefined) assertSiteAccess(membership, detailTreeSite, 'read');
     try {
       const result = await this.interventionsService.getTreeDetail(
         treeHid,
@@ -506,6 +518,8 @@ export class InterventionsController {
       throw new BadRequestException('User authentication required');
     }
 
+    const editSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
+    if (editSite !== undefined) assertSiteAccess(membership, editSite, 'write');
     try {
       const result = await this.interventionsService.editTree(
         treeHid,
@@ -543,6 +557,8 @@ export class InterventionsController {
       throw new BadRequestException('User authentication required');
     }
 
+    const remeasureSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
+    if (remeasureSite !== undefined) assertSiteAccess(membership, remeasureSite, 'write');
     try {
       const result = await this.interventionsService.addTreeRemeasurement(
         treeHid,

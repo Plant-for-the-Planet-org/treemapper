@@ -14,6 +14,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ProjectPermissionsGuard } from '../projects/guards/project-permissions.guard';
 import { ProjectRoles } from 'src/projects/decorators/project-roles.decorator';
+import { assertSiteAccess } from '../common/site-access';
 import { Membership } from 'src/projects/decorators/membership.decorator';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
 import { MonitoringPlotsService } from './monitoring-plots.service';
@@ -45,6 +46,7 @@ export class MonitoringPlotsController {
     @Body() dto: CreateMonitoringPlotDto,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<MonitoringPlotUploadResponseDto> {
+    assertSiteAccess(membership, dto.plantProjectSite, 'write');
     return this.monitoringPlotsService.uploadMonitoringPlot(dto, membership);
   }
 
@@ -59,6 +61,7 @@ export class MonitoringPlotsController {
   ): Promise<MonitoringPlotUploadResponseDto> {
     // Same persistence as a device sync, but recorded as source 'web' so the
     // project's web approval toggle applies and the audit trail is accurate.
+    assertSiteAccess(membership, dto.plantProjectSite, 'write');
     return this.monitoringPlotsService.uploadMonitoringPlot(dto, membership, 'web');
   }
 
@@ -82,6 +85,7 @@ export class MonitoringPlotsController {
     dtos: CreateMonitoringPlotDto[],
     @Membership() membership: ProjectGuardResponse,
   ) {
+    for (const dto of dtos) assertSiteAccess(membership, dto.plantProjectSite, 'write');
     return this.monitoringPlotsService.bulkUploadMonitoringPlots(dtos, membership);
   }
 
@@ -94,6 +98,11 @@ export class MonitoringPlotsController {
     @Body() dto: UploadRemeasurementsDto,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    const sites = await this.monitoringPlotsService.siteUidsOfTrees(
+      membership.projectId,
+      (dto.plants ?? []).map((p) => p.treeUid),
+    );
+    for (const siteUid of sites) assertSiteAccess(membership, siteUid, 'write');
     return this.monitoringPlotsService.addRemeasurements(dto, membership);
   }
 
@@ -106,6 +115,7 @@ export class MonitoringPlotsController {
     @Body() dto: AddPlotPlantsDto,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    await this.assertPlotAccess(membership, dto.plotUid, 'write');
     return this.monitoringPlotsService.addPlotPlants(dto, membership);
   }
 
@@ -118,6 +128,7 @@ export class MonitoringPlotsController {
     @Body() dto: AddPlotObservationsDto,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    await this.assertPlotAccess(membership, dto.plotUid, 'write');
     return this.monitoringPlotsService.addPlotObservations(dto, membership);
   }
 
@@ -130,6 +141,7 @@ export class MonitoringPlotsController {
     @Body() dto: AddPlotImagesDto,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    await this.assertPlotAccess(membership, dto.plotUid, 'write');
     return this.monitoringPlotsService.addPlotImages(dto, membership);
   }
 
@@ -155,7 +167,7 @@ export class MonitoringPlotsController {
     @Query('stats') stats?: string,
   ) {
     const includeStats = stats === 'true' || stats === '1';
-    return this.monitoringPlotsService.listProjectPlots(membership.projectId, includeStats);
+    return this.monitoringPlotsService.listProjectPlots(membership.projectId, includeStats, membership);
   }
 
   @Get('projects/:projectId/sync')
@@ -170,7 +182,7 @@ export class MonitoringPlotsController {
   })
   @ApiResponse({ status: 200, description: 'Returns the project plots with plants, timelines, observations and photos' })
   async syncPlotsToDevice(@Membership() membership: ProjectGuardResponse) {
-    return this.monitoringPlotsService.getProjectPlotsForDevice(membership.projectId);
+    return this.monitoringPlotsService.getProjectPlotsForDevice(membership.projectId, membership);
   }
 
   @Get('projects/:projectId/plots/:plotUid')
@@ -182,6 +194,7 @@ export class MonitoringPlotsController {
     @Param('plotUid') plotUid: string,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    await this.assertPlotAccess(membership, plotUid, 'read');
     return this.monitoringPlotsService.getPlotDetail(membership.projectId, plotUid);
   }
 
@@ -195,6 +208,7 @@ export class MonitoringPlotsController {
     @Body() dto: UpdateMonitoringPlotDto,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    await this.assertPlotAccess(membership, plotUid, 'write');
     return this.monitoringPlotsService.updatePlot(membership.projectId, plotUid, dto, membership);
   }
 
@@ -207,6 +221,7 @@ export class MonitoringPlotsController {
     @Param('plotUid') plotUid: string,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    await this.assertPlotAccess(membership, plotUid, 'write');
     return this.monitoringPlotsService.deletePlot(membership.projectId, plotUid, membership);
   }
 
@@ -242,5 +257,16 @@ export class MonitoringPlotsController {
     @Membership() membership: ProjectGuardResponse,
   ) {
     return this.monitoringPlotsService.deleteGroup(membership.projectId, groupUid);
+  }
+
+  // Site limits for one plot. A plot that is not found is left to the
+  // service, which answers its usual 404.
+  private async assertPlotAccess(
+    membership: ProjectGuardResponse,
+    plotUid: string,
+    mode: 'read' | 'write',
+  ): Promise<void> {
+    const siteUid = await this.monitoringPlotsService.siteUidOfPlot(membership.projectId, plotUid);
+    if (siteUid !== undefined) assertSiteAccess(membership, siteUid, mode);
   }
 }

@@ -6,6 +6,7 @@ import { ProjectPermissionsGuard } from '../projects/guards/project-permissions.
 import { Membership } from '../projects/decorators/membership.decorator';
 import { ProjectGuardResponse } from '../projects/projects.service';
 import { PatrolsService } from './patrols.service';
+import { assertSiteAccess } from '../common/site-access';
 import { ListPatrolsQueryDto, UploadPatrolDto } from './dto/patrols.dto';
 
 @ApiTags('Patrols')
@@ -20,6 +21,8 @@ export class PatrolsController {
   @UseGuards(ProjectPermissionsGuard)
   @ApiOperation({ summary: 'Upload one patrol recorded on a phone (idempotent on clientId)' })
   async upload(@Body() dto: UploadPatrolDto, @Membership() membership: ProjectGuardResponse) {
+    // Reads need no site check: contributors only ever see their own patrols.
+    assertSiteAccess(membership, dto.siteUid, 'write');
     return this.patrolsService.uploadPatrol(dto, membership);
   }
 

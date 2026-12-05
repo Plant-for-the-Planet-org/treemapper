@@ -4,7 +4,8 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { SiteAccessMembership, interventionSiteReadFilter } from '../common/site-access';
 import { getType } from '@turf/invariant';
 import { DrizzleService } from '../database/drizzle.service';
 import { AuditService } from '../audit/audit.service';
@@ -1039,7 +1040,35 @@ export class MonitoringPlotsService {
    * plot area, last measurement date, and a monthly mean-height growth trend.
    * The extra aggregates are three grouped queries (no N+1).
    */
-  async listProjectPlots(projectId: number, includeStats = false): Promise<any[]> {
+  /** Site uid of a plot (by its intervention uid); see InterventionsService.siteUidOfIntervention. */
+  async siteUidOfPlot(projectId: number, plotUid: string): Promise<string | null | undefined> {
+    const [row] = await this.drizzleService.db
+      .select({ siteUid: site.uid })
+      .from(intervention)
+      .leftJoin(site, eq(site.id, intervention.siteId))
+      .where(and(
+        eq(intervention.uid, plotUid),
+        eq(intervention.projectId, projectId),
+        eq(intervention.discriminator, 'plot'),
+        isNull(intervention.deletedAt),
+      ))
+      .limit(1);
+    return row ? row.siteUid ?? null : undefined;
+  }
+
+  /** Site uids (null for none) of the plots holding these trees. */
+  async siteUidsOfTrees(projectId: number, treeUids: string[]): Promise<Array<string | null>> {
+    if (!treeUids.length) return [];
+    const rows = await this.drizzleService.db
+      .selectDistinct({ siteUid: site.uid })
+      .from(tree)
+      .innerJoin(intervention, eq(tree.interventionId, intervention.id))
+      .leftJoin(site, eq(site.id, intervention.siteId))
+      .where(and(inArray(tree.uid, treeUids), eq(intervention.projectId, projectId)));
+    return rows.map((r) => r.siteUid ?? null);
+  }
+
+  async listProjectPlots(projectId: number, includeStats = false, siteScope?: SiteAccessMembership): Promise<any[]> {
     const plots = await this.drizzleService.db
       .select({
         id: intervention.id,
@@ -1066,6 +1095,7 @@ export class MonitoringPlotsService {
           eq(intervention.projectId, projectId),
           eq(intervention.discriminator, 'plot'),
           sql`${intervention.deletedAt} IS NULL`,
+          siteScope ? interventionSiteReadFilter(siteScope) : undefined,
         ),
       )
       .orderBy(sql`${intervention.createdAt} DESC`);
@@ -1400,7 +1430,7 @@ export class MonitoringPlotsService {
    * because a project can hold hundreds of plots with thousands of trees between
    * them, and this runs when a user taps refresh and waits.
    */
-  async getProjectPlotsForDevice(projectId: number): Promise<{ projectUid: string; plots: any[] }> {
+  async getProjectPlotsForDevice(projectId: number, siteScope?: SiteAccessMembership): Promise<{ projectUid: string; plots: any[] }> {
     const [projectRow] = await this.drizzleService.db
       .select({ uid: project.uid })
       .from(project)
@@ -1443,6 +1473,7 @@ export class MonitoringPlotsService {
           eq(intervention.projectId, projectId),
           eq(intervention.discriminator, 'plot'),
           sql`${intervention.deletedAt} IS NULL`,
+          siteScope ? interventionSiteReadFilter(siteScope) : undefined,
         ),
       )
       .orderBy(sql`${intervention.createdAt} DESC`);
