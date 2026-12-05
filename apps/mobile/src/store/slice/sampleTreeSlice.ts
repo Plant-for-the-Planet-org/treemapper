@@ -1,5 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 import { PlantedSpecies, SampleTreeSlice } from 'src/types/interface/slice.interface'
+import { LocationProvenance } from 'src/gps/provenance'
 
 const initialState: SampleTreeSlice = {
   form_id: '',
@@ -7,6 +8,7 @@ const initialState: SampleTreeSlice = {
   sample_tree_count: 2,
   boundary: [],
   coordinates: [],
+  location_fix: null,
   image_url: '',
   current_species: {
     guid: '',
@@ -32,6 +34,9 @@ const sampleTreeSlice = createSlice({
     updateSampleTreeCoordinates(state, action: PayloadAction<Array<number[]>>) {
       state.coordinates = action.payload
     },
+    updateSampleTreeLocationFix(state, action: PayloadAction<LocationProvenance | null>) {
+      state.location_fix = action.payload
+    },
     updateSampleImageUrl(state, action: PayloadAction<string>) {
       state.image_url = action.payload
     },
@@ -52,6 +57,7 @@ const sampleTreeSlice = createSlice({
 
 export const { updateBoundary,
   updateSampleTreeCoordinates,
+  updateSampleTreeLocationFix,
   updateSampleImageUrl,
   updateCurrentSpecies,
   updateSampleTreeForNextTree,

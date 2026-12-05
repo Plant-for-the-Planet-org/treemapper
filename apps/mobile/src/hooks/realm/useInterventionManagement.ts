@@ -14,6 +14,24 @@ import { File } from 'expo-file-system';
 import { updateImageSize } from 'src/store/slice/appStateSlice'
 import { v4 as uuid } from 'uuid'
 import { slugifyLabel } from 'src/utils/helpers/formHelper/slugifyLabel'
+import { LocationMetaEntry, LocationProvenance } from 'src/gps/provenance'
+
+// The stored shape of one metadata entry, shared by every writer below so a
+// GPS entry and a typed one look the same to the sync and the review screen.
+const buildMetaEntry = (label: string, value: string, visibility: 'public' | 'private') => {
+  const key = slugifyLabel(label)
+  return {
+    key,
+    originalKey: key,
+    value,
+    label,
+    type: 'input',
+    unit: '',
+    visibility,
+    dataType: 'string',
+    elementType: 'metaData',
+  }
+}
 
 const useInterventionManagement = () => {
   const realm = useRealm()
@@ -292,14 +310,18 @@ const useInterventionManagement = () => {
     }
   };
 
-  const updatePlannedTreeLocation = async (interventionID: string, treeId: string, longitude: number, latitude: number, accuracy?: number): Promise<boolean> => {
+  // `accuracy`: the phone's estimate for this coordinate in metres; null when
+  // the phone did not measure it (tapped, or from a Garmin), which clears what
+  // the tree held so a radius that belonged to another position is not kept;
+  // undefined when the coordinate is the one the tree already had.
+  const updatePlannedTreeLocation = async (interventionID: string, treeId: string, longitude: number, latitude: number, accuracy?: number | null): Promise<boolean> => {
     try {
       realm.write(() => {
         const treeDetails = realm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, treeId);
         treeDetails.latitude = latitude
         treeDetails.longitude = longitude
         if (accuracy !== undefined) {
-          treeDetails.location_accuracy = String(accuracy)
+          treeDetails.location_accuracy = accuracy !== null ? String(accuracy) : ''
         }
         treeDetails.image_data = {
           ...treeDetails.image_data,
@@ -834,18 +856,7 @@ const useInterventionManagement = () => {
         const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
         const parsed = intervention.meta_data ? JSON.parse(intervention.meta_data) : {}
         const bucket = { ...(parsed[entry.visibility] || {}) }
-        const key = slugifyLabel(entry.label)
-        bucket[key] = {
-          key,
-          originalKey: key,
-          value: entry.value,
-          label: entry.label,
-          type: 'input',
-          unit: '',
-          visibility: entry.visibility,
-          dataType: 'string',
-          elementType: 'metaData',
-        }
+        bucket[slugifyLabel(entry.label)] = buildMetaEntry(entry.label, entry.value, entry.visibility)
         intervention.meta_data = JSON.stringify({ ...parsed, [entry.visibility]: bucket })
         intervention.last_updated_at = Date.now()
       });
@@ -1244,7 +1255,51 @@ const useInterventionManagement = () => {
     }
   };
 
-  return { addMigrationInventory, resetIntervention, initializeIntervention, updateInterventionLocation, updateInterventionPlantedSpecies, updateSampleTreeSpecies, updateInterventionLastScreen, updateSampleTreeDetails, addSampleTrees, updateLocalFormDetailsIntervention, updateDynamicFormDetails, updateInterventionMetaData, saveIntervention, addNewIntervention, refreshSyncedIntervention, interventionExists, removeInterventionPlantedSpecies, addPlantHistory, deleteAllSyncedIntervention, deleteSampleTreeIntervention, updateEditAdditionalData, addInterventionAdditionalField, addInterventionMetadataEntry, updateSampleTreeImage, deleteIntervention, updateInterventionStatus, updateTreeStatus, updateTreeImageStatus, checkAndUpdatePlantHistory, updateInterventionDate, updatePlantedSpeciesIntervention, updateInterventionProjectAndSite, updateFixRequireIntervention, updateTreeStatusFixRequire, updateProjectIdMissing, EditHistory, updateRemeasurementStatus, updateInterventionsWithEmptyProjectIdWithCount, updatePlannedTreeLocation, markPlannedInterventionSynced }
+  // Where the intervention's location came from (see src/gps/provenance.ts).
+  // One write: the structured record into meta_data.app.location, and the
+  // readable entries into the private bucket, after clearing `clearLabels` so
+  // a location captured again does not keep entries from the attempt before.
+  const setInterventionLocationProvenance = async (
+    interventionID: string,
+    provenance: LocationProvenance,
+    entries: LocationMetaEntry[],
+    clearLabels: string[],
+  ): Promise<boolean> => {
+    try {
+      realm.write(() => {
+        const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+        if (!intervention) {
+          throw new Error('Intervention not found')
+        }
+        const parsed = intervention.meta_data ? JSON.parse(intervention.meta_data) : {}
+        const bucket = { ...(parsed.private || {}) }
+        clearLabels.forEach(label => {
+          delete bucket[slugifyLabel(label)]
+        })
+        entries.forEach(entry => {
+          bucket[slugifyLabel(entry.label)] = buildMetaEntry(entry.label, entry.value, entry.visibility)
+        })
+        intervention.meta_data = JSON.stringify({
+          ...parsed,
+          app: { ...(parsed.app || {}), location: provenance },
+          private: bucket,
+        })
+        intervention.last_updated_at = Date.now()
+      });
+      return true
+    } catch (error) {
+      addNewLog({
+        logType: 'INTERVENTION',
+        message: 'Error while saving the location source of intervention' + `(${interventionID}).`,
+        logLevel: 'error',
+        statusCode: '',
+        logStack: JSON.stringify(error)
+      })
+      return false;
+    }
+  }
+
+  return { setInterventionLocationProvenance, addMigrationInventory, resetIntervention, initializeIntervention, updateInterventionLocation, updateInterventionPlantedSpecies, updateSampleTreeSpecies, updateInterventionLastScreen, updateSampleTreeDetails, addSampleTrees, updateLocalFormDetailsIntervention, updateDynamicFormDetails, updateInterventionMetaData, saveIntervention, addNewIntervention, refreshSyncedIntervention, interventionExists, removeInterventionPlantedSpecies, addPlantHistory, deleteAllSyncedIntervention, deleteSampleTreeIntervention, updateEditAdditionalData, addInterventionAdditionalField, addInterventionMetadataEntry, updateSampleTreeImage, deleteIntervention, updateInterventionStatus, updateTreeStatus, updateTreeImageStatus, checkAndUpdatePlantHistory, updateInterventionDate, updatePlantedSpeciesIntervention, updateInterventionProjectAndSite, updateFixRequireIntervention, updateTreeStatusFixRequire, updateProjectIdMissing, EditHistory, updateRemeasurementStatus, updateInterventionsWithEmptyProjectIdWithCount, updatePlannedTreeLocation, markPlannedInterventionSynced }
 }
 
 export default useInterventionManagement

@@ -37,6 +37,9 @@ const CreatePlotMapView = () => {
     const [plantedTrees, setPlantedTrees] = useState<PlantedPlotSpecies[]>([])
     const toast = useToast()
     const [showDimensionModal, setShowDimensionModal] = useState(false)
+    // The map follows the user until they pan; the locate button resumes it.
+    const [following, setFollowing] = useState(false)
+    const [recenterRequest, setRecenterRequest] = useState(0)
     // The tour only ever reaches this screen in its create mode; the marking
     // and edit modes are past the last step it owns, so the sync is a no-op
     // there rather than something to gate on.
@@ -97,8 +100,12 @@ const CreatePlotMapView = () => {
                 plantId={plantId}
                 isEdit={isEdit}
                 plantedTrees={plantedTrees}
-                plot_shape={plotShape} radius={plotRadius} length={plotLength} width={plotWidth} plotId={plotID} />
-            <UserlocationMarker />
+                plot_shape={plotShape} radius={plotRadius} length={plotLength} width={plotWidth} plotId={plotID}
+                recenterRequest={recenterRequest}
+                onFollowingChange={setFollowing} />
+            {/* The press reaches the map as a bump of recenterRequest, which
+                turns following back on. */}
+            <UserlocationMarker active={following} onLocate={() => setRecenterRequest(n => n + 1)} />
         </SafeAreaView>
     )
 }

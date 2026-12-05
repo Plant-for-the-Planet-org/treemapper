@@ -23,7 +23,14 @@
           "iPhoneDeploymentTarget": "15.1"
         }
       ],
-      "@maplibre/maplibre-react-native",
+      [
+        "@maplibre/maplibre-react-native",
+        {
+          "android": {
+            "locationEngine": "google"
+          }
+        }
+      ],
       [
         "expo-build-properties",
         {

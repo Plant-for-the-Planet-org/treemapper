@@ -202,7 +202,11 @@ const InterventionPreviewView = () => {
     // Extra fields come from Forms, which write their own meta_data entries.
     const updatedMetadata = JSON.parse(InterventionData.meta_data)
     const appMeta = getDeviceDetails()
+    // Merged, not replaced: `app.location` is written when the location is
+    // confirmed (src/gps/provenance.ts), before this screen, and replacing the
+    // object here threw it away.
     updatedMetadata.app = {
+      ...(updatedMetadata.app || {}),
       deviceLocation: {
         "coordinates": DeviceLocation,
         "type": "Point"

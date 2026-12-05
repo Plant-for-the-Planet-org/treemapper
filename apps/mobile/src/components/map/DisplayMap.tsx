@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native'
 import React, { useEffect, useRef, useState } from 'react'
-import { Map, Camera, CameraRef, MapRef, UserLocation, useCurrentPosition } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, MapRef, useCurrentPosition } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import { useDispatch, useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import { useQuery, useRealm } from '@realm/react'
@@ -382,7 +383,7 @@ const DisplayMap = ({ recenterRequest = 0 }: Props) => {
     >
       <Camera ref={cameraRef} maxZoom={17} />
       {locationPermissionStatus === 'granted' && (
-        <UserLocation heading />
+        <AccurateUserLocation />
       )}
       {renderShapeSource()}
       <SiteMapSource isSatellite={mainMapView === 'SATELLITE'} />

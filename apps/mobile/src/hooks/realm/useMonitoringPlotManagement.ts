@@ -21,6 +21,7 @@ import {
 import { ProjectInterface } from 'src/types/interface/app.interface'
 import { inspectPlot } from 'src/utils/helpers/monitoringPlotHelper/plotRepairHelper'
 import { snapshotPlot } from 'src/utils/helpers/monitoringPlotHelper/monitoringRealmHelper'
+import { LocationProvenance } from 'src/gps/provenance'
 
 
 export interface PlotDetailsParams {
@@ -272,13 +273,26 @@ const useMonitoringPlotManagement = () => {
       h: number,
       w: number,
       r: number
-    }
+    },
+    // How the plot's centre was measured (src/gps/provenance.ts). Merged into
+    // meta_data.app.location, which syncs as the plot's metadata, the same
+    // place interventions and sites keep it. meta_data also holds the server
+    // uid, so it is merged, never replaced.
+    location?: LocationProvenance | null,
   ): Promise<boolean> => {
     try {
       // A synced plot is already complete; any call here would be an edit.
       if (isEdit && isPlotSynced(id)) return false
       realm.write(() => {
         const plotData = realm.objectForPrimaryKey<MonitoringPlot>(RealmSchema.MonitoringPlot, id);
+        if (!plotData) {
+          throw new Error('Plot not found')
+        }
+        if (location) {
+          let meta: Record<string, any> = {}
+          try { meta = plotData.meta_data ? JSON.parse(plotData.meta_data) : {} } catch (_) { meta = {} }
+          plotData.meta_data = JSON.stringify({ ...meta, app: { ...(meta.app || {}), location } })
+        }
         plotData.location = {
           type: 'Polygon',
           coordinates: JSON.stringify(coordinate)

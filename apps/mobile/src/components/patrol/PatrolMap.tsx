@@ -1,13 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react'
 import { StyleSheet, TouchableOpacity, View } from 'react-native'
-import {
-  Camera,
-  CameraRef,
-  GeoJSONSource,
-  Layer,
-  Map,
-  UserLocation,
-} from '@maplibre/maplibre-react-native'
+import { Camera, CameraRef, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import { Colors } from 'src/utils/constants'
 import { useDispatch, useSelector } from 'react-redux'
 import { RootState } from 'src/store'
@@ -130,7 +124,7 @@ const PatrolMap = ({ points, photos, live }: Props) => {
           initialViewState={initial ? { center: [initial.lon, initial.lat], zoom: 16 } : undefined}
           trackUserLocation={live ? 'course' : undefined}
         />
-        {live && <UserLocation heading minDisplacement={1} />}
+        {live && <AccurateUserLocation minDisplacement={1} />}
         {showSiteGrid && <SiteGridSource sites={gridSites} current={currentCell} />}
         <GeoJSONSource id="patrol-track" data={track as any}>
           <Layer

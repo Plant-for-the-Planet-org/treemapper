@@ -15,11 +15,14 @@ interface Props {
   // the ~1 Hz fixes the shared watch delivers anyway: the dispatched fix looks
   // identical in both cases.
   onLocate?: () => void
+  // The map is following the user. Shown on the button so the person can see
+  // that a pan has turned it off and one press turns it back on.
+  active?: boolean
 }
 const windowWidth = Dimensions.get('window').width;
 
 const UserlocationMarker = (props: Props) => {
-  const { stopAutoFocus, low, high, onLocate } = props
+  const { stopAutoFocus, low, high, onLocate, active } = props
   // This marker is rendered on every screen that captures or shows a position,
   // so holding the shared watch here keeps the fix converging (and the accuracy
   // readout live) exactly where it matters, without tracking in the background.
@@ -39,7 +42,11 @@ const UserlocationMarker = (props: Props) => {
 
   const isHigh = high ? windowWidth / 2.2 : windowWidth / 2.8
   return (
-    <TouchableOpacity style={[styles.container, { bottom: low ? windowWidth / 2.4 : isHigh }]} onPress={handlePress}>
+    <TouchableOpacity
+      style={[styles.container, active && styles.active, { bottom: low ? windowWidth / 2.4 : isHigh }]}
+      onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active }}>
       <UserLocationIcon width={SCALE_20} height={SCALE_20} onPress={handlePress} />
     </TouchableOpacity>
   )
@@ -60,5 +67,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: Colors.WHITE,
 
+  },
+  active: {
+    backgroundColor: '#E5F2ED',
+    borderWidth: 2,
+    borderColor: Colors.NEW_PRIMARY,
   },
 })

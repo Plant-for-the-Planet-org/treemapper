@@ -5,6 +5,7 @@ import { appRealm } from "src/db/RealmProvider";
 import { RealmSchema } from "src/types/enum/db.enum";
 import { FormElement } from "src/types/interface/form.interface";
 import { updateFilePath } from "./fileSystemHelper";
+import { parseAccuracy } from "src/gps/provenance";
 
 
 const postTimeConvertor = (t: number) => {
@@ -319,7 +320,7 @@ export const convertTreeToBody = (i: InterventionData, d: SampleTree): BodyPaylo
                 coordinates: [d.longitude, d.latitude]
             },
             registrationDate: postTimeConvertor(Date.now()),
-            metadata: finalMeta,
+            metadata: withTreeLocationAccuracy(finalMeta, d),
             measurements: {
                 height: d.specie_height,
                 width: d.specie_diameter
@@ -393,7 +394,7 @@ export const convertPlannedTreeToBody = (i: InterventionData, d: SampleTree): Bo
                 width: d.specie_diameter,
             },
             plantingDate: new Date(d.plantation_date || i.intervention_date || Date.now()).toISOString(),
-            metadata: finalMeta,
+            metadata: withTreeLocationAccuracy(finalMeta, d),
         }
         if (d.tag_id) {
             postData.tag = d.tag_id
@@ -410,6 +411,19 @@ export const convertPlannedTreeToBody = (i: InterventionData, d: SampleTree): Bo
     }
 }
 
+
+// The tree's own location accuracy, for the server's tree.accuracy column.
+//
+// Sent inside metadata.app rather than as a field of its own on purpose. The
+// planned-tree endpoint validates with forbidNonWhitelisted, so a new top-level
+// field would be a 400 from any server that predates it, and a 4xx quarantines
+// the record as Fix Required. Every server version accepts metadata, so an old
+// one stores this and a new one also copies it into the column.
+const withTreeLocationAccuracy = (finalMeta: any, d: SampleTree) => {
+    const accuracy = parseAccuracy(d.location_accuracy)
+    if (accuracy === null) return finalMeta
+    return { ...finalMeta, app: { ...finalMeta.app, locationAccuracy: accuracy } }
+}
 
 const handleAdditionalData = (aData: FormElement[]) => {
     const privateAdd = {}
@@ -445,6 +459,19 @@ const handleAdditionalData = (aData: FormElement[]) => {
     return { privateAdd, publicAdd }
 }
 
+// The proximity check stored with a remeasurement (verdict, distance, the
+// range allowed and the GPS accuracy), looked up by key because older records
+// do not have it. Rides in metadata.app, which every server version stores.
+const readProximity = (history: { additionalDetails: { key: string; value: string }[] }) => {
+    const entry = history.additionalDetails.find(el => el.key === 'proximity')
+    if (!entry) return {}
+    try {
+        return { proximity: JSON.parse(entry.value) }
+    } catch {
+        return {}
+    }
+}
+
 export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPayload> => {
     try {
         const getHistory = d.history.find(el => el.dataStatus === 'REMEASUREMENT_DATA_UPLOAD')
@@ -464,6 +491,7 @@ export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPaylo
                 },
                 "app": {
                     deviceLocation: parseDeviceLocation(getHistory.additionalDetails[1].value),
+                    ...readProximity(getHistory),
                 },
                 "private": {
                     withinRange: getHistory.additionalDetails[2].value,
@@ -501,6 +529,7 @@ export const convertRemeasurementStatus = async (d: SampleTree): Promise<BodyPay
                 },
                 "app": {
                     deviceLocation: parseDeviceLocation(getHistory.additionalDetails[1].value),
+                    ...readProximity(getHistory),
                 },
                 "private": {
                     withinRange: getHistory.additionalDetails[2].value,

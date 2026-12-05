@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native'
 import React, { useRef, useState } from 'react'
-import { Map, Camera, CameraRef, MapRef, UserLocation } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, MapRef } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import CustomButton from 'src/components/common/CustomButton'
 import { scaleFont, scaleSize } from 'src/utils/constants/mixins'
 import LineMarker from 'src/components/map/LineMarker'
@@ -163,7 +164,7 @@ const EditPolygonMap = () => {
                 attribution={false}
                 mapStyle={MapStyle}>
                 <Camera ref={cameraRef} />
-                <UserLocation heading minDisplacement={1} />
+                <AccurateUserLocation minDisplacement={1} />
                 <LineMarker coordinates={coordinates} />
                 <DraggableMarkers coordinates={coordinates} onDragEnd={changeTheCoordinates} isSinglePoint={Intervention.location_type === 'Point'} />
                 {Intervention.has_sample_trees && <MapMarkersOverlay

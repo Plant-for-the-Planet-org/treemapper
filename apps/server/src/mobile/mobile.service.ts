@@ -10,6 +10,7 @@ import { CaptureStatus } from 'src/interventions/interventions.service';
 import { project, projectMember, workspace, site, scientificSpecies, intervention, tree, interventionSpecies, user, auditLog, workspaceMember, projectSpecies, notifications, migrationRequest, treeRecord, image, feedback } from 'src/database/schema';
 import { CreateFeedbackDto } from './dto/feedback.dto';
 import { RecordPlannedInterventionDto } from './dto/record-planned-intervention.dto';
+import { readTreeLocationAccuracy } from './location-accuracy';
 import { interventionRequiresApproval, siteRequiresApproval } from '../approval-board/approval.util';
 import { assertSiteAccess } from '../common/site-access';
 import { booleanValid } from '@turf/boolean-valid';
@@ -716,6 +717,9 @@ export class MobileService {
           if (dto.image?.filename) updateSet.image = dto.image.filename;
           if (dto.metadata !== undefined) updateSet.metadata = dto.metadata;
           if (dto.plantingDate) updateSet.plantingDate = plantingDate;
+          // Only alongside a new location: the accuracy describes the point,
+          // so it must never be attached to coordinates it was not taken at.
+          if (locationValue !== undefined) updateSet.accuracy = readTreeLocationAccuracy(dto.metadata);
 
           this.logger.log(`[recordPlanned] tx updating existing tree id=${existingTree.id} set=${JSON.stringify(Object.keys(updateSet))}`);
           await tx.update(tree).set(updateSet).where(eq(tree.id, existingTree.id));
@@ -747,6 +751,7 @@ export class MobileService {
             height: dto.measurements?.height ?? null,
             width: dto.measurements?.width ?? null,
             metadata: dto.metadata ?? null,
+            accuracy: readTreeLocationAccuracy(dto.metadata),
           };
           this.logger.log(`[recordPlanned] tx inserting new tree...`);
           const [created] = await tx.insert(tree).values(treePayload).returning();
@@ -2079,7 +2084,7 @@ export class MobileService {
           treeType: 'sample' as 'sample',
           altitude: null,
           image: null,
-          accuracy: null,
+          accuracy: readTreeLocationAccuracy(createInterventionDto.metadata),
           location: locationValue,
           latitude: latlongDetails.latitude,
           longitude: latlongDetails.longitude,
@@ -2219,7 +2224,7 @@ export class MobileService {
           treeType: createInterventionDto.type === 'single-tree-registration' ? 'single' as 'single' : 'sample' as 'sample',
           altitude: null,
           image: null,
-          accuracy: null,
+          accuracy: readTreeLocationAccuracy(createInterventionDto.metadata),
           location: locationValue,
           originalGeometry: createInterventionDto.geometry,
           plantingDate: new Date(createInterventionDto.interventionStartDate),

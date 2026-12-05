@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Map, Camera, CameraRef, MapRef, UserLocation } from '@maplibre/maplibre-react-native';
+import { Map, Camera, CameraRef, MapRef } from '@maplibre/maplibre-react-native';
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import ActiveMarkerIcon from '../common/ActiveMarkerIcon';
 import { useSelector } from 'react-redux';
 import { RootState } from 'src/store';
@@ -26,6 +27,10 @@ import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { useGuideSignal } from 'src/guide/guideStore'
 import useWaterCheck from 'src/hooks/useWaterCheck'
+import useFollowUser from 'src/hooks/useFollowUser'
+import AlertModal from '../common/AlertModal'
+import getUserLocation from 'src/utils/helpers/getUserLocation'
+import { CornerFix, LocationProvenance } from 'src/gps/provenance'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -44,14 +49,31 @@ interface Props {
   plantedTrees?: PlantedPlotSpecies[]
   isEdit: boolean
   showNewDimensionModal: () => void
+  // Bumped by the screen's locate button: start following the user again.
+  recenterRequest?: number
+  // Tells the screen whether the map is following, for the locate button.
+  onFollowingChange?: (following: boolean) => void
 }
 
 
 const CreatePlotMapDetail = (props: Props) => {
-  const { showNewDimensionModal, isEdit, plot_shape, radius, length, width, plotId, initialPolygon, isMarking, plantId, plantedTrees } = props
+  const { showNewDimensionModal, isEdit, plot_shape, radius, length, width, plotId, initialPolygon, isMarking, plantId, plantedTrees, recenterRequest = 0, onFollowingChange } = props
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
   const water = useWaterCheck(mapRef)
+  // Follows the user while the centre (or a plant) is being placed, so they
+  // can walk to the spot and mark it. A pan ends it; the locate button
+  // resumes it. Placing the centre ends it too, so the drawn plot can be
+  // framed.
+  const followUser = useFollowUser(cameraRef)
+  // How the plot centre on screen was measured, saved with the plot.
+  const centreFixRef = useRef<CornerFix | null>(null)
+  // A centre waiting on the poor-accuracy question.
+  const [poorCentre, setPoorCentre] = useState<{ coords: [number, number]; fix: CornerFix } | null>(null)
+
+  useEffect(() => {
+    onFollowingChange?.(followUser.following)
+  }, [followUser.following])
   const currentUserLocation = useSelector(
     (state: RootState) => state.gpsState.user_location,
   )
@@ -84,13 +106,24 @@ const CreatePlotMapDetail = (props: Props) => {
   // other stands down.
   const hasAutoCenteredRef = useRef(false)
 
+  // A new plot follows the user from the start. Marking a plant in an
+  // existing plot centres once and leaves the plot framed: the user can turn
+  // following on with the locate button.
+  const startFromUser = () => {
+    if (initialPolygon?.length) {
+      handleCamera()
+    } else {
+      followUser.follow(currentUserLocation)
+    }
+  }
+
   useEffect(() => {
     if (initialPolygon?.length) return
     const timer = setTimeout(() => {
       if (hasAutoCenteredRef.current || cameraRef.current === null) return
       if (!currentUserLocation || currentUserLocation[0] === 0) return
       hasAutoCenteredRef.current = true
-      handleCamera()
+      startFromUser()
     }, 500)
     return () => clearTimeout(timer)
   }, [])
@@ -99,8 +132,15 @@ const CreatePlotMapDetail = (props: Props) => {
     if (hasAutoCenteredRef.current || cameraRef.current === null) return
     if (!currentUserLocation || currentUserLocation[0] === 0) return
     hasAutoCenteredRef.current = true
-    handleCamera()
+    startFromUser()
   }, [currentUserLocation])
+
+  useEffect(() => {
+    if (!recenterRequest) return
+    if (!currentUserLocation || currentUserLocation[0] === 0) return
+    hasAutoCenteredRef.current = true
+    followUser.follow(currentUserLocation)
+  }, [recenterRequest])
 
 
   useEffect(() => {
@@ -173,12 +213,28 @@ const CreatePlotMapDetail = (props: Props) => {
   // The coordinate is a parameter so a watch fix can take the same path as
   // the crosshair. Left out, it falls back to the map centre, which is what
   // the on-screen button has always done.
-  const handleContinuePress = async (coordinate?: [number, number]) => {
-    const centerCoordinates = coordinate ?? (await mapRef.current.getCenter())
-    await water.guard(centerCoordinates, () => drawPlotAt(centerCoordinates))
+  const handleContinuePress = async (coordinate?: [number, number], garminDevice?: string | null) => {
+    if (coordinate) {
+      const fix: CornerFix = { source: 'garmin', accuracy: null, mocked: false, garminDevice: garminDevice ?? null }
+      await water.guard(coordinate, () => drawPlotAt(coordinate, fix))
+      return
+    }
+    // While following, the centre is the latest live reading; otherwise the
+    // map centre under the crosshair.
+    const point = followUser.readPoint(await mapRef.current.getCenter())
+    if (!point) return
+    if (point.poor) {
+      setPoorCentre({ coords: point.coords, fix: point.fix })
+      return
+    }
+    await water.guard(point.coords, () => drawPlotAt(point.coords, point.fix))
   }
 
-  const drawPlotAt = (centerCoordinates: number[]) => {
+  const drawPlotAt = (centerCoordinates: number[], fix: CornerFix | null) => {
+    centreFixRef.current = fix
+    // The shape is about to be framed, and following would take the camera
+    // straight back to the user.
+    followUser.stopFollowing()
     let updatedCoords = []
     if (plot_shape === 'CIRCULAR') {
       updatedCoords = getCircularCoords(centerCoordinates)
@@ -194,7 +250,8 @@ const CreatePlotMapDetail = (props: Props) => {
 
 
   const setSampleMarker = async (coordinate?: [number, number]) => {
-    const centerCoordinates = coordinate ?? (await mapRef.current.getCenter())
+    const centerCoordinates = coordinate ?? followUser.readPoint(await mapRef.current.getCenter())?.coords
+    if (!centerCoordinates) return
     const validMarker = isPointInPolygon(centerCoordinates, {
       "type": "Feature",
       "properties": {},
@@ -240,17 +297,32 @@ const CreatePlotMapDetail = (props: Props) => {
   // This screen marks two different things depending on how it was opened:
   // the plot centre, or one plant inside an existing plot. The watch feeds
   // whichever one is on screen.
-  const handleGarminFix = async (coords: [number, number]) => {
+  const handleGarminFix = async (coords: [number, number], _point: unknown, deviceName: string | null) => {
+    // Following would pull the camera straight back to the phone.
+    followUser.stopFollowing()
     cameraRef.current?.easeTo({ center: coords, zoom: 18, duration: 600 })
     if (isMarking) {
       await setSampleMarker(coords)
     } else {
-      await handleContinuePress(coords)
+      await handleContinuePress(coords, deviceName)
+    }
+  }
+
+  // The record of how the centre was measured (src/gps/provenance.ts).
+  const centreProvenance = (): LocationProvenance | null => {
+    const fix = centreFixRef.current
+    if (!fix) return null
+    return {
+      source: fix.source,
+      accuracy: fix.accuracy,
+      mocked: fix.mocked,
+      precise: getUserLocation().precise,
+      capturedAt: Date.now(),
     }
   }
 
   const continueForm = async () => {
-    const result = await updatePlotLocation(plotId, plotCoordinates, false)
+    const result = await updatePlotLocation(plotId, plotCoordinates, false, undefined, centreProvenance())
     if (result) {
       navigation.replace("PlotDetails", { id: plotId })
     } else {
@@ -287,7 +359,7 @@ const CreatePlotMapDetail = (props: Props) => {
       h: length,
       w: width,
       r: radius
-    })
+    }, centreProvenance())
     if (result) {
       navigation.replace("PlotDetails", { id: plotId })
     } else {
@@ -313,8 +385,12 @@ const CreatePlotMapDetail = (props: Props) => {
         logo={false}
         attribution={false}
         mapStyle={MapStyle}>
-        <Camera ref={cameraRef} />
-        <UserLocation heading minDisplacement={1} />
+        <Camera
+          ref={cameraRef}
+          trackUserLocation={followUser.trackUserLocation}
+          onTrackUserLocationChange={followUser.onTrackUserLocationChange}
+        />
+        <AccurateUserLocation minDisplacement={1} />
         {plotCoordinates.length > 0 && <PlotShapeSource
           isEdit={isEdit}
           geoJSON={{
@@ -430,6 +506,22 @@ const CreatePlotMapDetail = (props: Props) => {
         </View>
       ) : null}
       {water.modal}
+      <AlertModal
+        visible={poorCentre !== null}
+        heading={i18next.t('label.poor_accuracy')}
+        message={i18next.t('label.gps_poor_point_message')}
+        primaryBtnText={i18next.t('label.try_again')}
+        secondaryBtnText={i18next.t('label.continue')}
+        onPressPrimaryBtn={() => setPoorCentre(null)}
+        onPressSecondaryBtn={() => {
+          const held = poorCentre
+          setPoorCentre(null)
+          if (held) {
+            void water.guard(held.coords, () => drawPlotAt(held.coords, held.fix))
+          }
+        }}
+        showSecondaryButton={true}
+      />
     </View>
   );
 }

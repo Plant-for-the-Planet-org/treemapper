@@ -3,7 +3,8 @@ import React, { useRef, useState } from 'react'
 import { Colors } from 'src/utils/constants'
 import CustomButton from '../common/CustomButton'
 import { scaleSize } from 'src/utils/constants/mixins'
-import { Map, Camera, UserLocation, OfflineManager, LngLatBounds } from '@maplibre/maplibre-react-native'
+import { Map, Camera, OfflineManager, LngLatBounds } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import { useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import { getAreaName } from 'src/api/api.fetch'
@@ -157,7 +158,7 @@ const OfflineMapDisplay = () => {
             onRegionDidChange={(e) => setVisibleBounds(e.nativeEvent.bounds)}
             mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
             <Camera ref={cameraRef} />
-            <UserLocation heading minDisplacement={1} />
+            <AccurateUserLocation minDisplacement={1} />
           </Map>
           <SatelliteIconWrapper bottom={20} />
         </GuideTarget>

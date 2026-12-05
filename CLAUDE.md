@@ -937,9 +937,56 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   the SDK cannot see Garmin Connect on Android 11+ and fails as "service
   unavailable"); iOS needs a framework downloaded by hand from Garmin's
   developer portal plus the Garmin Connect URL-scheme handoff, so it is not a
-  package install. Nothing is persisted today: the quality and the fact that a
-  point came from a watch are shown and then dropped, so after the fact a
-  Garmin coordinate looks exactly like a phone one.
+  package install. Provenance is kept: `garminMetaData.ts` writes private
+  "GPS Source" / "GPS Quality" entries on the intervention (on confirm for a
+  tree point, as each corner is taken for a boundary); see the GPS entry below.
+- **GPS: one watch, one set of limits, and a record of how each point was
+  taken.** `useLocationPermission` owns the only expo-location watch
+  (refcounted through `track: true`). The store keeps a converged "best
+  recent" fix; `subscribeToLiveFixes` hands every raw reading to averaging and
+  to the walked boundary. `src/gps/constants.ts` holds the limits the tile, the
+  warnings, the track filter and averaging all read (green under 10 m, poor at
+  30 m). Things that are easy to get wrong:
+  - The store's `last_fix_at` is the phone's *receive* time, not the fix time.
+    Android's fix time comes from the satellites, and a drifted clock (or the
+    GNSS week-rollover bug) made every reading look stale.
+  - On the tree screen a GPS pin follows the best recent reading until the user
+    taps, averages or takes a Garmin fix, and the poor-accuracy check judges
+    the pin, not the header. A pin dropped once on the first fix used to be
+    saved under a later, better header figure.
+  - Provenance is written on confirm into `meta_data.app.location`
+    (structured) plus private "GPS Source" / "GPS Accuracy" entries. Sites
+    (`metadata.app.location`, through CreateSiteDto's existing `metadata`) and
+    plots (`meta_data.app.location`, synced as the plot's metadata) use the
+    same place, so one reader covers all three.
+    `InterventionPreviewView.setupMetaData` must merge `app`, never replace it.
+    Per-tree accuracy is the tree's `location_accuracy` and syncs as
+    `metadata.app.locationAccuracy`, which the server copies into
+    `tree.accuracy` (`apps/server/src/mobile/location-accuracy.ts`). Do not
+    make it a top-level field: the planned-tree endpoint validates with
+    `forbidNonWhitelisted`, any server older than the field would answer 400,
+    and the app quarantines a record on any 4xx.
+  - Use `components/map/AccurateUserLocation`, not `<UserLocation accuracy />`.
+    The library draws the circle at a fixed 100 points per metre at zoom 22,
+    ignoring latitude; the true figure is about 54 at the equator, so the
+    circle was roughly twice too large in the tropics.
+  - On Android, Maplibre runs on the `google` location engine (an option of
+    its config plugin in `app.json`), so the blue dot and expo-location both
+    come from the fused provider. Changing it needs a native rebuild.
+  - Crosshair screens (intervention boundary, site, plot) follow the user
+    through `hooks/useFollowUser.ts`: Maplibre's native camera tracking, which
+    both platforms end on a pan and report through
+    `onTrackUserLocationChange` (null = stopped); the locate button resumes it.
+    While following, a point is the latest live reading, not the map centre.
+    Stop following before any imperative camera move (fitBounds, a Garmin
+    fix, the walk's own `course` mode), or tracking pulls the camera back.
+  - "Am I at this tree?" (remeasurement) is `src/gps/proximity.ts`: 20 m plus
+    the phone's and the tree's errors combined, capped at 30 m, and "unsure"
+    rather than "far" when the reading is too weak or old to say.
+  - Walked boundaries drop weak readings, jitter and jumps
+    (`src/gps/trackFilter.ts`) and keep the screen on while recording
+    (`KeepScreenOn`). They record in the foreground only; patrols are the
+    background-capable tracker.
 - 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
   unlike web, which is English-only.
 - Crash reporting is Bugsnag; analytics is PostHog; push is OneSignal.

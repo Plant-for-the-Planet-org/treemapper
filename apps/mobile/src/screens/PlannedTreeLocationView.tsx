@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { StatusBar } from 'expo-status-bar'
-import { Map, Camera, CameraRef, MapRef, UserLocation, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, MapRef, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import { useSelector } from 'react-redux'
 
 import Header from 'src/components/common/Header'
@@ -24,6 +25,10 @@ import { useObject } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { SampleTree } from 'src/types/interface/slice.interface'
 import getUserLocation from 'src/utils/helpers/getUserLocation'
+import { roundAccuracy } from 'src/gps/provenance'
+import PinAccuracyBar, { PinSource } from 'src/components/map/PinAccuracyBar'
+import AveragePositionModal from 'src/components/map/AveragePositionModal'
+import { AveragedPosition } from 'src/gps/averaging'
 import getDistanceBetween, { formatDistance } from 'src/utils/helpers/getDistanceBetween'
 import { useToast } from 'react-native-toast-notifications'
 import SatelliteIconWrapper from 'src/components/map/SatelliteIconWrapper'
@@ -48,7 +53,10 @@ const PlannedTreeLocationView = () => {
   const mainMapView = useSelector((state: RootState) => state.displayMapState.mainMapView)
   const { updatePlannedTreeLocation, addInterventionMetadataEntry } =
     useInterventionManagement()
-  const { userCurrentLocation } = useLocationPermission()
+  // track: this screen used to take one reading on open and none after, so the
+  // header tile showed whatever an earlier screen had left in the store, and a
+  // recentred pin sat on a single unconverged reading.
+  const { userCurrentLocation } = useLocationPermission({ track: true })
 
   const [showInfoModal, setShowInfoModal] = useState(false)
   const [selectedCoordinate, setSelectedCoordinate] = useState<[number, number] | null>(null)
@@ -65,11 +73,23 @@ const PlannedTreeLocationView = () => {
   // Set true once the user pans/zooms the map themselves -> stop auto-framing.
   const userPanned = useRef(false)
 
-  // Set while the pin is standing on a Garmin fix, cleared by anything that
-  // moves it. It decides one thing at save time: whether the phone's own
-  // accuracy may be written against this coordinate. It may not, because the
-  // phone did not measure it.
-  const fromGarmin = useRef(false)
+  // How the pin got where it is, decided whenever it moves and saved with it.
+  // Only a point the phone measured ('gps', 'average') carries an accuracy: a
+  // tap or a Garmin fix saves none, because the phone's figure would put a
+  // radius on a position it never saw (and Connect IQ has no metre figure to
+  // use instead: it reports a five-step quality enum, recorded in the
+  // intervention's private metadata by handleGarminFix). 'planned' is the
+  // tree's own saved spot, untouched, so its stored accuracy is kept.
+  type PlannedPin = { source: PinSource | 'planned'; accuracy: number | null; readings?: number }
+  const [pinInfo, setPinInfo] = useState<PlannedPin>({ source: 'planned', accuracy: null })
+  const initialPinInfo = useRef<PlannedPin>({ source: 'planned', accuracy: null })
+  const [showAverage, setShowAverage] = useState(false)
+
+  // The current reading, or null if it is too old to describe this spot.
+  const liveAccuracy = () => {
+    const { accuracy, isStale } = getUserLocation()
+    return isStale ? null : roundAccuracy(accuracy)
+  }
 
   const userCoord: [number, number] | null =
     currentUserLocation && currentUserLocation[0] !== 0
@@ -126,6 +146,8 @@ const PlannedTreeLocationView = () => {
     } else if (userCoord) {
       setSelectedCoordinate(userCoord)
       initialCoordinate.current = userCoord
+      initialPinInfo.current = { source: 'gps', accuracy: liveAccuracy() }
+      setPinInfo(initialPinInfo.current)
       seeded.current = true
     }
   }, [tree, currentUserLocation])
@@ -147,7 +169,7 @@ const PlannedTreeLocationView = () => {
       return
     }
     // A tap is precise placement -- move the pin but do not yank the camera.
-    fromGarmin.current = false
+    setPinInfo({ source: 'map', accuracy: null })
     setSelectedCoordinate(coords)
     toast.show('Tree location updated')
   }
@@ -159,7 +181,7 @@ const PlannedTreeLocationView = () => {
       return
     }
     const coord = initialCoordinate.current
-    fromGarmin.current = false
+    setPinInfo(initialPinInfo.current)
     setSelectedCoordinate(coord)
     frameBoth(coord, userCoord)
     toast.show('Location reset')
@@ -173,7 +195,7 @@ const PlannedTreeLocationView = () => {
     const loc = store.getState().gpsState.user_location
     if (loc && loc[0] !== 0) {
       const coord: [number, number] = [loc[0], loc[1]]
-      fromGarmin.current = false
+      setPinInfo({ source: 'gps', accuracy: liveAccuracy() })
       setSelectedCoordinate(coord)
       frameBoth(coord, coord)
     }
@@ -188,7 +210,7 @@ const PlannedTreeLocationView = () => {
     deviceName: string | null,
   ) => {
     userPanned.current = false
-    fromGarmin.current = true
+    setPinInfo({ source: 'garmin', accuracy: null })
     setSelectedCoordinate(coords)
     frameBoth(coords, userCoord)
     toast.show(
@@ -205,18 +227,26 @@ const PlannedTreeLocationView = () => {
     )
   }
 
+  // Stand still at the tree and let the phone average: the same sheet as the
+  // tree screen, and like the recenter button an explicit "use my location".
+  const handleUseAverage = (result: AveragedPosition) => {
+    setShowAverage(false)
+    userPanned.current = false
+    setPinInfo({ source: 'average', accuracy: roundAccuracy(result.accuracy), readings: result.readings })
+    setSelectedCoordinate(result.coords)
+    frameBoth(result.coords, userCoord)
+  }
+
   const confirmLocation = async () => {
     if (!selectedCoordinate || selectedCoordinate[0] === 0) {
       toast.show('Please tap the tree location on the map')
       return
     }
-    // The phone's accuracy belongs only to a coordinate the phone measured.
-    // Writing it against a Garmin fix would put a metre radius on a position
-    // the phone never saw, and Connect IQ has no metre figure to put there
-    // instead: it reports a five-step quality enum and nothing else. So the
-    // field is left as it was, and the quality is recorded in the
-    // intervention's private metadata by handleGarminFix.
-    const accuracy = fromGarmin.current ? undefined : getUserLocation().accuracy
+    // The accuracy of the reading the pin was placed on, not of the GPS at the
+    // moment of saving: see pinInfo.
+    const accuracy = pinInfo.source === 'planned'
+      ? undefined
+      : pinInfo.source === 'gps' || pinInfo.source === 'average' ? pinInfo.accuracy : null
     await updatePlannedTreeLocation(interventionId, treeId, selectedCoordinate[0], selectedCoordinate[1], accuracy)
     navigation.goBack()
   }
@@ -244,7 +274,7 @@ const PlannedTreeLocationView = () => {
           onDidFinishRenderingMapFully={water.retry}
           mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
           <Camera ref={cameraRef} maxZoom={18} />
-          <UserLocation heading={true} minDisplacement={1} />
+          <AccurateUserLocation minDisplacement={1} />
           {selectedCoordinate && userCoord && (
             <GeoJSONSource
               id="walkLine"
@@ -283,6 +313,15 @@ const PlannedTreeLocationView = () => {
         <TouchableOpacity style={styles.recenterBtn} onPress={recenterToDevice}>
           <UserLocationIcon width={SCALE_20} height={SCALE_20} />
         </TouchableOpacity>
+        {/* Up top, under the distance pill: the bottom right is taken by the
+            recenter and undo buttons. */}
+        <PinAccuracyBar
+          source={pinInfo.source}
+          accuracy={pinInfo.accuracy}
+          readings={pinInfo.readings}
+          onAverage={() => setShowAverage(true)}
+          style={styles.pinBar}
+        />
       </View>
       <CustomButton
         label="Save Location"
@@ -291,6 +330,11 @@ const PlannedTreeLocationView = () => {
         disable={!selectedCoordinate}
       />
       <InfoModal isVisible={showInfoModal} toggleModal={setShowInfoModal} />
+      <AveragePositionModal
+        visible={showAverage}
+        onCancel={() => setShowAverage(false)}
+        onUse={handleUseAverage}
+      />
       {water.modal}
       <LocationPermissionModal />
     </SafeAreaView>
@@ -367,5 +411,9 @@ const styles = StyleSheet.create({
     bottom: 30,
     width: '100%',
     height: 80,
+  },
+  pinBar: {
+    position: 'absolute',
+    top: 58,
   },
 })

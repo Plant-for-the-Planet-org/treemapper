@@ -31,6 +31,7 @@ import useMapDraft from 'src/hooks/realm/useMapDraft'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { guideEvent, useGuideSignal } from 'src/guide/guideStore'
+import { LocationProvenance } from 'src/gps/provenance'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
 
@@ -43,6 +44,8 @@ const ProjectSitesView = () => {
   const [allProjects, setAllProjects] = useState<DropdownData[]>([])
   const [showMap, setShowMap] = useState(false)
   const [geometry, setGeometry] = useState(null)
+  // How the drawn corners were measured, saved with the site.
+  const [locationRecord, setLocationRecord] = useState<LocationProvenance | null>(null)
   const [loading, setLoading] = useState(false)
   const [projectBounds, setProjectBounds] = useState([])
   const { addNewSite } = useProjectManagement()
@@ -179,8 +182,9 @@ const ProjectSitesView = () => {
     </GuideTarget>
   }
 
-  const handleGeometry = (e: GeoJSONObject) => {
+  const handleGeometry = (e: GeoJSONObject, location: LocationProvenance | null) => {
     setGeometry(() => e)
+    setLocationRecord(location)
     toggleSiteCreation()
   }
 
@@ -239,10 +243,16 @@ const ProjectSitesView = () => {
     // projectId travels in the URL, status replaces siteType, and the
     // GeoJSON goes in `location`. geometry state is a Feature; send the
     // inner Polygon geometry.
-    const finalData = {
+    const finalData: Record<string, unknown> = {
       "name": siteName,
       "status": selectedStatus.value,
       "location": (geometry as any).geometry,
+    }
+    // How the boundary was measured (src/gps/provenance.ts), in the same
+    // metadata.app.location place interventions and plots use. CreateSiteDto
+    // has always accepted a metadata object, so no server is surprised by it.
+    if (locationRecord) {
+      finalData.metadata = { app: { location: locationRecord } }
     }
 
     const { response, success } = await createNewSite(selectedProject.value, finalData)
