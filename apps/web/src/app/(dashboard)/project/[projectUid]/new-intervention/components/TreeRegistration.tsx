@@ -2,6 +2,7 @@ import React from 'react';
 import { TreePine, AlertCircle } from 'lucide-react';
 import { FormData, ValidationErrors } from '../types';
 import { VALIDATION_CONFIG } from '../constants';
+import { todayInput } from '@/lib/localDate';
 
 interface TreeRegistrationProps {
   formData: FormData;
@@ -106,7 +107,7 @@ export const TreeRegistration: React.FC<TreeRegistrationProps> = ({
             <input
               type="date"
               value={formData.treeDetails.plantingDate}
-              max={new Date().toISOString().split('T')[0]}
+              max={todayInput()}
               onChange={(e) => setFormData(prev => ({
                 ...prev,
                 treeDetails: { ...prev.treeDetails, plantingDate: e.target.value }
@@ -174,7 +175,7 @@ export const TreeRegistration: React.FC<TreeRegistrationProps> = ({
             <input
               type="date"
               value={formData.treeDetails.plantingDate}
-              max={new Date().toISOString().split('T')[0]}
+              max={todayInput()}
               onChange={(e) => setFormData(prev => ({
                 ...prev,
                 treeDetails: { ...prev.treeDetails, plantingDate: e.target.value }

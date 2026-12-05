@@ -33,10 +33,22 @@ const withExtension = (filename: string, ext: string) =>
 
 // ---------------------------------------------------------------------- CSV
 
-/** RFC 4180 quoting. Values containing quotes, commas or newlines are wrapped. */
-function csvCell(value: unknown): string {
+/**
+ * One CSV cell: formula-safe, then RFC 4180 quoted.
+ *
+ * Text that starts with = + - @ tab or CR is run as a formula by Excel and
+ * Sheets, and exports carry text other people typed (member names, species,
+ * audit details). A leading apostrophe makes the cell plain text. Plain
+ * numbers such as -12.5 are left alone so coordinates stay numeric.
+ *
+ * Every CSV the app writes should go through this.
+ */
+export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return ''
-  const s = typeof value === 'string' ? value : String(value)
+  let s = typeof value === 'string' ? value : String(value)
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s) && !/^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(s)) {
+    s = `'${s}`
+  }
   if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`
   return s
 }

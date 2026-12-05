@@ -76,6 +76,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import ProjectSettingsModal from './ProjectSettingsModal';
+import { csvCell } from '@/utils/spreadsheet/writeTable'
 
 /* ─── status tones ───────────────────────────────────────────────────────────
  * shadcn Badge has no success/warning variants, so we map each domain status to
@@ -235,10 +236,6 @@ const EMAIL_TEMPLATES = [
 
 /* ─── CSV export ─────────────────────────────────────────────────────────────── */
 
-function csvCell(value: string | number) {
-  const s = String(value ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 function exportProjectsToCsv(projects: Project[], workspaceName: string) {
   const headers = ['Name', 'Slug', 'Status', 'Visibility', 'Members', 'Sites', 'Country', 'Created'];

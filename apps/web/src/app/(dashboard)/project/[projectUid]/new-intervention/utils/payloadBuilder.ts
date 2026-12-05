@@ -1,4 +1,5 @@
 import { FormData } from '../types';
+import { dateInputToISO } from '@/lib/localDate';
 
 export const buildPlanningPayload = (formData: FormData) => {
   const payload: any = {
@@ -94,8 +95,10 @@ export const buildApiPayload = (formData: FormData) => {
     metadata: { app: {}, public: {}, private: {} },
     plantProject: formData.projectId,
     treeCount: totalTreeCount,
-    interventionStartDate: new Date(formData.treeDetails.plantingDate).toISOString(),
-    interventionEndDate: new Date(formData.treeDetails.plantingDate).toISOString(),
+    // Local noon on the picked day, not UTC midnight, so the stored date is
+    // the day the person chose wherever they are.
+    interventionStartDate: dateInputToISO(formData.treeDetails.plantingDate),
+    interventionEndDate: dateInputToISO(formData.treeDetails.plantingDate),
   };
 
   if (formData.siteId) {

@@ -1,5 +1,6 @@
 import { IsBoolean, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException, HttpException, HttpStatus, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
+import { safeErrorText } from '../common/utils/safe-error';
 import { and, eq, desc, asc, like, gte, lte, inArray, sql, count, isNull, or, ilike } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
@@ -2318,12 +2319,19 @@ export class InterventionsService {
           error: null
         });
       } catch (error) {
-        console.error(`Failed to insert intervention ${item.uid}:`, error);
+        this.logger.warn(`Failed to insert intervention ${item.uid}: ${error?.message}`);
+        // The row's uid is the client's id, so a retried upload of a row that
+        // already saved collides here. Say so plainly, and never hand raw
+        // Postgres text back to the client.
+        const pgCode = error?.code ?? error?.cause?.code;
+        const constraint = String(error?.constraint ?? error?.cause?.constraint ?? '');
         results.push({
           id: null,
           uid: item.uid,
           success: false,
-          error: error.message || 'Unknown error'
+          error: pgCode === '23505' && constraint.includes('uid')
+            ? 'already_uploaded'
+            : safeErrorText(error?.message, 'Could not save this row'),
         });
       }
     }

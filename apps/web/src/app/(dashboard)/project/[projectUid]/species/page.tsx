@@ -27,6 +27,7 @@ import { SpeciesSearch } from './components/SpeciesSearch';
 import { DeleteModal } from './components/DeleteModal';
 import { SpeciesRequestModal } from './components/SpeciesRequestModal';
 import { cdnUrl } from '@/lib/cdn';
+import { csvCell } from '@/utils/spreadsheet/writeTable'
 
 const SpeciesManagementDashboard = () => {
   const [scientificSpecies, setScientificSpecies] = useState([]);
@@ -577,11 +578,7 @@ const SpeciesManagementDashboard = () => {
     const csvContent = [
       headers.join(','),
       ...flattenedData.map(row =>
-        headers.map(header =>
-          typeof row[header] === 'string' && row[header].includes(',')
-            ? `"${row[header]}"`
-            : row[header]
-        ).join(',')
+        headers.map(header => csvCell(row[header])).join(',')
       )
     ].join('\n');
 

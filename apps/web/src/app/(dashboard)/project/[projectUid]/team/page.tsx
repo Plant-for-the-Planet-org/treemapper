@@ -33,6 +33,7 @@ import {
 import { useTopBarActions } from '@/component/header/TopBarActions'
 import { formatNumber } from '@shared-core/utils/numberFormatingHelper'
 import { parseISO, formatDistanceToNowStrict, differenceInDays } from 'date-fns'
+import { csvCell } from '@/utils/spreadsheet/writeTable'
 
 function capitalize(str: string) {
     if (!str) return str
@@ -288,9 +289,8 @@ const TeamsDashboard = () => {
             headers.join(','),
             ...finalList.map(item =>
                 headers.map(h => {
-                    const v = item[h] === null || item[h] === undefined ? '' : item[h]
-                    const s = String(v).replace(/"/g, '""').replace(/\n/g, ' ')
-                    return /[,"\n]/.test(s) ? `"${s}"` : s
+                    const v = item[h]
+                    return csvCell(typeof v === 'string' ? v.replace(/\n/g, ' ') : v)
                 }).join(',')
             ),
         ]

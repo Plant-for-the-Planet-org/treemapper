@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import {
   TreeMatchIntervention, Contribution, fmtNum, availableTrees, contribAvailable, toMajorAmount,
 } from './types';
+import { csvCell } from '@/utils/spreadsheet/writeTable'
 
 interface Props {
   open: boolean;
@@ -17,10 +18,7 @@ interface Props {
 }
 
 const toCsv = (headers: string[], rows: (string | number)[][]) =>
-  [headers.join(','), ...rows.map(r => r.map(cell => {
-    const s = String(cell);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  }).join(','))].join('\n');
+  [headers.join(','), ...rows.map(r => r.map(cell => csvCell(cell)).join(','))].join('\n');
 
 const download = (filename: string, csv: string) => {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

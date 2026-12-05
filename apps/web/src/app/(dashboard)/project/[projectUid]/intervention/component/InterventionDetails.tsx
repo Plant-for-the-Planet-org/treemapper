@@ -265,26 +265,17 @@ export const InterventionDetails = ({
     await onUpdate?.(intervention.uid, { [field]: value });
   };
 
-  const handleFileUpload = async (type: string, geoJSONData: unknown) => {
-    console.log(`Updating ${type} for intervention:`, geoJSONData);
-
-    try {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      console.log('GeoJSON update successful (fake API):', {
-        interventionUid: intervention.uid,
-        projectId: selectedProject,
-        newGeometry: geoJSONData
-      });
-
-      await onUpdate?.(intervention.uid, { originalGeometry: geoJSONData });
-
-      toast.success('Location updated successfully!');
-    } catch (error) {
-      console.error('Failed to update location:', error);
-      toast.error('Failed to update location. Please try again.');
-      throw error;
-    }
+  // Planned: replace the location or image from a file. There is no API call
+  // behind this yet. It used to wait a second, update the local copy and say
+  // "updated successfully", so anyone who wired a dialog to it would have shown
+  // a save that never happened. Until it calls the server it refuses honestly;
+  // the Edit intervention dialog already changes both.
+  const handleFileUpload = async (type: string, _data: unknown) => {
+    const message = type === 'image'
+      ? 'Replacing the image here is not available yet. Use Edit intervention.'
+      : 'Replacing the location here is not available yet. Use Edit intervention.';
+    toast.error(message);
+    throw new Error(message);
   };
 
   const handleDelete = async () => {

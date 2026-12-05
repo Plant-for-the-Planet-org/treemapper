@@ -2479,12 +2479,24 @@ export class ProjectsService {
       location: (value: any) => this.handleLocationValue(value),
     };
 
+    // Optional, nullable columns a person may clear. An explicit null or ''
+    // for one of these clears it; anything else that cleans to null (a
+    // javascript: link, a bad number) is still ignored rather than wiping the
+    // stored value.
+    const CLEARABLE = new Set([
+      'description', 'purpose', 'website', 'videoUrl', 'classification', 'ecosystem',
+      'scale', 'intensity', 'revisionPeriodicity', 'country', 'target', 'image',
+    ]);
+
     // Process each field in the DTO
     Object.keys(updateProjectDto).forEach(key => {
       if (fieldHandlers[key]) {
-        const cleanedValue = fieldHandlers[key](updateProjectDto[key]);
+        const raw = updateProjectDto[key];
+        const cleanedValue = fieldHandlers[key](raw);
         if (cleanedValue !== null && cleanedValue !== undefined) {
           updateData[key] = cleanedValue;
+        } else if (CLEARABLE.has(key) && (raw === null || raw === '')) {
+          updateData[key] = null;
         }
       }
     });

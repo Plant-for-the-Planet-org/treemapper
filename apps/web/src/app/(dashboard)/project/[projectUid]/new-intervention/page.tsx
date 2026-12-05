@@ -20,6 +20,7 @@ import { FormData, ValidationErrors } from './types';
 import { interventionConfigurations } from './constants';
 import { validateForm } from './utils/validation';
 import { buildApiPayload, buildPlanningPayload, buildBulkSingleTreePlanPayload } from './utils/payloadBuilder';
+import { todayInput } from '@/lib/localDate';
 
 const PLANNABLE_TYPES = ['single-tree-registration', 'multi-tree-registration'];
 
@@ -49,7 +50,7 @@ const InterventionCreator = ({ goBack }) => {
       tagPrefix: '',
       height: '',
       width: '',
-      plantingDate: new Date().toISOString().split('T')[0]
+      plantingDate: todayInput()
     },
     image: null
   });
