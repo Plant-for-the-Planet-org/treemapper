@@ -41,15 +41,18 @@ const PHOTO_LIMIT = 12;
 const SPECIES_LIMIT = 40;
 /** Faces or initials shown in the people block. */
 const PEOPLE_LIMIT = 24;
-/** Seconds. Short enough that a correction shows up the same day, long enough to absorb a share spike. */
-const CACHE_TTL_SECONDS = 300;
 /**
- * Seconds a miss is remembered. Most requests to this endpoint are for pages
+ * Milliseconds: cache-manager 7 reads TTLs in ms. Five minutes is short enough
+ * that a correction shows up the same day, long enough to absorb a share spike.
+ */
+const CACHE_TTL_MS = 5 * 60 * 1000;
+/**
+ * How long a miss is remembered, in ms. Most requests to this endpoint are for pages
  * that do not exist (guessed slugs, pages switched off), and without this every
  * one of them costs a project lookup. Kept short so switching a page on is
  * visible within a minute even if the settings write ever misses a key.
  */
-const NEGATIVE_CACHE_TTL_SECONDS = 60;
+const NEGATIVE_CACHE_TTL_MS = 60 * 1000;
 
 /** What the cache stores for a slug that resolved to nothing. */
 type NegativeCacheEntry = { notFound: true };
@@ -92,14 +95,14 @@ export class PublicPageService {
       }
 
       const page = await this.buildPage(projectRow, settings);
-      await this.cacheService.set(cacheKey, page, CACHE_TTL_SECONDS);
+      await this.cacheService.set(cacheKey, page, CACHE_TTL_MS);
       return page;
     } catch (error) {
       // Misses are cached too: a dead slug that is being hammered must not
       // cost a database lookup per request. `updateSettings` clears both the
       // uid and slug keys, so enabling a page drops its negative entry at once.
       if (error instanceof NotFoundException) {
-        await this.cacheService.set(cacheKey, { notFound: true }, NEGATIVE_CACHE_TTL_SECONDS);
+        await this.cacheService.set(cacheKey, { notFound: true }, NEGATIVE_CACHE_TTL_MS);
       }
       throw error;
     }
@@ -323,6 +326,9 @@ export class PublicPageService {
   private publishedInterventions() {
     return and(
       isNull(intervention.deletedAt),
+      // A private intervention stays off the page entirely: totals, timeline,
+      // contributors and every photo source all go through this filter.
+      eq(intervention.isPrivate, false),
       countedInterventionFilter(),
       fieldInterventionsOnly(),
     );
@@ -997,6 +1003,7 @@ export class PublicPageService {
           eq(intervention.projectId, projectId),
           eq(intervention.discriminator, 'plot'),
           isNull(intervention.deletedAt),
+          eq(intervention.isPrivate, false),
           countedInterventionFilter(),
         ),
       );

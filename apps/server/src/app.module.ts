@@ -21,6 +21,7 @@ import { ContactSupportModule } from './contact-support/contact-support.module';
 import { ApprovalBoardModule } from './approval-board/approval-board.module';
 import { ExternalModule } from './external/external.module';
 import { PublicPageModule } from './public-page/public-page.module';
+import { PlatformStatsModule } from './platform-stats/platform-stats.module';
 import { PublicApiModule } from './public-api/public-api.module';
 import { MonitoringPlotsModule } from './monitoring-plots/monitoring-plots.module';
 import { PatrolsModule } from './patrols/patrols.module';
@@ -55,6 +56,7 @@ import { LandmarksModule } from './landmarks/landmarks.module';
     ApprovalBoardModule,
     ExternalModule,
     PublicPageModule,
+    PlatformStatsModule,
     PublicApiModule,
     MonitoringPlotsModule,
     PatrolsModule,
