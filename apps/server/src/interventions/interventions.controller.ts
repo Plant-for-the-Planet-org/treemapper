@@ -18,6 +18,9 @@ import {
 import { InterventionsService, PaginatedInterventionsResponse, TransferInterventionOwnershipDto } from './interventions.service';
 import {
   CreateInterventionDto,
+  CreateWebInterventionDto,
+  CreatePlannedInterventionDto,
+  InterventionFieldEditDto,
   InterventionResponseDto,
   CreateInterventionBulkDto,
   CreateBulkSingleTreePlanDto,
@@ -31,6 +34,7 @@ import {
   EditTreeDto,
   AddTreeRemeasurementDto,
 } from './dto/interventions.dto';
+import { EditInterventionDto } from './dto/edit-intervention.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'; // Adjust import path
 import { ProjectPermissionsGuard } from '../projects/guards/project-permissions.guard'; // Adjust import path
 import { ProjectRoles } from 'src/projects/decorators/project-roles.decorator';
@@ -50,7 +54,7 @@ export class InterventionsController {
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
   async createNewInterventionWeb(
-    @Body() createInterventionDto: any,
+    @Body() createInterventionDto: CreateWebInterventionDto,
     @Membership() membership: any
   ): Promise<InterventionResponseDto> {
     assertSiteAccess(membership, createInterventionDto?.plantProjectSite, 'write');
@@ -61,7 +65,7 @@ export class InterventionsController {
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
   async createPlannedInterventionWeb(
-    @Body() dto: any,
+    @Body() dto: CreatePlannedInterventionDto,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
     assertSiteAccess(membership, dto?.plantProjectSite, 'write');
@@ -158,7 +162,7 @@ export class InterventionsController {
   @UseGuards(ProjectPermissionsGuard)
   async editInterventionDetails(
     @Param('interventionId') interventionId: string,
-    @Body() transferDto: any,
+    @Body() transferDto: InterventionFieldEditDto,
     @CurrentUser() req: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
@@ -300,7 +304,7 @@ export class InterventionsController {
   @UseGuards(ProjectPermissionsGuard)
   async editInterventionComprehensive(
     @Param('interventionId') interventionUid: string,
-    @Body() editDto: any,
+    @Body() editDto: EditInterventionDto,
     @CurrentUser() user: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
@@ -356,7 +360,7 @@ export class InterventionsController {
   @UseGuards(ProjectPermissionsGuard)
   async preValidateEdit(
     @Param('interventionId') interventionUid: string,
-    @Body() editDto: any,
+    @Body() editDto: EditInterventionDto,
     @CurrentUser() user: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {

@@ -14,6 +14,7 @@ import {
     Param,
     Put,
 } from '@nestjs/common';
+import { ClearUserCacheDto } from './dto/clear-user-cache.dto';
 import {
     ApiTags,
     ApiOperation,
@@ -95,7 +96,7 @@ export class WorkspaceController {
     @UseGuards(SuperAdminGuard)
     async clearUserCache(
         @CurrentUser() user: User,
-        @Body() userDetails: any,
+        @Body() userDetails: ClearUserCacheDto,
     ) {
         return await this.userCacheService.userCacheClearService(userDetails.authID);
     }

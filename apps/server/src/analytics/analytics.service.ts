@@ -1347,9 +1347,8 @@ async getProjectLeaderboard(
   pageSize: number;
   totalPages: number;
 }> {
-  const parsedPage = parseInt(page, 10) || 1;
-  const parsedPageSize = parseInt(pageSize, 10) || 20;
-  const skip = (parsedPage - 1) * parsedPageSize;
+  const { page: parsedPage, limit: parsedPageSize, offset: skip } =
+    toPageParams({ page, limit: pageSize }, { defaultLimit: 20, maxLimit: 1000 }); // the team page asks for 1000
 
   // Build date filter based on timeFilter
   let dateFilter = sql`true`;

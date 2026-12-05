@@ -78,6 +78,9 @@ function makeMocks() {
       }),
     })),
   };
+  // The create now runs its inserts in one transaction; the mock hands the
+  // same db back as the transaction handle.
+  (db as any).transaction = jest.fn(async (fn: (tx: any) => any) => fn(db));
   const drizzleService = { db } as any;
   const auditService = { log: jest.fn() } as any;
   return { db, inserted, drizzleService, auditService };

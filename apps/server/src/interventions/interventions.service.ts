@@ -869,7 +869,14 @@ export class InterventionsService {
       let [newHID] = await generateUniqueHids(this.drizzleService.db, 'intervention', 1);
       let projectSiteId: null | number = null;
       const uid = generateUid('inv');
-      const idempotencyKey = generateUid('idem')
+      // A client key makes a retry safe: the same submit sent twice (a timeout,
+      // a Retry click) finds the first record instead of writing a second.
+      // Namespaced per user, because the column is unique across the table.
+      const clientKey: string | undefined = createInterventionDto.idempotencyKey;
+      const idempotencyKey = clientKey ? `web:${membership.userId}:${clientKey}` : generateUid('idem');
+      if (clientKey && await this.findByIdempotencyKey(idempotencyKey, membership.projectId)) {
+        return {} as InterventionResponseDto;
+      }
       const cleanGeometry = this.getGeoJSONForPostGIS(createInterventionDto.geometry);
       const locationSQL = sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(cleanGeometry)}), 4326)`;
       const { treeCount, error } = this.treeAndSpeciesCount(createInterventionDto)
@@ -961,13 +968,79 @@ export class InterventionsService {
           submittedAt: now,
         }),
       }
-      const result = await this.drizzleService.db
-        .insert(intervention)
-        .values(interventionData)
-        .returning();
-      if (!result) {
-        throw new Error('Failed to create intervention');
-      }
+      const treeHid = createInterventionDto.type === 'single-tree-registration'
+        ? (await generateUniqueHids(this.drizzleService.db, 'tree', 1))[0]
+        : null;
+
+      // One transaction for the intervention and everything hanging off it,
+      // so a failure part way never leaves a record a retry would duplicate.
+      const { result, singleTreeId } = await this.drizzleService.db.transaction(async (tx) => {
+        const result = await tx
+          .insert(intervention)
+          .values(interventionData)
+          .returning();
+        if (!result) {
+          throw new Error('Failed to create intervention');
+        }
+
+        let interventionSpecieData: (typeof interventionSpecies.$inferSelect)[] = [];
+        if (transformedSpecies.length > 0) {
+          const finalInterventionSpecies: InterventionSpeciesSelect[] = transformedSpecies.map(el => ({
+            ...el,
+            interventionId: result[0].id,
+          }))
+          interventionSpecieData = await tx
+            .insert(interventionSpecies)
+            .values(finalInterventionSpecies)
+            .returning()
+          if (interventionSpecieData.length === 0) {
+            throw 'Species creation failed'
+          }
+        }
+        if (createInterventionDto.type === 'single-tree-registration') {
+          const latlongDetails = this.extractCoordinatesFromPoint(createInterventionDto.geometry)
+          if (!latlongDetails.latitude || !latlongDetails.longitude) {
+            throw 'Location issue'
+          }
+          const payload = {
+            hid: treeHid as string,
+            uid: generateUid('tree'),
+            interventionId: result[0].id,
+            interventionSpeciesId: interventionSpecieData[0].id,
+            speciesName: interventionSpecieData[0].speciesName,
+            createdById: membership.userId,
+            tag: createInterventionDto.tag,
+            treeType: 'single' as const,
+            image: createInterventionDto.image || null,
+            location: locationSQL,
+            originalGeometry: createInterventionDto.geometry,
+            latitude: latlongDetails.latitude,
+            longitude: latlongDetails.longitude,
+            height: createInterventionDto.height,
+            width: createInterventionDto.width,
+            plantingDate: new Date(createInterventionDto.interventionStartDate),
+            metadata: createInterventionDto.metadata || null,
+          }
+          const singleResult = await tx
+            .insert(tree)
+            .values(payload)
+            .returning();
+          if (!singleResult) {
+            throw new Error('Failed to create singleResult intervention');
+          }
+          await tx.insert(treeRecord).values({
+            uid: generateUid('treerec'),
+            treeId: singleResult[0].id,
+            recordedById: membership.userId,
+            recordType: 'planting',
+            recordedAt: (() => { const d = new Date(createInterventionDto.interventionStartDate); return d > new Date() ? new Date() : d; })(),
+            height: createInterventionDto.height || null,
+            width: createInterventionDto.width || null,
+          });
+          return { result, singleTreeId: singleResult[0].id as number };
+        }
+        return { result, singleTreeId: null as number | null };
+      });
 
       this.auditService.log('intervention', {
         action: 'create',
@@ -986,69 +1059,29 @@ export class InterventionsService {
         source: 'web',
       });
 
-      let interventionSpecieData: (typeof interventionSpecies.$inferSelect)[] = [];
-      if (transformedSpecies.length > 0) {
-        const finalInterventionSpecies: InterventionSpeciesSelect[] = transformedSpecies.map(el => ({
-          ...el,
-          interventionId: result[0].id,
-        }))
-        interventionSpecieData = await this.drizzleService.db
-          .insert(interventionSpecies)
-          .values(finalInterventionSpecies)
-          .returning()
-        if (interventionSpecieData.length === 0) {
-          throw 'Species creation failed'
-        }
-      }
-      if (createInterventionDto.type === 'single-tree-registration') {
-        const latlongDetails = this.extractCoordinatesFromPoint(createInterventionDto.geometry)
-        if (!latlongDetails.latitude || !latlongDetails.longitude) {
-          throw 'Location issue'
-        }
-        const [treeHid] = await generateUniqueHids(this.drizzleService.db, 'tree', 1);
-        const payload = {
-          hid: treeHid,
-          uid: generateUid('tree'),
-          interventionId: result[0].id,
-          interventionSpeciesId: interventionSpecieData[0].id,
-          speciesName: interventionSpecieData[0].speciesName,
-          createdById: membership.userId,
-          tag: createInterventionDto.tag,
-          treeType: 'single' as const,
-          image: createInterventionDto.image || null,
-          location: locationSQL,
-          originalGeometry: createInterventionDto.geometry,
-          latitude: latlongDetails.latitude,
-          longitude: latlongDetails.longitude,
-          height: createInterventionDto.height,
-          width: createInterventionDto.width,
-          plantingDate: new Date(createInterventionDto.interventionStartDate),
-          metadata: createInterventionDto.metadata || null,
-        }
-        const singleResult = await this.drizzleService.db
-          .insert(tree)
-          .values(payload)
-          .returning();
-        if (!singleResult) {
-          throw new Error('Failed to create singleResult intervention');
-        }
-        await this.drizzleService.db.insert(treeRecord).values({
-          uid: generateUid('treerec'),
-          treeId: singleResult[0].id,
-          recordedById: membership.userId,
-          recordType: 'planting',
-          recordedAt: (() => { const d = new Date(createInterventionDto.interventionStartDate); return d > new Date() ? new Date() : d; })(),
-          height: createInterventionDto.height || null,
-          width: createInterventionDto.width || null,
-        });
-        if (createInterventionDto.image) {
-          await this.imageUpload('during', singleResult[0].id, 'tree', 'web', createInterventionDto.image, membership.userId)
-        }
+      if (singleTreeId && createInterventionDto.image) {
+        await this.imageUpload('during', singleTreeId, 'tree', 'web', createInterventionDto.image, membership.userId)
       }
       return {} as InterventionResponseDto;
     } catch (error) {
+      // Two copies of the same submit racing: the second hits the unique key
+      // after the first committed, which is the outcome the client wanted.
+      const pgCode = error?.code ?? error?.cause?.code;
+      const constraint = String(error?.constraint ?? error?.cause?.constraint ?? '');
+      if (pgCode === '23505' && constraint.includes('idempotency') && createInterventionDto?.idempotencyKey) {
+        return {} as InterventionResponseDto;
+      }
       throw new BadRequestException(`Failed to create intervention: ${error.message}`);
     }
+  }
+
+  private async findByIdempotencyKey(idempotencyKey: string, projectId: number): Promise<boolean> {
+    const [row] = await this.drizzleService.db
+      .select({ id: intervention.id })
+      .from(intervention)
+      .where(and(eq(intervention.idempotencyKey, idempotencyKey), eq(intervention.projectId, projectId)))
+      .limit(1);
+    return Boolean(row);
   }
 
   // Review fields for a new web plan: pending when the project gates web
@@ -2495,7 +2528,7 @@ export class InterventionsService {
 async interventionEdit(
   interventionUid: string,
   invData: {
-    prjid: string;
+    prjid?: string;
     field: 'interventionStartDate' | 'interventionEndDate' | 'description';
     value: string;
   },
