@@ -1,5 +1,17 @@
-import React, { useMemo, useState } from 'react'
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import React, { useMemo, useRef, useState } from 'react'
+import {
+  Alert,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
@@ -35,6 +47,9 @@ const PatrolDetailView = () => {
   const patrolId = route.params.patrolId
   const patrol: any = useObject(RealmSchema.Patrol, patrolId)
   const [notes, setNotes] = useState<string>(patrol?.notes ?? '')
+  const [editing, setEditing] = useState(false)
+  const scrollRef = useRef<ScrollView>(null)
+  const notesY = useRef(0)
 
   const data = useMemo(
     () => (patrol ? toPatrolData(patrol) : null),
@@ -86,82 +101,104 @@ const PatrolDetailView = () => {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <Header label={i18next.t('label.patrol_details')} />
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <View style={styles.map}>
-          {data.points.length || data.photos.length ? (
-            <PatrolMap points={data.points} photos={data.photos} live={false} />
-          ) : (
-            <Text style={styles.empty}>{i18next.t('label.patrol_too_few_points')}</Text>
-          )}
-        </View>
+      {/* Android is edge-to-edge, so the window no longer shrinks for the keyboard on its own. */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
 
-        <View style={styles.card}>
-          <View style={styles.row}>
-            <Text style={styles.title} numberOfLines={2}>
-              {data.project_name}
-              {data.site_name ? ` · ${data.site_name}` : ''}
-            </Text>
-            <PatrolSyncBadge status={data.sync_status} />
+          <View style={styles.map}>
+            {data.points.length || data.photos.length ? (
+              <PatrolMap points={data.points} photos={data.photos} live={false} />
+            ) : (
+              <Text style={styles.empty}>{i18next.t('label.patrol_too_few_points')}</Text>
+            )}
           </View>
-          {data.sync_status === 'FAILED' && !!data.sync_error && <Text style={styles.error}>{data.sync_error}</Text>}
-          <View style={styles.stats}>
-            <Stat value={formatDuration(durationSeconds(data))} label={i18next.t('label.patrol_time')} />
-            <Stat value={formatDistance(data.distance_m)} label={i18next.t('label.patrol_distance')} />
-            <Stat value={String(data.points.length)} label={i18next.t('label.patrol_points')} />
-            <Stat value={String(data.photos.length)} label={i18next.t('label.patrol_photos')} />
-          </View>
-          <Line label={i18next.t('label.patrol_started')} value={formatDateTime(data.started_at)} />
-          <Line label={i18next.t('label.patrol_ended')} value={formatDateTime(data.ended_at)} />
-        </View>
 
-        <View style={styles.card}>
-          <Text style={styles.label}>{i18next.t('label.patrol_notes')}</Text>
-          {synced ? (
-            <Text style={styles.text}>{data.notes || '-'}</Text>
-          ) : (
-            <TextInput
-              value={notes}
-              onChangeText={(text) => {
-                setNotes(text)
-                // Saved as typed, so leaving the screen never loses a note.
-                updatePatrolNotes(patrolId, text)
-              }}
-              placeholder={i18next.t('label.patrol_notes_placeholder')}
-              placeholderTextColor={Colors.TEXT_LIGHT}
-              style={styles.input}
-              multiline
-              maxLength={2000}
-            />
-          )}
-        </View>
-
-        {data.photos.length > 0 && (
           <View style={styles.card}>
-            <Text style={styles.label}>{i18next.t('label.patrol_photos')}</Text>
-            {data.photos.map((ph) => (
-              <View key={ph.photo_id} style={styles.photoRow}>
-                {/* The stored path goes stale when iOS moves the app container on an update. */}
-                <Image source={{ uri: updateFilePath(ph.local_uri) }} style={styles.thumb} />
-                <View style={styles.flex}>
-                  <Text style={styles.text}>{ph.note || '-'}</Text>
-                  <Text style={styles.muted}>
-                    {formatDateTime(ph.taken_at)}
-                    {photoCell(ph) ? ` · ${i18next.t('label.site_grid_cell')} ${photoCell(ph)}` : ''}
-                  </Text>
-                </View>
-              </View>
-            ))}
+            <View style={styles.row}>
+              <Text style={styles.title} numberOfLines={2}>
+                {data.project_name}
+                {data.site_name ? ` · ${data.site_name}` : ''}
+              </Text>
+              <PatrolSyncBadge status={data.sync_status} />
+            </View>
+            {data.sync_status === 'FAILED' && !!data.sync_error && <Text style={styles.error}>{data.sync_error}</Text>}
+            <View style={styles.stats}>
+              <Stat value={formatDuration(durationSeconds(data))} label={i18next.t('label.patrol_time')} />
+              <Stat value={formatDistance(data.distance_m)} label={i18next.t('label.patrol_distance')} />
+              <Stat value={String(data.points.length)} label={i18next.t('label.patrol_points')} />
+              <Stat value={String(data.photos.length)} label={i18next.t('label.patrol_photos')} />
+            </View>
+            <Line label={i18next.t('label.patrol_started')} value={formatDateTime(data.started_at)} />
+            <Line label={i18next.t('label.patrol_ended')} value={formatDateTime(data.ended_at)} />
           </View>
-        )}
 
-        {!synced && <Text style={styles.hint}>{i18next.t('label.patrol_upload_hint')}</Text>}
-        <Pressable style={styles.outline} onPress={share}>
-          <Text style={styles.outlineText}>{i18next.t('label.patrol_share_geojson')}</Text>
-        </Pressable>
-        <Pressable style={styles.link} onPress={confirmDelete}>
-          <Text style={styles.linkText}>{i18next.t('label.patrol_delete')}</Text>
-        </Pressable>
-      </ScrollView>
+          <View style={styles.card} onLayout={(e) => (notesY.current = e.nativeEvent.layout.y)}>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>{i18next.t('label.patrol_notes')}</Text>
+              {/* A multiline field has no return-to-close, so give the keyboard a way out. */}
+              {editing && (
+                <Pressable onPress={Keyboard.dismiss} hitSlop={12}>
+                  <Text style={styles.done}>{i18next.t('label.patrol_done')}</Text>
+                </Pressable>
+              )}
+            </View>
+            {synced ? (
+              <Text style={styles.text}>{data.notes || '-'}</Text>
+            ) : (
+              <TextInput
+                value={notes}
+                onChangeText={(text) => {
+                  setNotes(text)
+                  // Saved as typed, so leaving the screen never loses a note.
+                  updatePatrolNotes(patrolId, text)
+                }}
+                onFocus={() => {
+                  setEditing(true)
+                  // Wait for the keyboard to shrink the view, then bring the notes card up under the map.
+                  setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, notesY.current - 12), animated: true }), 300)
+                }}
+                onBlur={() => setEditing(false)}
+                placeholder={i18next.t('label.patrol_notes_placeholder')}
+                placeholderTextColor={Colors.TEXT_LIGHT}
+                style={styles.input}
+                multiline
+                maxLength={2000}
+              />
+            )}
+          </View>
+
+          {data.photos.length > 0 && (
+            <View style={styles.card}>
+              <Text style={styles.label}>{i18next.t('label.patrol_photos')}</Text>
+              {data.photos.map((ph) => (
+                <View key={ph.photo_id} style={styles.photoRow}>
+                  {/* The stored path goes stale when iOS moves the app container on an update. */}
+                  <Image source={{ uri: updateFilePath(ph.local_uri) }} style={styles.thumb} />
+                  <View style={styles.flex}>
+                    <Text style={styles.text}>{ph.note || '-'}</Text>
+                    <Text style={styles.muted}>
+                      {formatDateTime(ph.taken_at)}
+                      {photoCell(ph) ? ` · ${i18next.t('label.site_grid_cell')} ${photoCell(ph)}` : ''}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {!synced && <Text style={styles.hint}>{i18next.t('label.patrol_upload_hint')}</Text>}
+          <Pressable style={styles.outline} onPress={share}>
+            <Text style={styles.outlineText}>{i18next.t('label.patrol_share_geojson')}</Text>
+          </Pressable>
+          <Pressable style={styles.link} onPress={confirmDelete}>
+            <Text style={styles.linkText}>{i18next.t('label.patrol_delete')}</Text>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   )
 }
@@ -216,8 +253,9 @@ const styles = StyleSheet.create({
     color: Colors.TEXT_LIGHT,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginBottom: 8,
   },
+  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  done: { fontFamily: Typography.FONT_FAMILY_BOLD, fontSize: Typography.FONT_SIZE_14, color: Colors.NEW_PRIMARY },
   text: { fontFamily: Typography.FONT_FAMILY_REGULAR, fontSize: Typography.FONT_SIZE_14, color: Colors.DARK_TEXT },
   muted: { fontFamily: Typography.FONT_FAMILY_REGULAR, fontSize: Typography.FONT_SIZE_12, color: Colors.TEXT_LIGHT },
   input: {

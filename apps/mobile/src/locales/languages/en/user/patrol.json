@@ -58,5 +58,6 @@
   "patrol_sync_progress": "Uploading {{done}} of {{total}}",
   "patrol_sync_done_count": "{{count}} patrols uploaded",
   "patrol_sync_some_failed": "{{failed}} of {{total}} could not upload. Open a patrol to see why.",
-  "patrol_upload_hint": "Saved on this phone. Upload it from the Patrols screen."
+  "patrol_upload_hint": "Saved on this phone. Upload it from the Patrols screen.",
+  "patrol_done": "Done"
 }
