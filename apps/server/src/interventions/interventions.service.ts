@@ -46,7 +46,7 @@ import { interventionConfigurationSeedData } from 'src/database/schema/intervent
 import { error } from 'console';
 import { AuditService } from '../audit/audit.service';
 import { interventionRequiresApproval, publishedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
-import { SiteAccessMembership, interventionSiteReadFilter } from '../common/site-access';
+import { SiteAccessMembership, hasFullSiteAccess, interventionSiteReadFilter } from '../common/site-access';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 import { InferInsertModel, InferSelectModel } from 'drizzle-orm';
@@ -3009,6 +3009,37 @@ async interventionEdit(
       .where(and(eq(intervention.id, interventionId), eq(intervention.projectId, projectId)))
       .limit(1);
     return row ? row.siteUid ?? null : undefined;
+  }
+
+  /**
+   * Who may edit a tree's recorded details (tag, size, place, species).
+   * Owners and admins: any tree. A contributor: only trees in interventions
+   * they recorded, and not once review has approved that intervention, since
+   * an edit after approval would change data nobody reviewed. Contributors
+   * could edit every tree in the project before. Remeasuring is separate and
+   * stays open to contributors: it adds a record rather than rewriting one.
+   */
+  async assertCanEditTree(membership: ProjectGuardResponse, treeHid: string): Promise<void> {
+    if (hasFullSiteAccess(membership as SiteAccessMembership)) return;
+    const [row] = await this.drizzleService.db
+      .select({ userId: intervention.userId, reviewStatus: intervention.reviewStatus })
+      .from(tree)
+      .innerJoin(intervention, eq(tree.interventionId, intervention.id))
+      .where(and(eq(tree.hid, treeHid), eq(intervention.projectId, membership.projectId), isNull(tree.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundException(`Tree ${treeHid} not found`);
+    if (row.userId !== membership.userId) {
+      throw new ForbiddenException({
+        message: 'Only the person who recorded this tree, or a project admin, can edit it.',
+        code: 'tree_not_owner',
+      });
+    }
+    if (row.reviewStatus === 'approved') {
+      throw new ForbiddenException({
+        message: 'This record has been approved. Ask a project admin to change it.',
+        code: 'tree_approved_locked',
+      });
+    }
   }
 
   async siteUidOfTree(treeHid: string, projectId: number): Promise<string | null | undefined> {

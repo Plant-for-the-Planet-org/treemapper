@@ -209,6 +209,7 @@ export class MonitoringPlotsController {
     @Membership() membership: ProjectGuardResponse,
   ) {
     await this.assertPlotAccess(membership, plotUid, 'write');
+    await this.monitoringPlotsService.assertCanChangePlot(membership, plotUid);
     return this.monitoringPlotsService.updatePlot(membership.projectId, plotUid, dto, membership);
   }
 
@@ -222,6 +223,7 @@ export class MonitoringPlotsController {
     @Membership() membership: ProjectGuardResponse,
   ) {
     await this.assertPlotAccess(membership, plotUid, 'write');
+    await this.monitoringPlotsService.assertCanChangePlot(membership, plotUid);
     return this.monitoringPlotsService.deletePlot(membership.projectId, plotUid, membership);
   }
 
@@ -231,7 +233,7 @@ export class MonitoringPlotsController {
   @ApiOperation({ summary: 'List a project\'s plot groups with their member plots' })
   @ApiResponse({ status: 200, description: 'Returns the project plot groups' })
   async listGroups(@Membership() membership: ProjectGuardResponse) {
-    return this.monitoringPlotsService.listProjectGroups(membership.projectId);
+    return this.monitoringPlotsService.listProjectGroups(membership.projectId, membership);
   }
 
   @Patch('projects/:projectId/groups/:groupUid')
@@ -256,7 +258,7 @@ export class MonitoringPlotsController {
     @Param('groupUid') groupUid: string,
     @Membership() membership: ProjectGuardResponse,
   ) {
-    return this.monitoringPlotsService.deleteGroup(membership.projectId, groupUid);
+    return this.monitoringPlotsService.deleteGroup(membership.projectId, groupUid, membership);
   }
 
   // Site limits for one plot. A plot that is not found is left to the

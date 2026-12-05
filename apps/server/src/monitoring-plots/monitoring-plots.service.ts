@@ -1,11 +1,12 @@
 import {
+  ForbiddenException,
   Injectable,
   Logger,
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { SiteAccessMembership, interventionSiteReadFilter } from '../common/site-access';
+import { SiteAccessMembership, hasFullSiteAccess, interventionSiteReadFilter } from '../common/site-access';
 import { getType } from '@turf/invariant';
 import { DrizzleService } from '../database/drizzle.service';
 import { AuditService } from '../audit/audit.service';
@@ -1041,6 +1042,45 @@ export class MonitoringPlotsService {
    * The extra aggregates are three grouped queries (no N+1).
    */
   /** Site uid of a plot (by its intervention uid); see InterventionsService.siteUidOfIntervention. */
+  /**
+   * Owners and admins manage every group; a contributor only the groups they
+   * made. Any contributor could rename or delete anyone's group before.
+   */
+  private assertCanManageGroup(membership: ProjectGuardResponse, createdById: number) {
+    if (hasFullSiteAccess(membership as SiteAccessMembership)) return;
+    if (createdById === membership.userId) return;
+    throw new ForbiddenException({
+      message: 'Only the person who made this group, or a project admin, can change it.',
+      code: 'plot_group_not_owner',
+    });
+  }
+
+  /**
+   * Same rule for a plot's own record: owners and admins change any plot, a
+   * contributor only the plots they recorded. Interventions already work
+   * this way (edit and delete are owner/admin); plots are interventions.
+   */
+  async assertCanChangePlot(membership: ProjectGuardResponse, plotUid: string): Promise<void> {
+    if (hasFullSiteAccess(membership as SiteAccessMembership)) return;
+    const [row] = await this.drizzleService.db
+      .select({ userId: intervention.userId })
+      .from(intervention)
+      .where(and(
+        eq(intervention.uid, plotUid),
+        eq(intervention.projectId, membership.projectId),
+        eq(intervention.discriminator, 'plot'),
+        isNull(intervention.deletedAt),
+      ))
+      .limit(1);
+    if (!row) throw new NotFoundException('Plot not found');
+    if (row.userId !== membership.userId) {
+      throw new ForbiddenException({
+        message: 'Only the person who recorded this plot, or a project admin, can change or delete it.',
+        code: 'plot_not_owner',
+      });
+    }
+  }
+
   async siteUidOfPlot(projectId: number, plotUid: string): Promise<string | null | undefined> {
     const [row] = await this.drizzleService.db
       .select({ siteUid: site.uid })
@@ -1961,7 +2001,7 @@ export class MonitoringPlotsService {
   /**
    * List a project's plot groups, each with its member plots (uid/hid/name).
    */
-  async listProjectGroups(projectId: number): Promise<any[]> {
+  async listProjectGroups(projectId: number, membership?: SiteAccessMembership): Promise<any[]> {
     const groups = await this.drizzleService.db
       .select({
         id: plotGroup.id,
@@ -1989,6 +2029,9 @@ export class MonitoringPlotsService {
         and(
           inArray(plotGroupMembership.groupId, groupIds),
           sql`${intervention.deletedAt} IS NULL`,
+          // A site-limited member sees only plots on sites they can read;
+          // the group list used to name every plot in the project.
+          membership ? interventionSiteReadFilter(membership) : undefined,
         ),
       );
 
@@ -2016,7 +2059,7 @@ export class MonitoringPlotsService {
     membership: ProjectGuardResponse,
   ): Promise<{ uid: string; name: string }> {
     const [grp] = await this.drizzleService.db
-      .select({ id: plotGroup.id, uid: plotGroup.uid, name: plotGroup.name })
+      .select({ id: plotGroup.id, uid: plotGroup.uid, name: plotGroup.name, createdById: plotGroup.createdById })
       .from(plotGroup)
       .where(
         and(
@@ -2030,6 +2073,7 @@ export class MonitoringPlotsService {
     if (!grp) {
       throw new NotFoundException('Group not found');
     }
+    this.assertCanManageGroup(membership, grp.createdById);
 
     if (dto.name !== undefined) {
       await this.drizzleService.db
@@ -2050,15 +2094,20 @@ export class MonitoringPlotsService {
                 eq(intervention.projectId, projectId),
                 eq(intervention.discriminator, 'plot'),
                 sql`${intervention.deletedAt} IS NULL`,
+                interventionSiteReadFilter(membership),
               ),
             )
         : [];
       const wantedIds = new Set(wanted.map((p) => p.id));
 
+      // Only memberships this member can see are theirs to reconcile. The
+      // client sends the set it was shown, so without this a site-limited
+      // member would silently drop every plot on a site hidden from them.
       const current = await this.drizzleService.db
         .select({ id: plotGroupMembership.id, interventionId: plotGroupMembership.interventionId })
         .from(plotGroupMembership)
-        .where(eq(plotGroupMembership.groupId, grp.id));
+        .innerJoin(intervention, eq(intervention.id, plotGroupMembership.interventionId))
+        .where(and(eq(plotGroupMembership.groupId, grp.id), interventionSiteReadFilter(membership)));
       const currentIds = new Set(current.map((c) => c.interventionId));
 
       const toAdd = [...wantedIds].filter((id) => !currentIds.has(id));
@@ -2108,9 +2157,10 @@ export class MonitoringPlotsService {
   async deleteGroup(
     projectId: number,
     groupUid: string,
+    membership: ProjectGuardResponse,
   ): Promise<{ uid: string; deleted: boolean; unassigned: number }> {
     const [grp] = await this.drizzleService.db
-      .select({ id: plotGroup.id, uid: plotGroup.uid })
+      .select({ id: plotGroup.id, uid: plotGroup.uid, createdById: plotGroup.createdById })
       .from(plotGroup)
       .where(
         and(
@@ -2124,6 +2174,7 @@ export class MonitoringPlotsService {
     if (!grp) {
       throw new NotFoundException('Group not found');
     }
+    this.assertCanManageGroup(membership, grp.createdById);
 
     const unassigned = await this.drizzleService.db.transaction(async (tx) => {
       await tx

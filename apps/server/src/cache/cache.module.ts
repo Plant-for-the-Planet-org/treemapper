@@ -5,11 +5,13 @@ import { CacheService } from './cache.service';
 import { UserCacheService } from './user-cache.service';
 import { ProjectCacheService } from './project-cache.service';
 import { CacheJanitorService } from './cache-janitor.service';
+import { DatabaseModule } from '../database/database.module';
 
 
 @Global()
 @Module({
     imports: [
+        DatabaseModule,
         CacheModule.registerAsync({
             imports: [ConfigModule],
             useFactory: async () => ({

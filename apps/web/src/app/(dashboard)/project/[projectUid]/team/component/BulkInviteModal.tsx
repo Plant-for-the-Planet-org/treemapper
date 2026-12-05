@@ -85,7 +85,8 @@ const BulkInvitationModal = ({ isOpen, onClose }) => {
         try {
             const response = await createProjectInviteLink(accessToken || '', SelectedProject?.uid, {
                 restriction: uniqueDomains,
-                expiry: new Date(new Date().setFullYear(new Date().getFullYear() + 1)),
+                // The server caps links at 90 days and 100 joins.
+                expiry: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
             })
             if (response && (response.statusCode == 200 || response.statusCode == 201)) {
                 const generatedLink = {

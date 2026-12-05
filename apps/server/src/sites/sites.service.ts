@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import { eq, and, desc, count, sql, inArray, isNull } from 'drizzle-orm';
 import { site, project, user, projectMember } from '../database/schema'; // Adjust import path as needed
 import { CreateSiteDto, UpdateSiteDto, UpdateSiteImagesDto } from './dto/site.dto';
@@ -232,8 +232,12 @@ export class SiteService {
       });
 
       // Best-effort: mirror the new site onto the TTC backend, but only for
-      // projects in the platform workspace.
-      const ttcResult = (await this.isTtcSyncAllowed(membership.projectId))
+      // projects in the platform workspace, and only once it is published. A
+      // site waiting for approval used to reach TTC (and so the public
+      // platform) before anyone reviewed it; after approval the web
+      // "Sync to Platform" action pushes it.
+      const awaitingReview = Boolean((newSite as any).reviewStatus) && (newSite as any).reviewStatus !== 'approved';
+      const ttcResult = !awaitingReview && (await this.isTtcSyncAllowed(membership.projectId))
         ? await this.syncSiteToTtcBackend(
             newSite.id,
             projectData?.uid,
@@ -963,14 +967,21 @@ export class SiteService {
         originalGeometry: site.originalGeometry,
         remoteId: site.remoteId,
         projectUid: project.uid,
+        reviewStatus: site.reviewStatus,
       })
       .from(site)
       .innerJoin(project, eq(site.projectId, project.id))
-      .where(and(eq(site.uid, siteUid), eq(site.projectId, membership.projectId)))
+      .where(and(eq(site.uid, siteUid), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
       .limit(1);
 
     if (!current) {
       throw new NotFoundException('Site not found');
+    }
+    if (current.reviewStatus && current.reviewStatus !== 'approved') {
+      throw new BadRequestException({
+        message: 'This site is waiting for approval. It can be synced once it is approved.',
+        code: 'site_not_published',
+      });
     }
 
     if (current.remoteId) {
@@ -1003,6 +1014,25 @@ export class SiteService {
         console.error('TTC manual update sync failed:', error?.message || error);
         throw new BadRequestException('Failed to sync site to Platform');
       }
+    }
+
+    // Claim the create. TTC's create is not idempotent, so two clicks (or two
+    // admins) used to make two remote sites. A claim older than two minutes
+    // is treated as abandoned.
+    const [claimed] = await this.drizzleService.db
+      .update(site)
+      .set({ remoteSyncStatus: 'syncing' })
+      .where(and(
+        eq(site.id, current.id),
+        isNull(site.remoteId),
+        sql`(${site.remoteSyncStatus} IS DISTINCT FROM 'syncing' OR ${site.updatedAt} < now() - interval '2 minutes')`,
+      ))
+      .returning({ id: site.id });
+    if (!claimed) {
+      throw new ConflictException({
+        message: 'This site is already being synced. Refresh in a moment.',
+        code: 'site_sync_in_progress',
+      });
     }
 
     const result = await this.syncSiteToTtcBackend(

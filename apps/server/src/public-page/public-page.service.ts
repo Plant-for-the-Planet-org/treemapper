@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { SQL, and, countDistinct, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { PgColumn } from 'drizzle-orm/pg-core';
 import { DrizzleService } from '../database/drizzle.service';
@@ -62,6 +62,12 @@ type NegativeCacheEntry = { notFound: true };
 const isNegative = (value: PublicProjectPage | NegativeCacheEntry): value is NegativeCacheEntry =>
   'notFound' in value && value.notFound === true;
 
+/** `scientific_species.data_source` written when a species request is approved. */
+const SPECIES_REQUEST_SOURCE = 'species_request';
+
+/** Upper bound for the stored `metadata.publicPage` object, all themes together. */
+const PUBLIC_PAGE_SETTINGS_MAX_BYTES = 512 * 1024;
+
 @Injectable()
 export class PublicPageService {
   private readonly logger = new Logger(PublicPageService.name);
@@ -86,6 +92,21 @@ export class PublicPageService {
       return cached;
     }
 
+    // Single-flight: a build is a dozen parallel queries, and a link shared
+    // widely arrives as a burst of cold requests for the same key. They all
+    // wait on the first build instead of each starting their own.
+    const pending = this.inFlight.get(cacheKey);
+    if (pending) return pending;
+    const build = this.buildAndCache(slugOrUid, cacheKey).finally(() => {
+      this.inFlight.delete(cacheKey);
+    });
+    this.inFlight.set(cacheKey, build);
+    return build;
+  }
+
+  private readonly inFlight = new Map<string, Promise<PublicProjectPage>>();
+
+  private async buildAndCache(slugOrUid: string, cacheKey: string): Promise<PublicProjectPage> {
     try {
       const projectRow = await this.loadProject(
         or(eq(project.slug, slugOrUid), eq(project.uid, slugOrUid)),
@@ -241,36 +262,54 @@ export class PublicPageService {
     projectId: number,
     changes: PublicPageSettingsDto,
   ): Promise<PublicPageSettings> {
-    const rows = await this.drizzleService.db
-      .select({ uid: project.uid, slug: project.slug, metadata: project.metadata })
-      .from(project)
-      .where(and(eq(project.id, projectId), isNull(project.deletedAt)))
-      .limit(1);
+    // Read, merge and write under a row lock. Two saves at once (the settings
+    // tab and the layout editor in another tab) would otherwise each merge into
+    // the same old metadata, and the second write would drop the first.
+    const { rows, next } = await this.drizzleService.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ uid: project.uid, slug: project.slug, metadata: project.metadata })
+        .from(project)
+        .where(and(eq(project.id, projectId), isNull(project.deletedAt)))
+        .limit(1)
+        .for('update');
 
-    if (!rows.length) throw new NotFoundException('Project not found');
+      if (!rows.length) throw new NotFoundException('Project not found');
 
-    const current = resolvePublicPageSettings(rows[0].metadata);
-    const next: PublicPageSettings = {
-      ...current,
-      ...(changes.enabled === undefined ? {} : { enabled: changes.enabled }),
-      ...(changes.theme === undefined ? {} : { theme: changes.theme }),
-      ...(changes.showContributorNames === undefined
-        ? {}
-        : { showContributorNames: changes.showContributorNames }),
-      // Absent keeps the stored cover, null clears it back to automatic.
-      ...(changes.coverImage === undefined ? {} : { coverImage: changes.coverImage ?? null }),
-      layouts: mergeLayouts(current.layouts, changes.layouts),
-    };
+      const current = resolvePublicPageSettings(rows[0].metadata);
+      const next: PublicPageSettings = {
+        ...current,
+        ...(changes.enabled === undefined ? {} : { enabled: changes.enabled }),
+        ...(changes.theme === undefined ? {} : { theme: changes.theme }),
+        ...(changes.showContributorNames === undefined
+          ? {}
+          : { showContributorNames: changes.showContributorNames }),
+        // Absent keeps the stored cover, null clears it back to automatic.
+        ...(changes.coverImage === undefined ? {} : { coverImage: changes.coverImage ?? null }),
+        layouts: mergeLayouts(current.layouts, changes.layouts),
+      };
 
-    const metadata = {
-      ...((rows[0].metadata as Record<string, unknown> | null) ?? {}),
-      publicPage: next,
-    };
+      // Each field is capped by the DTO, but 80 blocks of 20 items of 2000
+      // characters, times four themes, is still megabytes of jsonb that every
+      // project read would then carry. Cap the stored whole.
+      if (Buffer.byteLength(JSON.stringify(next), 'utf8') > PUBLIC_PAGE_SETTINGS_MAX_BYTES) {
+        throw new BadRequestException({
+          message: 'The page layout is too large. Remove some blocks or shorten the text.',
+          code: 'public_page_too_large',
+        });
+      }
 
-    await this.drizzleService.db
-      .update(project)
-      .set({ metadata, updatedAt: new Date() })
-      .where(eq(project.id, projectId));
+      const metadata = {
+        ...((rows[0].metadata as Record<string, unknown> | null) ?? {}),
+        publicPage: next,
+      };
+
+      await tx
+        .update(project)
+        .set({ metadata, updatedAt: new Date() })
+        .where(eq(project.id, projectId));
+
+      return { rows, next };
+    });
 
     for (const key of publicPageCacheKeys(rows[0].uid, rows[0].slug)) {
       await this.cacheService.delete(key);
@@ -525,8 +564,16 @@ export class PublicPageService {
     //
     // This is a gate, not a switch. Enrich the table with a source and these
     // fields start appearing on their own.
-    const hasProvenance = (row: { verifiedAt: unknown; dataSource: unknown; gbifId: unknown }) =>
-      row.verifiedAt !== null || row.dataSource !== null || row.gbifId !== null;
+    //
+    // A row created by approving a species request records that origin in
+    // `data_source` and carries the GBIF id the requester typed. Neither says
+    // anything about the biodiversity columns, which still hold defaults, so
+    // such a row counts as sourced only once someone verifies it.
+    const hasProvenance = (row: { verifiedAt: unknown; dataSource: unknown; gbifId: unknown }) => {
+      if (row.verifiedAt !== null) return true;
+      if (row.dataSource === SPECIES_REQUEST_SOURCE) return false;
+      return row.dataSource !== null || row.gbifId !== null;
+    };
 
     const mapped = rows.map((row) => {
       const sourced = hasProvenance(row);
@@ -638,7 +685,9 @@ export class PublicPageService {
       })
       .from(tree)
       .innerJoin(intervention, eq(tree.interventionId, intervention.id))
-      .leftJoin(site, and(eq(intervention.siteId, site.id), isNull(site.deletedAt)))
+      // A site still under review (or rejected) must not lend its name to the
+      // page: its trees still count in the totals, just not under that name.
+      .leftJoin(site, and(eq(intervention.siteId, site.id), isNull(site.deletedAt), publishedSiteFilter()))
       .where(
         and(
           eq(intervention.projectId, projectId),

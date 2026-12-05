@@ -4,6 +4,7 @@ import { DrizzleService } from '../database/drizzle.service';
 import { project, projectMember, user, workspace, workspaceMember, projectInvites, bulkInvite, image, DEFAULT_PROJECT_APPROVAL_SETTINGS, ProjectApprovalSettings } from '../database/schema';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { ProjectMembership, ServiceResponse, UpdateProjectDto } from './dto/update-project.dto';
+import { PatchProjectDto } from './dto/patch-project.dto';
 import { AddProjectMemberDto } from './dto/add-project-member.dto';
 import { UpdateProjectRoleDto } from './dto/update-project-role.dto';
 import { UpdateExtraPermissionsDto } from './dto/update-extra-permissions.dto';
@@ -28,6 +29,9 @@ import { AuditService, AuditLogQueryDto } from 'src/audit/audit.service';
 // with the usual "workspace admins can act on any project in their workspace"
 // rule can ignore it; a route that needs a real membership of the project itself
 // (TreeMatch, which writes irreversible claims to TTC) reads it and refuses.
+/** Longest an open invite link may stay valid. */
+const INVITE_LINK_MAX_DAYS = 90;
+
 export interface ProjectGuardResponse { projectId: number, role: string, userId: number, projectName: string, siteAccess: string, restrictedSites: string[] | null, extraPermissions: string[] | null, viaWorkspaceAdmin?: boolean }
 
 export interface ProjectMemberResponse {
@@ -164,11 +168,11 @@ export class ProjectsService {
 
   async createPersonalProject(userData: User): Promise<any> {
     if (!userData.primaryWorkspaceUid) {
-      throw 'No workspace set'
+      throw new BadRequestException({ message: 'No workspace set', code: 'no_primary_workspace' });
     }
     const workspaceId = await this.projectCacheService.getWorkspaceId(userData.primaryWorkspaceUid)
     if (!workspaceId) {
-      throw 'No workspace found'
+      throw new NotFoundException({ message: 'Workspace not found', code: 'workspace_not_found' });
     }
     try {
       const existingProject = await this.drizzleService.db
@@ -218,26 +222,30 @@ export class ProjectsService {
           });
         await tx.update(user)
           .set({ primaryWorkspaceUid: userData.primaryWorkspaceUid, primaryProjectUid: projectData.uid })
-          .where(eq(user.id, userData.id)),
-          await this.userCacheService.refreshAuthUser({ ...userData, primaryWorkspaceUid: userData.primaryWorkspaceUid, primaryProjectUid: projectData.uid })
-        this.notificationService.createNotification({
-          userId: userData.id,
-          type: NotificationType.MEMBER,
-          title: 'New Project Created',
-          message: `Your project ${name} has been created successfully.`
-        }).catch(err => console.error('Notification failed:', err));
+          .where(eq(user.id, userData.id));
 
-        this.auditLogsService.log('project', {
-          action: 'create',
-          entityId: projectData.id,
-          entityUid: projectData.uid,
-          userId: userData.id,
-          projectId: projectData.id,
-          newValues: { name: projectData.name, type: 'personal', workspaceId },
-          source: 'web',
-        });
+        return projectData;
+      });
 
-        return project;
+      // Only touch the cache and send side effects once the rows are committed,
+      // so a rollback can never leave a cached user pointing at a project that
+      // does not exist.
+      await this.userCacheService.refreshAuthUser({ ...userData, primaryWorkspaceUid: userData.primaryWorkspaceUid, primaryProjectUid: result.uid });
+      this.notificationService.createNotification({
+        userId: userData.id,
+        type: NotificationType.MEMBER,
+        title: 'New Project Created',
+        message: `Your project ${result.name} has been created successfully.`
+      }).catch(err => console.error('Notification failed:', err));
+
+      this.auditLogsService.log('project', {
+        action: 'create',
+        entityId: result.id,
+        entityUid: result.uid,
+        userId: userData.id,
+        projectId: result.id,
+        newValues: { name: result.name, type: 'personal', workspaceId },
+        source: 'web',
       });
 
       return {
@@ -1064,8 +1072,16 @@ export class ProjectsService {
         return el.startsWith('@') ? el : '@' + el;
       });
 
-      // Create invitation
+      // An open link adds anyone who has it, so it must end. Nothing stopped
+      // a link from being made to last for decades before.
       const expiryDate = new Date(data.expiry);
+      const maxExpiry = Date.now() + INVITE_LINK_MAX_DAYS * 24 * 60 * 60 * 1000;
+      if (Number.isNaN(expiryDate.getTime()) || expiryDate.getTime() <= Date.now()) {
+        throw new BadRequestException('Pick an expiry date in the future.');
+      }
+      if (expiryDate.getTime() > maxExpiry) {
+        throw new BadRequestException(`An invite link can last at most ${INVITE_LINK_MAX_DAYS} days.`);
+      }
 
 
       const result = await this.drizzleService.db
@@ -1739,6 +1755,14 @@ export class ProjectsService {
       if (!updated) {
         return { message: 'Member not found in this project', statusCode: 404, error: 'not_found', data: null };
       }
+      // The guard reads a cached membership (MEDIUM TTL, ~50 min), so a
+      // revoked approve_intervention stayed usable until it expired.
+      const [projectRow] = await this.drizzleService.db
+        .select({ uid: project.uid })
+        .from(project)
+        .where(eq(project.id, myMembership.projectId))
+        .limit(1);
+      if (projectRow) await this.projectCacheService.invalidateUserProject(projectRow.uid, targetUser.id);
       return { message: 'Extra permissions updated', statusCode: 200, data: updated };
     } catch (error) {
       return { message: error.message || 'Internal server error', statusCode: 500, error: 'internal_server_error', data: null };
@@ -2115,6 +2139,19 @@ export class ProjectsService {
 
       // Use transaction to ensure data consistency
       const result = await this.drizzleService.db.transaction(async (tx) => {
+        // Count the use first, atomically. `max_uses` (default 100) was stored
+        // but never checked, so a leaked link let anyone join, forever.
+        const [counted] = await tx
+          .update(bulkInvite)
+          .set({ currentUses: sql`coalesce(${bulkInvite.currentUses}, 0) + 1` })
+          .where(and(
+            eq(bulkInvite.id, invite.invite.id),
+            isNull(bulkInvite.deletedAt),
+            sql`(${bulkInvite.maxUses} IS NULL OR coalesce(${bulkInvite.currentUses}, 0) < ${bulkInvite.maxUses})`,
+          ))
+          .returning({ id: bulkInvite.id });
+        if (!counted) return null;
+
         // Add to workspace if not already a member
         if (!existingWorkspaceMember) {
           await tx
@@ -2162,6 +2199,16 @@ export class ProjectsService {
 
         return membership;
       });
+
+      if (!result) {
+        return {
+          message: 'This invite link has been used the most times it allows. Ask the project owner for a new link.',
+          statusCode: 410,
+          error: 'gone',
+          data: null,
+          code: 'invitation_link_used_up',
+        };
+      }
 
       await this.drizzleService.db.update(user).set({
         primaryProjectUid: invite.project.uid,
@@ -2296,10 +2343,28 @@ export class ProjectsService {
 
   async updateProject(
     projectId: number,
-    updateProjectDto: UpdateProjectDto,
+    updateProjectDto: UpdateProjectDto | PatchProjectDto,
     userId: number
   ): Promise<ServiceResponse> {
     try {
+      // A taken slug used to surface as a raw unique-constraint error.
+      const requestedSlug = (updateProjectDto as { slug?: unknown }).slug;
+      if (typeof requestedSlug === 'string' && requestedSlug.trim()) {
+        const [taken] = await this.drizzleService.db
+          .select({ id: project.id })
+          .from(project)
+          .where(and(eq(project.slug, requestedSlug.trim()), ne(project.id, projectId)))
+          .limit(1);
+        if (taken) {
+          return {
+            message: 'This project address is already in use. Pick another one.',
+            statusCode: 409,
+            error: 'conflict',
+            data: null,
+            code: 'project_slug_taken',
+          };
+        }
+      }
       // Prepare update data with proper cleaning
       const updateData = await this.prepareUpdateData(updateProjectDto);
 
@@ -2368,7 +2433,7 @@ export class ProjectsService {
    * @param updateProjectDto - The update DTO
    * @returns Promise<object>
    */
-  private async prepareUpdateData(updateProjectDto: UpdateProjectDto): Promise<any> {
+  private async prepareUpdateData(updateProjectDto: UpdateProjectDto | PatchProjectDto): Promise<any> {
     const updateData: any = {};
 
     // Define field mappings and their expected types/handlers
@@ -2484,15 +2549,12 @@ export class ProjectsService {
     const cleanedString = this.cleanStringValue(value);
     if (!cleanedString) return null;
 
-    // Basic URL validation
+    // http(s) only. `new URL` alone accepted javascript: and data: links,
+    // which the Impact Page and workspace list then rendered as an href.
     try {
-      new URL(cleanedString);
-      return cleanedString;
+      const url = new URL(cleanedString);
+      return url.protocol === 'http:' || url.protocol === 'https:' ? cleanedString : null;
     } catch {
-      // If it's not a valid URL but starts with http/https, return as is
-      if (cleanedString.startsWith('http://') || cleanedString.startsWith('https://')) {
-        return cleanedString;
-      }
       return null;
     }
   }

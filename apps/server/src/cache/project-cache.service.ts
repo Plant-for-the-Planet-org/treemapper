@@ -2,6 +2,9 @@ import { Injectable } from "@nestjs/common";
 import { CacheService } from "./cache.service";
 import { CACHE_KEYS, CACHE_TTL } from "./cache-keys";
 import { ProjectGuardResponse } from "src/projects/projects.service";
+import { DrizzleService } from "../database/drizzle.service";
+import { workspace } from "../database/schema";
+import { and, eq, isNull } from "drizzle-orm";
 
 export interface ProjectAccessState {
     missing?: boolean;
@@ -11,7 +14,7 @@ export interface ProjectAccessState {
 
 @Injectable()
 export class ProjectCacheService {
-    constructor(private cacheService: CacheService) { }
+    constructor(private cacheService: CacheService, private drizzleService: DrizzleService) { }
 
     private getUserProjectKey(identifier: string): string {
         return CACHE_KEYS.PROJECT.BY_PID_UID(identifier)
@@ -64,8 +67,23 @@ export class ProjectCacheService {
        }
     }
 
+    /**
+     * Cache first, then the database. This read the cache only, so after a
+     * cache clear, a restart, an eviction, or for a workspace created since
+     * boot, it answered null and project create and impersonation failed.
+     */
     async getWorkspaceId(workspaceUid: string): Promise<number | null> {
-        return this.cacheService.get(`work:${workspaceUid}`);
+        if (!workspaceUid) return null;
+        const cached = await this.cacheService.get<number>(`work:${workspaceUid}`);
+        if (cached) return cached;
+        const [row] = await this.drizzleService.db
+            .select({ id: workspace.id })
+            .from(workspace)
+            .where(and(eq(workspace.uid, workspaceUid), isNull(workspace.deletedAt)))
+            .limit(1);
+        if (!row) return null;
+        await this.cacheService.set(`work:${workspaceUid}`, row.id, CACHE_TTL.FOREVER);
+        return row.id;
     }
 
     async clearServerCache(){

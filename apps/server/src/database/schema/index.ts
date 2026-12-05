@@ -1745,6 +1745,8 @@ export interface TreematchAutomatchProgress {
   // decides whether the run can do anything at all.
   usableDonations: number;
   stopped?: boolean;
+  // ISO time of the last sign of life (each sweep page, and the apply claim).
+  heartbeatAt?: string;
 }
 
 export type TreematchAutomatchEmptyReason =

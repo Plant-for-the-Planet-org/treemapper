@@ -520,6 +520,7 @@ export class InterventionsController {
 
     const editSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
     if (editSite !== undefined) assertSiteAccess(membership, editSite, 'write');
+    await this.interventionsService.assertCanEditTree(membership, treeHid);
     try {
       const result = await this.interventionsService.editTree(
         treeHid,

@@ -33,6 +33,8 @@ import { User } from 'src/users/entities/user.entity';
 import { Membership } from './decorators/membership.decorator';
 import { user } from 'src/database/schema';
 import { AddProjectImageDto } from './dto/add-project-image.dto';
+import { PatchProjectDto } from './dto/patch-project.dto';
+import { UserRateLimit, UserRateLimitGuard } from '../common/guards/user-rate-limit.guard';
 
 @Controller('projects')
 export class ProjectsController {
@@ -57,7 +59,9 @@ export class ProjectsController {
 
   @Post(':id/invites')
   @ProjectRoles('owner', 'admin')
-  @UseGuards(ProjectPermissionsGuard)
+  @UseGuards(ProjectPermissionsGuard, UserRateLimitGuard)
+  // Each call sends an email from our address to any address given.
+  @UserRateLimit({ limit: 50, windowMs: 60 * 60 * 1000, name: 'project-invite' })
   inviteMember(
     @Body() inviteDto: InviteProjectMemberDto,
     @Membership() membership: any,
@@ -245,7 +249,7 @@ export class ProjectsController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async update(
-    @Body() updateProjectDto: any,
+    @Body() updateProjectDto: PatchProjectDto,
     @Membership() membership: any,
     @CurrentUser() user: User,
   ): Promise<any> {
