@@ -5,6 +5,7 @@ import { Typography, Colors } from 'src/utils/constants'
 import SingleTreeIcon from 'assets/images/svg/RoundTreeIcon.svg'
 import PinkHeart from 'assets/images/svg/PinkHeart.svg'
 import RemoveSpeciesIcon from 'assets/images/svg/BinIcon.svg'
+import EditPenIcon from 'assets/images/svg/EditPenIcon.svg'
 import { SCALE_30 } from 'src/utils/constants/spacing'
 import { scaleSize } from 'src/utils/constants/mixins'
 import { PlantedSpecies } from 'src/types/interface/slice.interface'
@@ -28,6 +29,14 @@ interface SpecieCardProps {
    * of them would have the last one registered win at random.
    */
   isTourTarget?: boolean
+  /**
+   * Shows a pen on the card, so it reads as something that can be opened and
+   * changed. Set it only where pressing the card really opens the edit screen
+   * (Manage Species with the project filter off, any species but Unknown):
+   * anywhere else a press selects the species or explains why it cannot be
+   * edited, and a pen would promise something the tap does not do.
+   */
+  editable?: boolean
 }
 
 export const SpecieCard: React.FC<SpecieCardProps> = ({
@@ -38,7 +47,8 @@ export const SpecieCard: React.FC<SpecieCardProps> = ({
   isSelectSpecies,
   allowRemove,
   onlyProjectSpecies,
-  isTourTarget
+  isTourTarget,
+  editable
 }) => {
 
   // a filename means the image lives on the CDN, a path means it is local
@@ -100,6 +110,16 @@ export const SpecieCard: React.FC<SpecieCardProps> = ({
             : i18next.t('label.select_species_unknown')}
         </Text>
       </View>
+      {editable ? (
+        <TouchableOpacity
+          onPress={handlePress}
+          style={styles.editContainer}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={i18next.t('label.edit_species')}>
+          <EditPenIcon width={14} height={14} />
+        </TouchableOpacity>
+      ) : null}
       {isTourTarget && favouriteButton ? (
         <GuideTarget id={GUIDE_TARGETS.SPECIES_CARD_FAVOURITE}>{favouriteButton}</GuideTarget>
       ) : (
@@ -186,6 +206,16 @@ const styles = StyleSheet.create({
     marginHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // Sized and shaped like the remove button beside it, in a neutral tint.
+  editContainer: {
+    width: 30,
+    height: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: Colors.GRAY_BACKDROP + '80',
+    borderRadius: 8,
+    marginRight: 10,
   },
   biContainer: {
     width: 30,

@@ -102,6 +102,9 @@ const ManageSpeciesHome = (props: Props) => {
         // The walkthrough points at the top card, so only that one registers as
         // a tour target. Target ids are unique per screen.
         isTourTarget={index === 0}
+        // Mirrors the rule in ManageSpeciesView.handleSpeciesPress: only there
+        // does a press open the species for editing.
+        editable={isManageSpecies && !onlyProjectSpecies && item.guid !== 'unknown'}
         handleRemoveFavorite={handleRemoveFav} isSelectSpecies={false} />
     )
   }

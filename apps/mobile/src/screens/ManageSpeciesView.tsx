@@ -170,10 +170,14 @@ const ManageSpeciesView = () => {
 
     if (isManageSpecies) {
       if (speciesData.guid === 'unknown') {
-        return toast.show("Unknown species cannot be edited");
+        return toast.show(i18next.t('label.unknown_species_not_editable'));
       }
       if (onlyProjectSpecies) {
-        return toast.show("Project species cannot be edited. Toogle to 'Project species' to edit.")
+        // Names the switch with its own label, so the words always match the
+        // screen. Editing needs the switch off, which shows the favourites.
+        return toast.show(i18next.t('label.project_species_not_editable', {
+          toggle: i18next.t('label.only_project_species'),
+        }))
       }
       return navigation.navigate('SpeciesInfo', { guid: speciesData.guid });
     }
