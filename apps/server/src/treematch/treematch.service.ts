@@ -43,6 +43,9 @@ export interface MatchableIntervention {
   availableCenti: number;
 }
 
+
+/** Largest value an int4 `units` column holds. */
+const MAX_STORED_CENTI = 2_147_483_647;
 @Injectable()
 export class TreeMatchService {
   constructor(
@@ -164,7 +167,7 @@ export class TreeMatchService {
 
     if (onlyAvailable) {
       whereConditions.push(
-        sql`coalesce(${intervention.totalTreeCount}, 0) * ${CENTI} > coalesce(${matched.matchedCenti}, 0)`,
+        sql`coalesce(${intervention.totalTreeCount}, 0)::bigint * ${CENTI} > coalesce(${matched.matchedCenti}, 0)`,
       );
     }
 
@@ -295,7 +298,7 @@ export class TreeMatchService {
         eq(intervention.discriminator, 'intervention' as const),
         eq(intervention.captureStatus, 'complete' as const),
         inArray(intervention.type, [...MATCHABLE_INTERVENTION_TYPES] as any),
-        sql`coalesce(${intervention.totalTreeCount}, 0) * ${CENTI} > coalesce(${matched.matchedCenti}, 0)`,
+        sql`coalesce(${intervention.totalTreeCount}, 0)::bigint * ${CENTI} > coalesce(${matched.matchedCenti}, 0)`,
       ))
       .orderBy(intervention.id);
 
@@ -552,6 +555,15 @@ export class TreeMatchService {
       for (const location of locations) {
         const adding = byIntervention.get(location.uid) || 0;
         const claimed = claimedById.get(location.id) || 0;
+        // `treematch_allocation.units` is int4, so one pair can hold at most
+        // ~21.4M trees. Only a location bigger than that can get here; refuse
+        // clearly instead of letting Postgres fail the upsert on overflow.
+        if (claimed + adding > MAX_STORED_CENTI) {
+          throw new BadRequestException(
+            `${location.hid} would hold more than ${toTrees(MAX_STORED_CENTI)} matched trees, ` +
+              'which one location cannot store. Match fewer trees to it.',
+          );
+        }
         if (exceedsCapacity(claimed, adding, location.totalTreeCount)) {
           const free = toTrees(
             Math.max(0, (location.totalTreeCount || 0) * CENTI - claimed),

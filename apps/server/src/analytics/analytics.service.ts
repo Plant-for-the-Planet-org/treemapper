@@ -1,4 +1,5 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from '@nestjs/common';
+import { toPageParams } from '../common/utils/paging';
 import { DrizzleService } from '../database/drizzle.service';
 import { CacheService } from '../cache/cache.service';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -247,6 +248,7 @@ export class AnalyticsService {
           gte(intervention.interventionStartDate, startDate),
           lte(intervention.interventionStartDate, endDate),
           isNull(intervention.deletedAt),
+          countedInterventionFilter(),
           fieldInterventionsOnly()
         )
       )
@@ -275,6 +277,7 @@ export class AnalyticsService {
           gte(intervention.interventionStartDate, startDate),
           lte(intervention.interventionStartDate, endDate),
           isNull(intervention.deletedAt),
+          countedInterventionFilter(),
           fieldInterventionsOnly()
         )
       )
@@ -301,6 +304,7 @@ export class AnalyticsService {
           gte(intervention.interventionStartDate, startDate),
           lte(intervention.interventionStartDate, endDate),
           isNull(intervention.deletedAt),
+          countedInterventionFilter(),
           fieldInterventionsOnly()
         )
       )
@@ -462,6 +466,7 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
+            isNull(interventionSpecies.deletedAt),
             countedInterventionFilter(),
             fieldInterventionsOnly(),
           ))
@@ -484,14 +489,14 @@ export class AnalyticsService {
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
           .orderBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`),
 
-        // Area from sites, grouped by creation month
+        // Area from sites, grouped by creation month (polygon first; see below)
         this.drizzleService.db
           .select({
             month: sql<string>`TO_CHAR(DATE_TRUNC('month', ${site.createdAt}), 'YYYY-MM')`,
             area: sql<number>`COALESCE(SUM(
               CASE
-                WHEN ${site.area} IS NOT NULL THEN ${site.area}
                 WHEN ${site.location} IS NOT NULL THEN ST_Area(${site.location}::geography) / 10000.0
+                WHEN ${site.area} IS NOT NULL THEN ${site.area}
                 ELSE 0
               END
             ), 0)`,
@@ -587,13 +592,15 @@ export class AnalyticsService {
           )
         ),
 
-      // Area from sites (site.area is already in hectares)
+      // Area from sites, measured from the polygon. `site.area` is not one
+      // unit: the mobile create stores a planar shoelace sum over raw
+      // degrees, so it is only a last resort for a site with no geometry.
       this.drizzleService.db
         .select({
           totalArea: sql<number>`COALESCE(SUM(
             CASE
-              WHEN ${site.area} IS NOT NULL THEN ${site.area}
               WHEN ${site.location} IS NOT NULL THEN ST_Area(${site.location}::geography) / 10000.0
+              WHEN ${site.area} IS NOT NULL THEN ${site.area}
               ELSE 0
             END
           ), 0)`,
@@ -651,6 +658,7 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           lte(intervention.interventionStartDate, endDate),
           isNull(intervention.deletedAt),
+          isNull(interventionSpecies.deletedAt),
           countedInterventionFilter(),
           fieldInterventionsOnly()
         )
@@ -764,6 +772,7 @@ export class AnalyticsService {
           gte(intervention.interventionStartDate, currentMonthStart),
           lte(intervention.interventionStartDate, currentMonthEnd),
           isNull(intervention.deletedAt),
+          countedInterventionFilter(),
           fieldInterventionsOnly()
         )
       );
@@ -793,8 +802,9 @@ export class AnalyticsService {
   }
 
   async getRecentAdditions(dto: RecentAdditionsDto, projectId): Promise<RecentAdditionsResponse> {
-    const { page, limit } = dto;
-    const offset = (page - 1) * limit;
+    // Query values arrive as strings (the DTO is an interface), and
+    // `offset + limit` on strings concatenated, so the feed stopped at page 2.
+    const { page, limit, offset } = toPageParams(dto, { defaultLimit: 20, maxLimit: 100 });
 
     // Get all activities using UNION ALL
     const activitiesQuery = sql`
@@ -1122,7 +1132,10 @@ export class AnalyticsService {
       })
       .from(interventionSpecies)
       .leftJoin(scientificSpecies, eq(interventionSpecies.scientificSpeciesId, scientificSpecies.id))
-      .where(inArray(interventionSpecies.interventionId, interventionIds)) : [];
+      .where(and(
+        inArray(interventionSpecies.interventionId, interventionIds),
+        includeDeleted ? undefined : isNull(interventionSpecies.deletedAt),
+      )) : [];
 
     // Get trees for each intervention
     const treesData = interventionIds.length > 0 ? await this.drizzleService.db
@@ -1370,6 +1383,7 @@ async getProjectLeaderboard(
         eq(intervention.userId, user.id),
         eq(intervention.projectId, projectId),
         isNull(intervention.deletedAt),
+        countedInterventionFilter(),
         fieldInterventionsOnly(),
         dateFilter
       )
@@ -1406,6 +1420,7 @@ async getProjectLeaderboard(
         eq(intervention.userId, user.id),
         eq(intervention.projectId, projectId),
         isNull(intervention.deletedAt),
+        countedInterventionFilter(),
         fieldInterventionsOnly(),
         dateFilter
       )

@@ -233,7 +233,8 @@ export class TreeMatchAutomatchService {
         .update(treematchAutomatchRun)
         .set({
           status: 'completed',
-          matchedUnits: selected.reduce((sum, p) => sum + toCentiUnits(p.trees), 0),
+          // int4 column: a run summary must not fail the write that already landed.
+          matchedUnits: Math.min(2_147_483_647, selected.reduce((sum, p) => sum + toCentiUnits(p.trees), 0)),
           contributionsMatched: donations,
           interventionsFilled: locations,
           finishedAt: new Date(),

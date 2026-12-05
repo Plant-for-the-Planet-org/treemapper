@@ -40,7 +40,7 @@ import {
   AddTreeRemeasurementDto,
 } from './dto/interventions.dto';
 import { generateUid } from 'src/util/uidGenerator';
-import { generateParentHID } from 'src/util/hidGenerator';
+import { generateUniqueHids } from 'src/util/hidGenerator';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
 import { interventionConfigurationSeedData } from 'src/database/schema/interventionConfig';
 import { error } from 'console';
@@ -280,13 +280,16 @@ export class InterventionsService {
           );
       }
 
-      // 9. Update intervention timestamp
+      // 9. Update intervention timestamp, and the total if the count moved
       await tx
         .update(intervention)
         .set({
           updatedAt: new Date(),
         })
         .where(eq(intervention.id, getInterventionId[0].id));
+      if (updateDto.speciesCount !== undefined) {
+        await this.syncTotalTreeCount(tx, [getInterventionId[0].id]);
+      }
 
       // 10. Create audit log
       const newValues = {
@@ -550,6 +553,9 @@ export class InterventionsService {
         .update(interventionSpecies)
         .set(updateSet)
         .where(inArray(interventionSpecies.id, speciesIdsToUpdate));
+      if (dto.targetSpeciesCount !== undefined) {
+        await this.syncTotalTreeCount(tx, interventionIds);
+      }
 
       let updatedTreeCount = 0;
       if (nameChanged) {
@@ -774,6 +780,28 @@ export class InterventionsService {
     throw new BadRequestException('Invalid GeoJSON format');
   }
 
+  /**
+   * Make `total_tree_count` the sum of the live species counts again, the
+   * same rule creation and the full edit use. Every screen and KPI reads the
+   * total, so a species count edit that skips this leaves them disagreeing
+   * with the species list. Single-tree registrations are always 1 and are
+   * left alone.
+   */
+  private async syncTotalTreeCount(tx: any, interventionIds: number[]): Promise<void> {
+    if (!interventionIds.length) return;
+    await tx.execute(sql`
+      UPDATE ${intervention} i
+      SET total_tree_count = COALESCE((
+            SELECT SUM(s.species_count)::int
+            FROM ${interventionSpecies} s
+            WHERE s.intervention_id = i.id AND s.deleted_at IS NULL
+          ), 0),
+          updated_at = now()
+      WHERE i.id = ANY(${sql.param(interventionIds)}::int[])
+        AND i.type <> 'single-tree-registration'
+    `);
+  }
+
   private treeAndSpeciesCount(createInterventionDto) {
     if (createInterventionDto.type === 'single-tree-registration') {
       return { treeCount: 1, error: null }
@@ -838,7 +866,7 @@ export class InterventionsService {
 
   async createNewInterventionWeb(createInterventionDto: any, membership: ProjectGuardResponse): Promise<any> {
     try {
-      let newHID = generateParentHID();
+      let [newHID] = await generateUniqueHids(this.drizzleService.db, 'intervention', 1);
       let projectSiteId: null | number = null;
       const uid = generateUid('inv');
       const idempotencyKey = generateUid('idem')
@@ -977,8 +1005,9 @@ export class InterventionsService {
         if (!latlongDetails.latitude || !latlongDetails.longitude) {
           throw 'Location issue'
         }
+        const [treeHid] = await generateUniqueHids(this.drizzleService.db, 'tree', 1);
         const payload = {
-          hid: generateParentHID(),
+          hid: treeHid,
           uid: generateUid('tree'),
           interventionId: result[0].id,
           interventionSpeciesId: interventionSpecieData[0].id,
@@ -1051,7 +1080,7 @@ export class InterventionsService {
         throw new BadRequestException('At least one species is required');
       }
 
-      const newHID = generateParentHID();
+      const [newHID] = await generateUniqueHids(this.drizzleService.db, 'intervention', 1);
       let projectSiteId: null | number = null;
       const uid = generateUid('inv');
       const idempotencyKey = generateUid('idem');
@@ -1251,6 +1280,8 @@ export class InterventionsService {
       endDate.setFullYear(endDate.getFullYear() + 1);
       const reviewFields = await this.planReviewFields(membership.projectId, now);
 
+      const plannedHids = await generateUniqueHids(this.drizzleService.db, 'intervention', dto.points.length);
+
       const created = await this.drizzleService.db.transaction(async (tx) => {
         const out: Array<{ id: number; uid: string; hid: string; tag: string | null }> = [];
 
@@ -1265,7 +1296,7 @@ export class InterventionsService {
 
           const interventionData: any = {
             uid: generateUid('inv'),
-            hid: generateParentHID(),
+            hid: plannedHids.pop() as string,
             userId: membership.userId,
             projectId: membership.projectId,
             siteId: projectSiteId,
@@ -1937,8 +1968,16 @@ export class InterventionsService {
       const interventionSpeciesData: any[] = [];
       const singleTreeData: any[] = [];
 
+      // Up to MAX_BULK_ROWS ids at once: draw them already checked against the
+      // table, or one clash in thousands fails the whole upload.
+      const singleTreeCount = createInterventionDto.filter((el: any) => el?.type === 'single-tree-registration').length;
+      const [bulkInterventionHids, bulkTreeHids] = await Promise.all([
+        generateUniqueHids(this.drizzleService.db, 'intervention', createInterventionDto.length),
+        generateUniqueHids(this.drizzleService.db, 'tree', singleTreeCount),
+      ]);
+
       for (const el of createInterventionDto) {
-        const newHID = generateParentHID();
+        const newHID = bulkInterventionHids.pop() as string;
         const interventionUid = el.clientId || generateUid('inv');
 
         const interventionConfig = interventionConfigurationSeedData.find(p => p.interventionType === el.type);
@@ -1999,7 +2038,7 @@ export class InterventionsService {
           singleTreeData.push({
             interventionUid: interventionUid, // Temporary reference
             speciesIndex: 0, // Will use first species
-            hid: generateParentHID(),
+            hid: bulkTreeHids.pop() as string,
             uid: generateUid('tree'),
             speciesName: el.species[0]?.speciesName || 'Unknown Species',
             createdById: membership.userId,

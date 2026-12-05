@@ -714,7 +714,13 @@ export class WorkspaceService {
         name: site.name,
         description: site.description,
         status: site.status,
-        area: site.area,
+        // Hectares from the polygon: the stored column is not one unit (the
+        // mobile create writes a planar sum over degrees), and this list
+        // labels the value "ha".
+        area: sql<number | null>`CASE
+          WHEN ${site.location} IS NOT NULL THEN round((ST_Area(${site.location}::geography) / 10000.0)::numeric, 2)::float8
+          ELSE ${site.area}
+        END`,
         soilType: site.soilType,
         elevation: site.elevation,
         waterAccess: site.waterAccess,

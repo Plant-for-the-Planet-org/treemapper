@@ -54,11 +54,15 @@ function makeMocks() {
   const db = {
     select: jest.fn(() => ({
       from: jest.fn(() => ({
-        where: jest.fn(() => ({
-          limit: jest.fn(async () => [
-            { approvalBoardEnabled: false, approvalSettings: null },
-          ]),
-        })),
+        // Awaited directly, this is the HID clash lookup: no id is taken.
+        // With .limit() it is the project's approval settings.
+        where: jest.fn(() =>
+          Object.assign(Promise.resolve([]), {
+            limit: jest.fn(async () => [
+              { approvalBoardEnabled: false, approvalSettings: null },
+            ]),
+          }),
+        ),
       })),
     })),
     insert: jest.fn(() => ({
