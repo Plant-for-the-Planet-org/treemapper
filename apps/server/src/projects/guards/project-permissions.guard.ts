@@ -43,14 +43,14 @@ export class ProjectPermissionsGuard implements CanActivate {
     }
     const request = context.switchToHttp().getRequest();
     const userId = request.user?.id;
-    this.logger.log(`[ProjectGuard] ${request.method} ${request.url} userId=${userId} roles=${JSON.stringify(roles)} perms=${JSON.stringify(requiredPerms)}`);
+    this.logger.debug(`[ProjectGuard] ${request.method} ${request.url} userId=${userId} roles=${JSON.stringify(roles)} perms=${JSON.stringify(requiredPerms)}`);
     if (!userId) {
       this.logger.warn(`[ProjectGuard] DENY: no userId (unauthenticated)`);
       throw new UnauthorizedException('Authentication required');
     }
     const projectUid = resolveProjectUid(request.params, request.body, request.query);
     if (!projectUid) {
-      this.logger.warn(`[ProjectGuard] DENY: project identifier missing from params=${JSON.stringify(request.params)} body=${JSON.stringify(request.body)}`);
+      this.logger.warn(`[ProjectGuard] DENY: project identifier missing from ${request.method} ${request.url} (param keys: ${Object.keys(request.params ?? {}).join(',') || 'none'})`);
       throw new BadRequestException('Project identifier missing from request');
     }
     // Deleted and suspended projects. Checked before membership because the
@@ -99,7 +99,7 @@ export class ProjectPermissionsGuard implements CanActivate {
       };
       source = 'workspaceAdmin';
     }
-    this.logger.log(`[ProjectGuard] membership source=${source} projectId=${membership.projectId} role=${membership.role} extraPerms=${JSON.stringify(membership.extraPermissions ?? [])}`);
+    this.logger.debug(`[ProjectGuard] membership source=${source} projectId=${membership.projectId} role=${membership.role} extraPerms=${JSON.stringify(membership.extraPermissions ?? [])}`);
     const hasRole = roles ? roles.includes(membership.role) : false;
     const hasPerm = requiredPerms
       ? requiredPerms.some(p => (membership.extraPermissions ?? []).includes(p))
@@ -109,7 +109,7 @@ export class ProjectPermissionsGuard implements CanActivate {
       throw new ForbiddenException(`You need one of these roles: ${(roles ?? []).join(', ')} or a matching extra permission to access this resource`);
     }
     request.membership = membership;
-    this.logger.log(`[ProjectGuard] ALLOW projectId=${membership.projectId} role=${membership.role}`);
+    this.logger.debug(`[ProjectGuard] ALLOW projectId=${membership.projectId} role=${membership.role}`);
     return true;
   }
 }

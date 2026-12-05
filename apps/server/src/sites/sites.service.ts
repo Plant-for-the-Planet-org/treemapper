@@ -292,7 +292,6 @@ export class SiteService {
     }
 
     // Handle site access restrictions for non-admin users
-    console.log('Membership siteAccess:', membership.siteAccess);
     switch (membership.siteAccess) {
       case 'deny_all':
         return [];
@@ -321,7 +320,6 @@ export class SiteService {
           .where(eq(site.projectId, membership.projectId))
           .leftJoin(project, eq(site.projectId, project.id))
           .leftJoin(user, eq(site.createdById, user.id));
-        console.log('Membership allSitesData:', allSitesData);
         // Add member information to each site
         const allSitesWithMembers = await this.addMemberInfoToSites(allSitesData);
         return allSitesWithMembers;
@@ -358,7 +356,6 @@ export class SiteService {
           )
           .leftJoin(project, eq(site.projectId, project.id))
           .leftJoin(user, eq(site.createdById, user.id));
-        console.log('Membership limitedSitesData:', limitedSitesData);
         // Add member information to each site
         const limitedSitesWithMembers = await this.addMemberInfoToSites(limitedSitesData);
         return limitedSitesWithMembers;

@@ -181,7 +181,6 @@ export class TtcSyncService {
         headers: this.onBehalfHeaders(profileEmail),
       }),
     );
-    console.log('TTC create site response:', JSON.stringify(response.data, null, 2));
 
     const remoteId = response?.data?.id;
     if (!remoteId) {
