@@ -101,7 +101,11 @@ export class WorkspaceController {
     }
 
 
+    // Every workspace on the platform. Superadmin only: it used to be open to
+    // any signed-in user, which handed out the uids that the auto-join in
+    // project creation then let anyone walk into.
     @Get('/all')
+    @UseGuards(SuperAdminGuard)
     async getAllWorkspaces() {
         return await this.workspaceService.getAllWorkspaces();
     }
@@ -119,14 +123,17 @@ export class WorkspaceController {
         return await this.workspaceService.findUsers();
     }
 
+    // Member emails and the full project list are for workspace owners and
+    // admins. Every signup is a plain member of a shared workspace, so a
+    // member-level guard here exposed every self-registered user's email.
     @Get('/:uid/members')
-    @UseGuards(WorkspaceMemberGuard)
+    @UseGuards(WorkspacePermissionsGuard)
     async getWorkspaceMembers(@Param('uid') uid: string): Promise<any[]> {
         return await this.workspaceService.getWorkspaceMembers(uid);
     }
 
     @Get('/:uid/projects')
-    @UseGuards(WorkspaceMemberGuard)
+    @UseGuards(WorkspacePermissionsGuard)
     async getWorkspaceProjects(@Param('uid') uid: string): Promise<any[]> {
         return await this.workspaceService.getWorkspaceProjects(uid);
     }

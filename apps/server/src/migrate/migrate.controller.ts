@@ -61,7 +61,11 @@ export class MigrationController {
         return await this.migrationService.getMigrationStatusByEmail(email);
     }
 
+    // Soft-deletes every intervention the user created, in every project. That
+    // is a support tool, not a self-service action: open to any signed-in user
+    // it let a departing contributor erase their field data from every org.
     @Delete('interventions')
+    @UseGuards(SuperAdminGuard)
     async resetInterventions(@CurrentUser() userData: User) {
         await this.migrationService.resetInterventionMigration(userData.id);
         return { message: 'Intervention migration data cleared. You can now retry migration.' };

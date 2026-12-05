@@ -279,8 +279,10 @@ export class NotificationService {
     return this.notificationRepository.findByUserId(userData.id, query);
   }
 
-  async getNotificationById(id: number): Promise<Notification> {
-    const notification = await this.notificationRepository.findById(id);
+  async getNotificationById(id: number, userId: number): Promise<Notification> {
+    // Scoped to the caller: ids are sequential, so an unscoped lookup let any
+    // user read every other user's notifications by counting upwards.
+    const notification = await this.notificationRepository.findById(id, userId);
     if (!notification) {
       throw new NotFoundException('Notification not found');
     }

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, HttpException, HttpStatus, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException, HttpException, HttpStatus, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
 import { and, eq, desc, asc, like, gte, lte, inArray, sql, count, isNull, or, ilike } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
@@ -159,6 +159,8 @@ export enum CaptureStatus {
 
 @Injectable()
 export class InterventionsService {
+  private readonly logger = new Logger(InterventionsService.name);
+
   constructor(
     private drizzleService: DrizzleService,
     private readonly auditService: AuditService,
@@ -996,7 +998,9 @@ export class InterventionsService {
           height: createInterventionDto.height || null,
           width: createInterventionDto.width || null,
         });
-        this.imageUpload('during', singleResult[0].id, 'tree', 'web', createInterventionDto.image, membership.userId)
+        if (createInterventionDto.image) {
+          await this.imageUpload('during', singleResult[0].id, 'tree', 'web', createInterventionDto.image, membership.userId)
+        }
       }
       return {} as InterventionResponseDto;
     } catch (error) {
@@ -1302,16 +1306,23 @@ export class InterventionsService {
     }
   }
 
+  // The image row is a side record: the tree is already saved, so a failure
+  // here is logged rather than failing the request. It used to be called
+  // without await, which made any insert error an unhandled rejection.
   async imageUpload(type, id, entity, device, filename, userId) {
-    await this.drizzleService.db.insert(image).values({
-      uid: generateUid('img'),
-      type: type,
-      entityId: id,
-      entityType: entity,
-      deviceType: device,
-      filename: filename,
-      uploadedById: userId
-    })
+    try {
+      await this.drizzleService.db.insert(image).values({
+        uid: generateUid('img'),
+        type: type,
+        entityId: id,
+        entityType: entity,
+        deviceType: device,
+        filename: filename,
+        uploadedById: userId
+      })
+    } catch (error) {
+      this.logger.error(`Failed to save ${entity} image row for ${entity} ${id}: ${error?.message}`);
+    }
   }
 
   /**
@@ -3439,9 +3450,13 @@ async interventionEdit(
   async validateEditPermission(
     interventionData: any,
     requesterId: number,
-    projectId: number
+    projectId: number,
+    // Pass the transaction when called from inside one: reading through the
+    // pool while a transaction already holds a connection needs a second
+    // connection, and enough concurrent edits then starve the pool.
+    executor: any = this.drizzleService.db,
   ): Promise<{ allowed: boolean; reason?: string }> {
-    const db = this.drizzleService.db;
+    const db = executor;
 
     // Check project membership and role
     const membership = await db
@@ -3659,9 +3674,10 @@ async interventionEdit(
     interventionUid: string,
     editDto: any,
     requesterId: number,
-    projectId: number
+    projectId: number,
+    executor: any = this.drizzleService.db,
   ): Promise<any> {
-    const db = this.drizzleService.db;
+    const db = executor;
     const errors: any[] = [];
 
     // Get intervention data scoped to caller's project
@@ -3688,7 +3704,8 @@ async interventionEdit(
     const permissionResult = await this.validateEditPermission(
       interventionData[0],
       requesterId,
-      projectId
+      projectId,
+      db,
     );
 
     if (!permissionResult.allowed) {
@@ -3811,7 +3828,8 @@ async interventionEdit(
       const permissionResult = await this.validateEditPermission(
         currentIntervention,
         requesterId,
-        projectId
+        projectId,
+        tx,
       );
 
       if (!permissionResult.allowed) {
@@ -3823,7 +3841,8 @@ async interventionEdit(
         interventionUid,
         editDto,
         requesterId,
-        projectId
+        projectId,
+        tx,
       );
 
       if (!validationResult.valid) {

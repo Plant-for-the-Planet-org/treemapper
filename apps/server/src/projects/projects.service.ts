@@ -560,8 +560,10 @@ export class ProjectsService {
       }
 
       // A user can only create projects in a workspace they actively belong to.
-      // If they aren't a member yet, add them as one (below, in the same
-      // transaction as the project insert) instead of rejecting.
+      // Non-members are refused: auto-joining them let anyone who knew a
+      // workspace uid become a member of it and read its members and projects.
+      // A superadmin (not while impersonating) may still create anywhere and is
+      // added as a member below, in the same transaction as the project insert.
       const [membership] = await this.drizzleService.db
         .select({ role: workspaceMember.role })
         .from(workspaceMember)
@@ -574,6 +576,17 @@ export class ProjectsService {
         )
         .limit(1);
       const needsWorkspaceMembership = !membership;
+      const isRealSuperAdmin =
+        (userData as any)?.impersonated !== true && (userData as any)?.type === 'superadmin';
+      if (needsWorkspaceMembership && !isRealSuperAdmin) {
+        return {
+          message: 'You are not a member of this workspace',
+          statusCode: 403,
+          error: 'forbidden',
+          data: null,
+          code: 'workspace_membership_required',
+        };
+      }
 
       const [workspaceData] = await this.drizzleService.db
         .select({ settings: workspace.settings })

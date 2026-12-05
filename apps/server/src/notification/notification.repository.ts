@@ -95,11 +95,11 @@ export class NotificationRepository {
     };
   }
 
-  async findById(id: number): Promise<Notification | null> {
+  async findById(id: number, userId: number): Promise<Notification | null> {
     const [notification] = await this.drizzle.db
       .select()
       .from(notifications)
-      .where(and(eq(notifications.id, id), isNull(notifications.deletedAt)))
+      .where(and(eq(notifications.id, id), eq(notifications.userId, userId), isNull(notifications.deletedAt)))
       .limit(1);
 
     return notification || null;

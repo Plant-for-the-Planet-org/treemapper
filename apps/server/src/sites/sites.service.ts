@@ -482,21 +482,19 @@ export class SiteService {
     };
   }
 
-  async getSiteMembers(siteUid: string): Promise<SiteMemberResponse[]> {
+  async getSiteMembers(siteUid: string, projectId: number): Promise<SiteMemberResponse[]> {
     const siteData = await this.drizzleService.db
       .select({
         id: site.id,
         projectId: site.projectId,
       })
       .from(site)
-      .where(eq(site.uid, siteUid))
+      .where(and(eq(site.uid, siteUid), eq(site.projectId, projectId), isNull(site.deletedAt)))
       .limit(1);
 
     if (siteData.length === 0) {
       throw new NotFoundException('Site not found');
     }
-
-    const { projectId } = siteData[0];
 
     // Get all project members with user details
     const members = await this.drizzleService.db
@@ -513,7 +511,6 @@ export class SiteService {
       .from(projectMember)
       .innerJoin(user, eq(projectMember.userId, user.id))
       .where(and(eq(projectMember.projectId, projectId), isNull(projectMember.deletedAt)));
-    console.log('Members with members:', members);
 
     return members.map(member => ({
       id: member.id,

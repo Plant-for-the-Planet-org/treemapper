@@ -11,6 +11,16 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { StartupService } from './startup/startup.service';
 
+// Node 22 exits the process on an unhandled promise rejection. On a single
+// dyno that turns one forgotten `.catch` anywhere in the codebase into an
+// outage for everyone, so log it loudly and keep serving instead. Fix the
+// source of any rejection that shows up here; this is a safety net, not a
+// place to handle errors.
+process.on('unhandledRejection', (reason) => {
+  const detail = reason instanceof Error ? reason.stack ?? reason.message : String(reason);
+  new Logger('Process').error(`Unhandled promise rejection: ${detail}`);
+});
+
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
 
@@ -115,6 +125,11 @@ async function bootstrap() {
     });
 
     app.setGlobalPrefix('api');
+
+    // Run onModuleDestroy hooks (closing the DB pool) on SIGTERM. Heroku sends
+    // SIGTERM on every deploy and daily restart; without this the process died
+    // immediately and in-flight requests were cut off mid-write.
+    app.enableShutdownHooks();
 
     app.useGlobalPipes(new ValidationPipe({
       whitelist: true,
