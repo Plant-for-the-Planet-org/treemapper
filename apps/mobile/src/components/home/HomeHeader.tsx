@@ -26,9 +26,9 @@ import { getMobileUserDetails } from '../../api/api.fetch'
 import { updateUserDetails } from '../../store/slice/userStateSlice'
 import ProjectInviteModal from './DeepLinkModal'
 import SyncMonitoringPlot from '../monitoringPlot/SyncMonitoringPlot'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { useTourAction } from 'src/hooks/useInterventionTour'
-import { TOUR_TARGETS, TOUR_STEPS } from 'src/utils/tour/interventionTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 import useAppMode from 'src/hooks/useAppMode'
 
 interface Props {
@@ -40,14 +40,18 @@ const HomeHeader = (props: Props) => {
   // Self-triggers: registers the device once after login and on every foreground.
   useDeviceRegistration()
   const { toggleFilterModal, toggleProjectModal } = props
-  // Tapping anywhere on this tour step opens the picker, same as the icon.
-  useTourAction(TOUR_STEPS.PROJECT, toggleProjectModal)
   useAppStartup()
   const { addNewIntervention, interventionExists } = useInterventionManagement()
   const isCheckingNewInterventions = useRef(false)
   const isBackfilling = useRef(false)
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
   const userType = useSelector((state: RootState) => state.userState.type)
+  const currentProjectId = useSelector(
+    (state: RootState) => state.projectState.currentProject.projectId,
+  )
+  // The tree walkthroughs open on "pick a project" until one is chosen. A
+  // signed-out user has no picker (see below) and records without a project.
+  useGuideSignal(GUIDE_FACTS.PROJECT_READY, Boolean(currentProjectId) || !userType)
   const [tokenValid, setTokenValid] = useState<boolean>(false)
   const { serverInterventionAdded, isLoggedIn, expiringAt } = useSelector((state: RootState) => state.appState)
   const { addNewLog } = useLogManagement()
@@ -319,14 +323,14 @@ const HomeHeader = (props: Props) => {
       </View>
       <ProjectInviteModal />
       <View style={styles.sectionWrapper} />
-      {userType && <TourTarget id={TOUR_TARGETS.PROJECT_PICKER}>
+      {userType && <GuideTarget id={GUIDE_TARGETS.PROJECT_PICKER}>
         <Pressable style={[styles.iconWrapper, styles.commonIcon]} onPress={toggleProjectModal}>
           <HomeMapIcon
             onPress={toggleProjectModal}
             width={SCALE_24} height={SCALE_24}
           />
         </Pressable>
-      </TourTarget>}
+      </GuideTarget>}
       {!isSimple && <Pressable style={[styles.iconWrapper, styles.commonIcon]} onPress={toggleFilterModal}>
         <FilterMapIcon
           onPress={toggleFilterModal}

@@ -1,5 +1,5 @@
 import { StyleSheet, Text, } from 'react-native'
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { Colors, Typography } from 'src/utils/constants'
 import SpeciesSearchHeader from 'src/components/species/SpeciesSearchHeader'
 import EmptySpeciesSearchList from 'src/components/species/EmptySpeciesSearchList'
@@ -20,11 +20,8 @@ import { updateSelectedSpeciesId, updateSpeciesUpdatedAt } from 'src/store/slice
 import { updateSpeciesDownloaded } from 'src/store/slice/appStateSlice'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
-import useManageSpeciesTour, { useSpeciesTourScreen } from 'src/hooks/useManageSpeciesTour'
-import { useSuspendTourOnFocus, useTourAction } from 'src/hooks/useTourController'
-import { SINGLE_TREE_TOUR_ID } from 'src/utils/tour/interventionTour'
-import { MULTI_TREE_TOUR_ID } from 'src/utils/tour/multiTreeTour'
-import { SPECIES_TOUR_STEPS } from 'src/utils/tour/manageSpeciesTour'
+import { GUIDE_FACTS } from 'src/guide/guides'
+import { guideEvent, useGuideSignal } from 'src/guide/guideStore'
 
 const SpeciesSearchView = () => {
   const [specieList, setSpecieList] = useState<IScientificSpecies[]>([])
@@ -36,31 +33,13 @@ const SpeciesSearchView = () => {
   const dispatch = useDispatch()
   const toast = useToast()
   const posthog = usePostHog()
-  const { advanceIfOn } = useManageSpeciesTour()
-  // Only reached from Manage Species in the drawer's manage mode; the capture
-  // flow uses this screen to pick a species for an intervention instead.
-  useSpeciesTourScreen('speciesSearch', Boolean(isManageSpecies))
-  // In the capture flow the tree walkthroughs send the user here from their
-  // species step, but have no step on this screen. Pause them; Manage Species
-  // resumes them when the user comes back, with or without a pick.
-  useSuspendTourOnFocus(SINGLE_TREE_TOUR_ID, !isManageSpecies)
-  useSuspendTourOnFocus(MULTI_TREE_TOUR_ID, !isManageSpecies)
 
   const handleBackPress = () => {
     navigation.goBack()
   }
 
-  // A near-miss on the backdrop of the "go back" step should still go back:
-  // the step asks for one decision and the arrow is a small target.
-  useTourAction(SPECIES_TOUR_STEPS.BACK, handleBackPress)
-
-  // The "type a name" step is satisfied by results appearing, not by a button.
-  // Asking the user to reach past the keyboard for Next would be worse.
-  useEffect(() => {
-    if (specieList.length > 0) {
-      advanceIfOn(SPECIES_TOUR_STEPS.TYPE)
-    }
-  }, [specieList.length, advanceIfOn])
+  // The species walkthrough's "type a name" step is done once results show.
+  useGuideSignal(GUIDE_FACTS.SPECIES_RESULTS, specieList.length > 0)
 
 
   const handleFavSpecies = async (
@@ -84,10 +63,9 @@ const SpeciesSearchView = () => {
     )
     toast.hideAll();
     if (status) {
-      // Favouriting is the act the walkthrough's heart step is waiting for.
-      // Unfavouriting is not: that would move the tour on for undoing the
-      // thing it just taught.
-      advanceIfOn(SPECIES_TOUR_STEPS.FAVOURITE)
+      // Favouriting is what the walkthrough's heart step asks for.
+      // Unfavouriting is not: undoing it should not count.
+      guideEvent(GUIDE_FACTS.SPECIES_ADDED)
       toast.show(<Text style={styles.toastLabel}><Text style={styles.speciesLabel}>"{item.scientificName}"</Text> {i18next.t("label.added_to_favorites")}</Text>, { style: { backgroundColor: Colors.GRAY_LIGHT }, textStyle: { textAlign: 'center' } })
     } else {
       toast.show(<Text style={styles.toastLabel}><Text style={styles.speciesLabel}>"{item.scientificName}"</Text> {i18next.t("label.removed_from_favorites")}</Text>, { style: { backgroundColor: Colors.GRAY_LIGHT }, textStyle: { textAlign: 'center' } })

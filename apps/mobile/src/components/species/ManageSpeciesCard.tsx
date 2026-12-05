@@ -11,8 +11,8 @@ import { PlantedSpecies } from 'src/types/interface/slice.interface'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
 import FallbackImage from '../common/FallbackImage'
 import { legacyCdnUrl, v3CdnUrl } from 'src/utils/cdnUrl'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { SPECIES_TOUR_TARGETS } from 'src/utils/tour/manageSpeciesTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface SpecieCardProps {
   item: PlantedSpecies | IScientificSpecies
@@ -101,7 +101,7 @@ export const SpecieCard: React.FC<SpecieCardProps> = ({
         </Text>
       </View>
       {isTourTarget && favouriteButton ? (
-        <TourTarget id={SPECIES_TOUR_TARGETS.CARD_FAVOURITE}>{favouriteButton}</TourTarget>
+        <GuideTarget id={GUIDE_TARGETS.SPECIES_CARD_FAVOURITE}>{favouriteButton}</GuideTarget>
       ) : (
         favouriteButton
       )}
@@ -118,7 +118,7 @@ export const SpecieCard: React.FC<SpecieCardProps> = ({
         },
       ]}>
       {isTourTarget ? (
-        <TourTarget id={SPECIES_TOUR_TARGETS.CARD} style={styles.cardWrapper}>{body}</TourTarget>
+        <GuideTarget id={GUIDE_TARGETS.SPECIES_CARD} style={styles.cardWrapper}>{body}</GuideTarget>
       ) : (
         <View style={styles.cardWrapper}>{body}</View>
       )}

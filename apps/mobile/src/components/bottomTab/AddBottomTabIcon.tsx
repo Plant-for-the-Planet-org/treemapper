@@ -10,15 +10,9 @@ import Animated, {
 import AddTabIcon from 'assets/images/svg/AddTabIcon.svg'
 import { Colors } from 'src/utils/constants'
 import { ctaHaptic } from 'src/utils/helpers/hapticFeedbackHelper'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useInterventionTour, { useTourAction } from 'src/hooks/useInterventionTour'
-import { TOUR_TARGETS, TOUR_STEPS } from 'src/utils/tour/interventionTour'
-import useMonitoringPlotTour from 'src/hooks/useMonitoringPlotTour'
-import { PLOT_TOUR_STEPS } from 'src/utils/tour/monitoringPlotTour'
-import useCreateSiteTour from 'src/hooks/useCreateSiteTour'
-import { SITE_TOUR_STEPS } from 'src/utils/tour/createSiteTour'
-import useMultiTreeTour from 'src/hooks/useMultiTreeTour'
-import { MULTI_TOUR_STEPS } from 'src/utils/tour/multiTreeTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 import { TabBarGeometry } from './tabBarGeometry'
 
 interface Props {
@@ -38,12 +32,9 @@ interface Props {
 const AddBottomTabIcon = (props: Props) => {
   const { geometry, open, setOpen } = props
   const { height: windowHeight } = useWindowDimensions()
-  const { advanceIfOn } = useInterventionTour()
-  // Four tours open with this button. Only one can be running, so all are
-  // told and whichever is not on its own "+" step ignores it.
-  const { advanceIfOn: advancePlotTour } = useMonitoringPlotTour()
-  const { advanceIfOn: advanceSiteTour } = useCreateSiteTour()
-  const { advanceIfOn: advanceMultiTreeTour } = useMultiTreeTour()
+  // Four walkthroughs open with this button: "tap +" while it is shut, then
+  // "choose a row" while it is open. Closing it brings the first step back.
+  useGuideSignal(GUIDE_FACTS.ADD_MENU_OPEN, open)
 
   const rotation = useDerivedValue(() => {
     return withTiming(open ? '135deg' : '0deg')
@@ -56,24 +47,7 @@ const AddBottomTabIcon = (props: Props) => {
   const onAddPress = () => {
     ctaHaptic()
     setOpen(!open)
-    advanceIfOn(TOUR_STEPS.ADD)
-    advancePlotTour(PLOT_TOUR_STEPS.ADD)
-    advanceSiteTour(SITE_TOUR_STEPS.ADD)
-    advanceMultiTreeTour(MULTI_TOUR_STEPS.ADD)
   }
-
-  // Tapping anywhere on this tour step opens the menu. Opens rather than
-  // toggles: the press handler is a toggle, and a stray tap while the menu is
-  // already up would shut it again mid-step.
-  const openMenuForTour = () => {
-    if (!open) {
-      onAddPress()
-    }
-  }
-  useTourAction(TOUR_STEPS.ADD, openMenuForTour)
-  useTourAction(PLOT_TOUR_STEPS.ADD, openMenuForTour)
-  useTourAction(SITE_TOUR_STEPS.ADD, openMenuForTour)
-  useTourAction(MULTI_TOUR_STEPS.ADD, openMenuForTour)
 
   return (
     <>
@@ -88,8 +62,8 @@ const AddBottomTabIcon = (props: Props) => {
           ]}
         />
       )}
-      <TourTarget
-        id={TOUR_TARGETS.ADD_BUTTON}
+      <GuideTarget
+        id={GUIDE_TARGETS.ADD_BUTTON}
         style={[
           styles.addIconContainer,
           {
@@ -112,7 +86,7 @@ const AddBottomTabIcon = (props: Props) => {
           </Animated.View>
           <AddOptionModal setVisible={setOpen} visible={open} />
         </Pressable>
-      </TourTarget>
+      </GuideTarget>
     </>
   )
 }

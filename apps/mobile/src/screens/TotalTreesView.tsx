@@ -25,11 +25,8 @@ import AskSampleTreeModal from 'src/components/common/AskSampleTreeModal'
 import AlertModal from 'src/components/common/AlertModal'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
 import i18next from 'i18next'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { useTourAction } from 'src/hooks/useInterventionTour'
-import { TOUR_TARGETS } from 'src/utils/tour/interventionTour'
-import useMultiTreeTour, { useMultiTreeTourScreen } from 'src/hooks/useMultiTreeTour'
-import { MULTI_TOUR_STEPS } from 'src/utils/tour/multiTreeTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 
 
@@ -47,15 +44,6 @@ const TotalTreesView = () => {
   const [showExistingTree, setShowExistingTree] = useState('')
   const toast = useToast()
   const [showSampleTreeModal, setShowSampleTreeModal] = useState(false)
-  const { advanceIfOn: advanceMultiTreeTour } = useMultiTreeTour()
-  // Only the Multiple Trees walkthrough passes through here; a single tree goes
-  // from the species list to ReviewTreeDetails instead.
-  useMultiTreeTourScreen('totalTrees')
-  // Tapping anywhere on this tour step continues, same as the button. It is the
-  // last step of the Multiple Trees walkthrough: the
-  // sample tree question that follows is a modal the inline overlay cannot
-  // draw over, so the tour ends here rather than waiting behind it.
-  useTourAction(MULTI_TOUR_STEPS.TREES, () => navigationToNext())
 
   const goBack = () => {
     if (isEditTrees) {
@@ -71,7 +59,6 @@ const TotalTreesView = () => {
     RealmSchema.Intervention, interventionId
   )
   const navigationToNext = async () => {
-    advanceMultiTreeTour(MULTI_TOUR_STEPS.TREES)
     const { has_sample_trees } = setUpIntervention(intervention.intervention_key)
     if (!isEditTrees) {
       const result = await updateInterventionLastScreen(intervention.form_id, 'TOTAL_TREES')
@@ -229,14 +216,14 @@ const TotalTreesView = () => {
               wrapperStyle={styles.borderWrapper}
               labelStyle={styles.highlightLabel}
             />
-            <TourTarget id={TOUR_TARGETS.SPECIES_CONTINUE} style={styles.btnWrapper}>
+            <GuideTarget id={GUIDE_TARGETS.TOTAL_TREES_CONTINUE} style={styles.btnWrapper}>
               <CustomButton
                 label={isEditTrees ? "Save" : "Continue"}
                 pressHandler={navigationToNext}
                 disable={intervention.planted_species.length === 0}
                 grayOut={intervention.planted_species.length === 0}
               />
-            </TourTarget>
+            </GuideTarget>
           </View>
         )}
       </View>

@@ -33,15 +33,8 @@ import { RootState } from 'src/store'
 import EyeIcon from 'assets/images/svg/EyeIcon.svg'
 import { updateProjectModal } from 'src/store/slice/displayMapSlice'
 import useLocationPermission from 'src/hooks/useLocationPermission'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useInterventionTour, { useTourAction } from 'src/hooks/useInterventionTour'
-import { TOUR_TARGETS, TOUR_STEPS } from 'src/utils/tour/interventionTour'
-import useMonitoringPlotTour from 'src/hooks/useMonitoringPlotTour'
-import { PLOT_TOUR_STEPS, PLOT_TOUR_TARGETS } from 'src/utils/tour/monitoringPlotTour'
-import useCreateSiteTour from 'src/hooks/useCreateSiteTour'
-import { SITE_TOUR_STEPS, SITE_TOUR_TARGETS } from 'src/utils/tour/createSiteTour'
-import useMultiTreeTour from 'src/hooks/useMultiTreeTour'
-import { MULTI_TOUR_STEPS, MULTI_TOUR_TARGETS } from 'src/utils/tour/multiTreeTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 import useAppMode from 'src/hooks/useAppMode'
 import { useQuery } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
@@ -61,10 +54,6 @@ const AddOptionModal = (props: Props) => {
   const userType = useSelector((state: RootState) => state.userState.type)
   const GPSLocation = useSelector((state: RootState) => state.gpsState.user_location)
   const showPlotFeature = useSelector((state: RootState) => state.userState.showPlotFeature)
-  const { advanceIfOn } = useInterventionTour()
-  const { advanceIfOn: advancePlotTour } = useMonitoringPlotTour()
-  const { advanceIfOn: advanceSiteTour } = useCreateSiteTour()
-  const { advanceIfOn: advanceMultiTreeTour } = useMultiTreeTour()
   const { isSimple } = useAppMode()
   // One patrol can be recording at a time. While it is, this row leads back to
   // it instead of to the start screen.
@@ -95,33 +84,19 @@ const AddOptionModal = (props: Props) => {
       id: 'single-tree-registration',
     })
     props.setVisible(false)
-    advanceIfOn(TOUR_STEPS.SINGLE_TREE)
   }
-
-  // The tour cannot reach this row by touch (it renders outside the "+"
-  // button's bounds), so it calls this handler directly instead.
-  useTourAction(TOUR_STEPS.SINGLE_TREE, handleSingleTree)
 
   const handleMonitoringPlot = () => {
     toast.hideAll()
     navigation.navigate('CreatePlot')
     props.setVisible(false)
-    advancePlotTour(PLOT_TOUR_STEPS.OPTION)
   }
-
-  // Same reason as the single tree row above: unreachable by touch from the
-  // overlay, so the plot tour presses it through this handler.
-  useTourAction(PLOT_TOUR_STEPS.OPTION, handleMonitoringPlot)
 
   const handleProjectSites = () => {
     provideLocation()
     navigation.navigate('ProjectSites')
     props.setVisible(false)
-    advanceSiteTour(SITE_TOUR_STEPS.OPTION)
   }
-
-  // Same reason as the rows above: unreachable by touch from the overlay.
-  useTourAction(SITE_TOUR_STEPS.OPTION, handleProjectSites)
 
   const handleMultipleTrees = () => {
     if (!checkWhetherProjectIsSelected()) {
@@ -133,11 +108,8 @@ const AddOptionModal = (props: Props) => {
       id: 'multi-tree-registration',
     })
     props.setVisible(false)
-    advanceMultiTreeTour(MULTI_TOUR_STEPS.OPTION)
   }
 
-  // Same reason as the rows above: unreachable by touch from the overlay.
-  useTourAction(MULTI_TOUR_STEPS.OPTION, handleMultipleTrees)
 
 
 
@@ -190,7 +162,7 @@ const AddOptionModal = (props: Props) => {
       key: 'monitoring_plot',
       title: i18next.t('label.monitoring_plot'),
       coming_soon: false,
-      tourTargetId: PLOT_TOUR_TARGETS.ADD_OPTION,
+      tourTargetId: GUIDE_TARGETS.ADD_PLOT,
       onPress: handleMonitoringPlot,
       disabled: false,
     },
@@ -199,7 +171,7 @@ const AddOptionModal = (props: Props) => {
       key: 'project_sites',
       title: i18next.t('label.project_sites'),
       coming_soon: false,
-      tourTargetId: SITE_TOUR_TARGETS.ADD_OPTION,
+      tourTargetId: GUIDE_TARGETS.ADD_SITE,
       onPress: handleProjectSites,
       disabled: false,
     },
@@ -222,7 +194,7 @@ const AddOptionModal = (props: Props) => {
       key: 'single_tree',
       title: isSimple ? i18next.t('label.plant_one_tree') : i18next.t('label.single_tree'),
       coming_soon: false,
-      tourTargetId: TOUR_TARGETS.ADD_SINGLE_TREE,
+      tourTargetId: GUIDE_TARGETS.ADD_SINGLE_TREE,
       onPress: handleSingleTree,
       disabled: false,
     },
@@ -231,7 +203,7 @@ const AddOptionModal = (props: Props) => {
       key: 'multiple_trees',
       title: isSimple ? i18next.t('label.plant_many_trees') : i18next.t('label.multiple_trees'),
       coming_soon: false,
-      tourTargetId: MULTI_TOUR_TARGETS.ADD_OPTION,
+      tourTargetId: GUIDE_TARGETS.ADD_MULTI_TREE,
       onPress: handleMultipleTrees,
       disabled: false,
     },
@@ -271,9 +243,9 @@ const AddOptionModal = (props: Props) => {
         return row
       }
       return (
-        <TourTarget key={option.key} id={option.tourTargetId}>
+        <GuideTarget key={option.key} id={option.tourTargetId}>
           {row}
-        </TourTarget>
+        </GuideTarget>
       )
     })
   }, [addOptions])

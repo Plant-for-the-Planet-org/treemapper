@@ -33,10 +33,9 @@ import SiteMapSource from './SiteMapSource'
 import useMapDraft from 'src/hooks/realm/useMapDraft'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useMultiTreeTour from 'src/hooks/useMultiTreeTour'
-import { useTourAction } from 'src/hooks/useTourController'
-import { MULTI_TOUR_STEPS, MULTI_TOUR_TARGETS } from 'src/utils/tour/multiTreeTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 import useWaterCheck from 'src/hooks/useWaterCheck'
 
 
@@ -103,7 +102,6 @@ const PolygonMarkerMap = (props: Props) => {
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
   const { updateInterventionLocation, addInterventionMetadataEntry } =
     useInterventionManagement()
-  const { advanceIfOn: advanceMultiTreeTour } = useMultiTreeTour()
   const posthog = usePostHog()
   const { saveDraft, readDraft, clearOwnerDrafts } = useMapDraft()
   const toast = useToast();
@@ -234,15 +232,10 @@ const PolygonMarkerMap = (props: Props) => {
     }
   }, [currentPosition])
 
-  // The walkthrough's "mark the corners" step is released by the third corner,
-  // not the first: the Complete footer the next step points at only exists once
-  // a polygon is possible. A restored draft arrives already complete, which
-  // skips the step, and that is right.
-  useEffect(() => {
-    if (polygonComplete) {
-      advanceMultiTreeTour(MULTI_TOUR_STEPS.MARK)
-    }
-  }, [polygonComplete, advanceMultiTreeTour])
+  // The walkthrough says "mark the corners" until the third one, when the
+  // Complete footer appears and it switches to "close the shape". A restored
+  // draft arrives already complete, which skips straight there.
+  useGuideSignal(GUIDE_FACTS.POLYGON_READY, polygonComplete)
 
   const handleCameraView = () => {
     if (cameraRef?.current) {
@@ -527,18 +520,12 @@ const PolygonMarkerMap = (props: Props) => {
       intervention_key,
       capture_mode: 'manual',
     })
-    advanceMultiTreeTour(MULTI_TOUR_STEPS.COMPLETE)
     if (species_required) {
       navigation.navigate('ManageSpecies', { manageSpecies: false, id: form_id })
     } else {
       navigation.navigate('DynamicForm', { id: form_id })
     }
   }
-
-  // Continue (another corner) sits in the same spotlight as Complete, so the
-  // only ambiguous press on that step is the backdrop. Closing the shape is
-  // what the step asks for.
-  useTourAction(MULTI_TOUR_STEPS.COMPLETE, makeComplete)
 
   const proceedTrackComplete = async () => {
     // setCoordinates([...finalCoordinates])
@@ -661,10 +648,7 @@ const PolygonMarkerMap = (props: Props) => {
         trackingPaused={trackingState === 'pause'}
 
       /> : null}
-      {/* The tour wraps the map so the user can still pan inside the spotlight,
-          and every button on this screen is drawn over the map, so one hole
-          here covers Mark Point, Continue and Complete too. */}
-      <TourTarget id={MULTI_TOUR_TARGETS.MAP} style={styles.mapWrapper}>
+      <GuideTarget id={GUIDE_TARGETS.POLYGON_MAP} style={styles.mapWrapper}>
       <View style={styles.mapWrapper}>
       <Map
         style={styles.map}
@@ -704,7 +688,7 @@ const PolygonMarkerMap = (props: Props) => {
           the map actually records from B onwards. */}
       {!isTracking && <ActiveMarkerIcon />}
       </View>
-      </TourTarget>
+      </GuideTarget>
       <SatelliteIconWrapper bottom={isTracking ? 120 : 0} />
       {/* Hidden while walking the boundary: tracking records a continuous path
           from the phone, and a single watch point has nowhere to go in it. */}
@@ -724,7 +708,7 @@ const PolygonMarkerMap = (props: Props) => {
           flush against what is above it. */}
       <MapZoomScale mapRef={mapRef} position="top-left" padTop={coordinates.length > 0?80:25}/>
       {polygonComplete && (
-        <TourTarget id={MULTI_TOUR_TARGETS.FOOTER} style={styles.btnFooter}>
+        <GuideTarget id={GUIDE_TARGETS.POLYGON_FOOTER} style={styles.btnFooter}>
           <CustomButton
             label="Complete"
             containerStyle={styles.btnWrapper}
@@ -739,7 +723,7 @@ const PolygonMarkerMap = (props: Props) => {
             wrapperStyle={styles.opaqueWrapper}
             labelStyle={styles.normalLabel}
           />
-        </TourTarget>
+        </GuideTarget>
       )}
       {!polygonComplete && coordinates.length === 1 && !isTracking ? (
         <View style={styles.btnFooterTwo}>

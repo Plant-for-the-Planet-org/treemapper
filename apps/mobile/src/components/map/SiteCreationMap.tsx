@@ -22,10 +22,9 @@ import CloseIcon from 'assets/images/svg/CloseIconFill.svg'
 import i18next from 'i18next'
 import useMapDraft from 'src/hooks/realm/useMapDraft'
 import bbox from '@turf/bbox'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useCreateSiteTour from 'src/hooks/useCreateSiteTour'
-import { useTourAction } from 'src/hooks/useTourController'
-import { SITE_TOUR_STEPS, SITE_TOUR_TARGETS } from 'src/utils/tour/createSiteTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 import AlertModal from '../common/AlertModal'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
@@ -75,7 +74,6 @@ const SiteCreationMap = (props: Props) => {
     )
     const toast = useToast();
     const { saveDraft, readDraft, clearDraft } = useMapDraft()
-    const { advanceIfOn } = useCreateSiteTour()
 
     const cameraRef = useRef<CameraRef>(null)
     const mapRef = useRef<MapRef>(null)
@@ -133,15 +131,9 @@ const SiteCreationMap = (props: Props) => {
         handleCameraViewChange()
     }, [projectBounds])
 
-    // The walkthrough's "mark a corner" step is released by the third corner,
-    // not the first: Complete only exists once a polygon is possible, so the
-    // next step would otherwise have nothing to point at. A restored draft
-    // arrives already complete, which skips the step, and that is right.
-    useEffect(() => {
-        if (polygonComplete) {
-            advanceIfOn(SITE_TOUR_STEPS.MARK)
-        }
-    }, [polygonComplete, advanceIfOn])
+    // The walkthrough says "mark the corners" until the third one, when the
+    // Complete footer appears and it switches to "close the shape".
+    useGuideSignal(GUIDE_FACTS.SITE_CORNERS_READY, polygonComplete)
 
 
     // Centre on the user once, on the first usable fix.
@@ -360,14 +352,8 @@ const SiteCreationMap = (props: Props) => {
     const makeComplete = async () => {
         const finalCoordinates = [...coordinates, coordinates[0]];
         const data = makeInterventionGeoJson('Polygon', finalCoordinates, '')
-        advanceIfOn(SITE_TOUR_STEPS.COMPLETE)
         setGeometry(data.geoJSON)
     }
-
-    // Continue (another corner) sits in the same spotlight as Complete, so the
-    // only ambiguous press on that step is the backdrop. Closing the shape is
-    // what the step asks for.
-    useTourAction(SITE_TOUR_STEPS.COMPLETE, makeComplete)
 
 
 
@@ -392,7 +378,7 @@ const SiteCreationMap = (props: Props) => {
                     color={Colors.GRAY_DARK}
                 />
             </TouchableOpacity>}
-            <TourTarget id={SITE_TOUR_TARGETS.MAP} style={styles.mapSite}>
+            <GuideTarget id={GUIDE_TARGETS.SITE_MAP} style={styles.mapSite}>
             <Map
                 style={styles.mapFillSite}
                 ref={mapRef}
@@ -406,7 +392,7 @@ const SiteCreationMap = (props: Props) => {
                 <LineMarker coordinates={coordinates} />
                 <AlphabetMarkers coordinates={coordinates} />
             </Map>
-            </TourTarget>
+            </GuideTarget>
             <SatelliteIconWrapper />
             <GarminGpsButton
                 onFix={handleGarminFix}
@@ -418,7 +404,7 @@ const SiteCreationMap = (props: Props) => {
                 bottom={scaleSize(270)}
             />
             {polygonComplete && (
-                <TourTarget id={SITE_TOUR_TARGETS.FOOTER} style={styles.btnFooterSite}>
+                <GuideTarget id={GUIDE_TARGETS.SITE_FOOTER} style={styles.btnFooterSite}>
                     <CustomButton
                         label="Complete"
                         containerStyle={styles.btnWrapperSite}
@@ -433,7 +419,7 @@ const SiteCreationMap = (props: Props) => {
                         wrapperStyle={styles.opaqueWrapperSite}
                         labelStyle={styles.normalLabelSite}
                     />
-                </TourTarget>
+                </GuideTarget>
             )}
             {!polygonComplete && (
                 <CustomButton
@@ -497,9 +483,8 @@ const styles = StyleSheet.create({
         top: 30,
         zIndex: 10
     },
-    // The tour wraps the map so the user can still pan inside the spotlight,
-    // and TourTarget renders a plain View: the flex has to sit on the wrapper,
-    // with the Map itself filling it.
+    // GuideTarget renders a plain View around the map: the flex has to sit on
+    // the wrapper, with the Map itself filling it.
     mapSite: {
         flex: 1,
         alignSelf: 'stretch',

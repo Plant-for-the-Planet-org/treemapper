@@ -13,8 +13,8 @@ import { useRealm } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { useSelector } from 'react-redux'
 import { RootState } from 'src/store'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { SYNC_TOUR_TARGETS } from 'src/utils/tour/syncTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
   selectedLabel: string
@@ -68,7 +68,7 @@ const InterventionHeaderList = (props: Props) => {
     )
   }
   return (
-    <TourTarget id={SYNC_TOUR_TARGETS.FILTER}>
+    <GuideTarget id={GUIDE_TARGETS.SYNC_FILTER}>
       <FlatList
         data={headerData}
         renderItem={({ item }) => headerChip(item)}
@@ -76,7 +76,7 @@ const InterventionHeaderList = (props: Props) => {
         contentContainerStyle={styles.container}
         showsHorizontalScrollIndicator={false}
       />
-    </TourTarget>
+    </GuideTarget>
   )
 }
 

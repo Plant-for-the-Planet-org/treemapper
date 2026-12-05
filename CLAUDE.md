@@ -872,33 +872,26 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   The metadata card lists every public entry plus the private ones the user
   typed here (`elementType: 'metaData'`); private form answers stay with the
   form that collected them rather than being repeated on every preview.
-- **Guided tours: add one in two files.** `@wrack/react-native-tour-guide`
-  drives eight walkthroughs -- Single Tree, Multiple Trees, Manage Species,
-  Monitoring Plot, Create Site, Remeasure a Tree, Upload/Fix Required and
-  Offline Maps -- all listed on the "Show me how" screen (`GuidedToursView`),
-  which the side drawer opens. That screen knows about no individual tour: it renders
-  `hooks/useTourCatalog.ts` and calls each entry's own `begin`, which navigates
-  to the screen the first spotlight sits on. An entry can also set
-  `blockedReason` and the row greys out, which is how the plot and site tours
-  refuse to start with no project rather than stalling halfway. A new tour is its
-  steps under `utils/tour/` plus one catalogue entry; the screen and the drawer
-  stay untouched. The machinery they all
-  share is `hooks/useTourController.ts`. Five rules the library and the layout
-  enforce the hard way: an `interactive` step needs
-  `overlayMode: 'inline'` or the overlay swallows the tap; a `<TourTarget>` id
-  must be unique on screen, so only the first row of a list ever registers one;
-  a step that hides Next *and* gates on `completed` leaves Skip as the only
-  exit if its target never mounts; a `<TourTarget>` renders a plain `View`, so
-  wrapping a child with a percentage width inside a centred column needs the
-  width put on the wrapper (`tourFill` in `ManageSpeciesView`,
-  `TreeRemeasurementView`, `InterventionCard`); and only one tour is active at
-  a time, which is why the one-step hint in `InterventionFormView` is guarded
-  on `useTourGuide().isActive` -- starting it during a walkthrough would
-  replace it with no way back. A tour that teaches existing data rather than
-  creating some (upload, remeasurement) sets `blockedReason` from a Realm count
-  instead of starting and stalling. A tour spanning screens cannot count
-  `nextStep()` calls, because the user can always press back -- each screen
-  declares the steps it owns and the tour re-syncs forward on focus.
+- **Guided tours are a card, not an overlay.** "Show me how" (`GuidedToursView`,
+  from the side drawer) lists eight walkthroughs from `hooks/useTourCatalog.ts`;
+  each entry's `begin` navigates and calls `startGuide`. The steps are data in
+  `src/guide/guides.ts`, the state is `src/guide/guideStore.ts`, and the only UI
+  is `components/guide/GuideCard.tsx` (mounted once in `App.tsx`, above the
+  navigator) plus `GuideTarget`, which draws a ring around its own children.
+  Nothing blocks a touch, so the user does the real thing and the card follows.
+  **The step shown is derived, never counted**: the first step whose `screens`
+  holds the focused route (fed by `NavigationContainer.onStateChange`), whose
+  `showWhen` holds and whose `doneWhen` does not. Screens report conditions with
+  `useGuideSignal` (live state, cleared on unmount: "a pin is placed") or
+  `guideEvent` (one-shot: "the intervention was saved"). So back, abandoning
+  halfway and detours all land on the right instruction, and `stopGuide`
+  leaves nothing behind, because screens hold no walkthrough state. Action
+  steps have no Next button on purpose; only explain-only steps
+  (`acknowledge`) get "Got it". A step that should advance needs a condition
+  from the screen, not a button. `@wrack/react-native-tour-guide` replaced this
+  before: it put a press-blocking overlay over everything but a spotlight hole
+  and kept its own step counter, which is what made actions fail and the text
+  drift from the screen. It is no longer imported.
 - **Garmin GPS: the JS half is built, the native half is not.** A Garmin
   device tile sits on every map that captures a coordinate (`PointMarkerMap`,
   `PolygonMarkerMap`, `SiteCreationMap`, `CreatePlotMapDetail`,

@@ -11,8 +11,8 @@ import EmptyStaticScreen from '../common/EmptyStaticScreen'
 import EmptyIcon from 'assets/images/svg/EmptyGroupIcon.svg'
 import PlotPlantSearch from './PlotPlantSearch'
 import i18next from 'src/locales/index'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { PLOT_TOUR_TARGETS } from 'src/utils/tour/monitoringPlotTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
     plants: PlantedPlotSpecies[]
@@ -71,13 +71,13 @@ const PlotPlantList = (props: Props) => {
                 renderItem={({ item }) => (<PlantPlotCards item={item} handleSelection={handleSelection} />)}
                 data={plantData}
             />
-            <TourTarget id={PLOT_TOUR_TARGETS.ADD_PLANTS} style={styles.btnContainer}>
+            <GuideTarget id={GUIDE_TARGETS.PLOT_ADD_PLANTS} style={styles.btnContainer}>
                 <CustomButton
                     label={i18next.t('label.add_plants')}
                     pressHandler={addMorePlants}
                     showAdd
                 />
-            </TourTarget>
+            </GuideTarget>
         </View>
     )
 }

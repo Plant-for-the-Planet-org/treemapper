@@ -17,10 +17,9 @@ import SatelliteIconWrapper from '../map/SatelliteIconWrapper'
 import SatelliteLayer from 'assets/mapStyle/satelliteView'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useOfflineMapTour from 'src/hooks/useOfflineMapTour'
-import { useTourAction } from 'src/hooks/useTourController'
-import { OFFLINE_TOUR_STEPS, OFFLINE_TOUR_TARGETS } from 'src/utils/tour/offlineMapTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { guideEvent } from 'src/guide/guideStore'
 import {
   VECTOR_PACK_MAX_ZOOM,
   VECTOR_PACK_MIN_ZOOM,
@@ -50,7 +49,6 @@ const OfflineMapDisplay = () => {
   )
 
   const { createNewOfflineMap } = useOfflineMapManager()
-  const { advanceIfOn } = useOfflineMapTour()
   const posthog = usePostHog()
 
 
@@ -117,10 +115,9 @@ const OfflineMapDisplay = () => {
   }
 
   const onPressDownloadArea = async () => {
-    // Last step of the walkthrough, so this closes the tour rather than
-    // advancing it. It has to close here: the download runs behind a
-    // full-screen loader modal that the inline overlay cannot draw over.
-    advanceIfOn(OFFLINE_TOUR_STEPS.SAVE)
+    // Finishes the offline map walkthrough. The done card waits behind the
+    // download's full-screen loader and shows once it closes.
+    guideEvent(GUIDE_FACTS.OFFLINE_AREA_SAVED)
     setIsLoaderShow(true);
     try {
       const coords = await mapRef.current.getCenter();
@@ -147,16 +144,11 @@ const OfflineMapDisplay = () => {
 
 
 
-  // The button is the only thing the step asks for, so a press anywhere on
-  // the backdrop runs it too.
-  useTourAction(OFFLINE_TOUR_STEPS.SAVE, onPressDownloadArea)
 
   return (
     <View style={styles.container}>
       <View style={styles.wrapper}>
-        {/* The tour wraps the map so the user can pan and zoom inside the
-            spotlight: what gets saved is whatever the map is showing. */}
-        <TourTarget id={OFFLINE_TOUR_TARGETS.MAP} style={styles.mapStyle}>
+        <GuideTarget id={GUIDE_TARGETS.OFFLINE_MAP} style={styles.mapStyle}>
           <Map ref={mapRef} style={styles.mainMapStyle}
             logo={false}
             compassPosition={{ bottom: scaleSize(200), right: scaleSize(26) }}
@@ -168,14 +160,14 @@ const OfflineMapDisplay = () => {
             <UserLocation heading minDisplacement={1} />
           </Map>
           <SatelliteIconWrapper bottom={20} />
-        </TourTarget>
-        <TourTarget id={OFFLINE_TOUR_TARGETS.SAVE} style={styles.btnContainer}>
+        </GuideTarget>
+        <GuideTarget id={GUIDE_TARGETS.OFFLINE_SAVE} style={styles.btnContainer}>
           <CustomButton
             label="Save Area"
             pressHandler={onPressDownloadArea}
             showDown
           />
-        </TourTarget>
+        </GuideTarget>
       </View>
       <LoaderModal isLoaderShow={isLoaderShow} areaName={areaName} />
     </View>

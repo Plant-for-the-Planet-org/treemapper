@@ -1,19 +1,24 @@
 import { useMemo } from 'react'
 import { useNavigation } from '@react-navigation/native'
+import { useSelector } from 'react-redux'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useRealm } from '@realm/react'
 import { Ionicons } from '@expo/vector-icons'
 
 import { RootStackParamList } from 'src/types/type/navigation.type'
-import useInterventionTour from 'src/hooks/useInterventionTour'
-import useManageSpeciesTour from 'src/hooks/useManageSpeciesTour'
-import useMonitoringPlotTour from 'src/hooks/useMonitoringPlotTour'
-import useCreateSiteTour from 'src/hooks/useCreateSiteTour'
-import useMultiTreeTour from 'src/hooks/useMultiTreeTour'
-import useSyncTour from 'src/hooks/useSyncTour'
-import useOfflineMapTour from 'src/hooks/useOfflineMapTour'
-import useRemeasureTour from 'src/hooks/useRemeasureTour'
+import { RootState } from 'src/store'
+import { startGuide } from 'src/guide/guideStore'
+import {
+  buildCreateSiteGuide,
+  buildManageSpeciesGuide,
+  buildMonitoringPlotGuide,
+  buildMultiTreeGuide,
+  buildOfflineMapGuide,
+  buildRemeasureGuide,
+  buildSingleTreeGuide,
+  buildSyncGuide,
+} from 'src/guide/guides'
 import useAppMode from 'src/hooks/useAppMode'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { ProjectInterface } from 'src/types/interface/app.interface'
@@ -35,7 +40,7 @@ export interface TourCatalogEntry {
    */
   blockedReason?: string
   /**
-   * Puts the user on the screen the first spotlight sits on, then starts.
+   * Puts the user on the screen the walkthrough opens on, then starts it.
    * Every entry drops the tour list from the stack on the way (`popToTop` or
    * `replace`), so finishing a tour leaves the user where the tour ended
    * rather than back on a menu.
@@ -47,28 +52,24 @@ export interface TourCatalogEntry {
  * Every walkthrough the app offers, in the order the "Show me how" screen
  * lists them.
  *
- * **Adding a tour is meant to be two files.** Write its steps under
- * `utils/tour/`, give it a hook like `useManageSpeciesTour`, then add one entry
+ * **Adding a tour**: write its steps in `guide/guides.ts`, then add one entry
  * here. The list screen renders whatever this returns, so it needs no change,
  * and neither does the side drawer.
  *
  * `begin` is part of the entry rather than something the screen works out,
- * because every tour starts somewhere different and the navigation is the part
- * that is easy to get wrong: the first step's target has to be mounting before
- * the tour starts, or it measures nothing and falls back to a centred tooltip.
+ * because every tour starts somewhere different. Order inside `begin` does not
+ * matter: the card follows the focused screen, so it shows the right step as
+ * soon as the navigation lands.
  */
 const useTourCatalog = (): TourCatalogEntry[] => {
   const { t } = useTranslation()
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
-  const { startSingleTreeTour } = useInterventionTour()
-  const { startManageSpeciesTour } = useManageSpeciesTour()
-  const { startMonitoringPlotTour } = useMonitoringPlotTour()
-  const { startCreateSiteTour } = useCreateSiteTour()
-  const { startMultiTreeTour } = useMultiTreeTour()
-  const { startSyncTour } = useSyncTour()
-  const { startOfflineMapTour } = useOfflineMapTour()
-  const { startRemeasureTour } = useRemeasureTour()
   const realm = useRealm()
+  // The tree tours open on the project picker when there is none chosen. A
+  // signed-out user has no picker (HomeHeader hides it) and needs no project.
+  const currentProject = useSelector((state: RootState) => state.projectState.currentProject.projectId)
+  const userType = useSelector((state: RootState) => state.userState.type)
+  const needsProject = !currentProject && Boolean(userType)
 
   // A monitoring plot and a site both have to belong to a project, and both
   // screens refuse to continue without one. Same filter `CreatePlotView` uses:
@@ -77,8 +78,8 @@ const useTourCatalog = (): TourCatalogEntry[] => {
     data.filtered('purpose != "funds"'),
   )
   const hasProject = recordableProjects.length > 0
-  // The plot and site tours start on "+" rows that Simple view hides, so they
-  // would stall on their first step. Say why instead.
+  // The plot and site tours start on "+" rows that Simple view hides. Say why
+  // instead of starting a tour that points at nothing.
   const { isSimple } = useAppMode()
   const simpleBlocked = isSimple ? t('label.tour_needs_full_view') : undefined
 
@@ -101,7 +102,7 @@ const useTourCatalog = (): TourCatalogEntry[] => {
    *
    * A tree is only usable if its intervention still holds it: the review
    * screen lists `intervention.sample_trees`, so a tree whose intervention is
-   * gone would leave the first spotlight with nothing to sit on.
+   * gone would leave the first step with nothing to point at.
    */
   const remeasurableTree = useMemo(() => {
     for (const tree of remeasurableTrees) {
@@ -131,11 +132,11 @@ const useTourCatalog = (): TourCatalogEntry[] => {
         confirmTitle: t('label.tour_start_alert_title'),
         confirmMessage: t('label.tour_start_alert_message'),
         begin: () => {
-          // The first spotlight sits on the home screen (the project picker, or
-          // the "+" button when a project is already chosen), so everything
-          // above Home has to be off the stack before the tour starts.
+          // The first step is on the home screen (the project picker, or the
+          // "+" button when a project is already chosen), so everything above
+          // Home comes off the stack.
           navigation.popToTop()
-          startSingleTreeTour()
+          startGuide(buildSingleTreeGuide(needsProject))
         },
       },
       {
@@ -149,7 +150,7 @@ const useTourCatalog = (): TourCatalogEntry[] => {
           // Opens on the project picker or the "+" button, same as the single
           // tree tour, so everything above Home has to be off the stack first.
           navigation.popToTop()
-          startMultiTreeTour()
+          startGuide(buildMultiTreeGuide(needsProject))
         },
       },
       {
@@ -167,7 +168,7 @@ const useTourCatalog = (): TourCatalogEntry[] => {
           // picker, where tapping a card selects a species instead of opening
           // it to edit.
           navigation.replace('ManageSpecies', { manageSpecies: true })
-          startManageSpeciesTour()
+          startGuide(buildManageSpeciesGuide())
         },
       },
       {
@@ -181,7 +182,7 @@ const useTourCatalog = (): TourCatalogEntry[] => {
         begin: () => {
           // Opens on the "+" button, same as the single tree tour.
           navigation.popToTop()
-          startMonitoringPlotTour()
+          startGuide(buildMonitoringPlotGuide())
         },
       },
       {
@@ -195,7 +196,7 @@ const useTourCatalog = (): TourCatalogEntry[] => {
         begin: () => {
           // Opens on the "+" button, same as the tree and plot tours.
           navigation.popToTop()
-          startCreateSiteTour()
+          startGuide(buildCreateSiteGuide())
         },
       },
       {
@@ -221,7 +222,7 @@ const useTourCatalog = (): TourCatalogEntry[] => {
             sampleTree: remeasurableTree.tree_id,
             interventionId: remeasurableTree.intervention_id,
           })
-          startRemeasureTour()
+          startGuide(buildRemeasureGuide())
         },
       },
       {
@@ -239,7 +240,7 @@ const useTourCatalog = (): TourCatalogEntry[] => {
           // eslint-disable-next-line @typescript-eslint/ban-ts-comment
           //@ts-expect-error nested navigator params
           navigation.navigate('Home', { screen: 'Map' })
-          startSyncTour()
+          startGuide(buildSyncGuide())
         },
       },
       {
@@ -253,21 +254,14 @@ const useTourCatalog = (): TourCatalogEntry[] => {
           // The one tour with nothing to set up first: no project, no record,
           // no account. `replace` for the same reason as the species tour.
           navigation.replace('OfflineMap')
-          startOfflineMapTour()
+          startGuide(buildOfflineMapGuide())
         },
       },
     ],
     [
       t,
       navigation,
-      startSingleTreeTour,
-      startManageSpeciesTour,
-      startMonitoringPlotTour,
-      startCreateSiteTour,
-      startMultiTreeTour,
-      startSyncTour,
-      startOfflineMapTour,
-      startRemeasureTour,
+      needsProject,
       hasProject,
       simpleBlocked,
       waitingToUpload.length,

@@ -1,13 +1,15 @@
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   View,
 } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import Header from 'src/components/common/Header'
 import CustomDropDown from 'src/components/common/CustomDropDown'
-import { Colors } from 'src/utils/constants'
+import { Colors, Typography } from 'src/utils/constants'
 import CustomTextInput from 'src/components/common/CustomTextInput'
 import CustomButton from 'src/components/common/CustomButton'
 import { scaleSize } from 'src/utils/constants/mixins'
@@ -39,7 +41,6 @@ import useLogManagement from 'src/hooks/realm/useLogManagement'
 import { RegisterFormSliceInitialState } from 'src/types/interface/slice.interface'
 import { markTourSeen, updateNewIntervention, registerRatingEvent } from 'src/store/slice/appStateSlice'
 import i18next from 'i18next'
-import { TourTarget, useTourGuide } from '@wrack/react-native-tour-guide'
 import { getRandomPointInPolygon } from 'src/utils/helpers/generatePointInPolygon'
 import CustomDatePicker from 'src/components/common/CustomDatePicker'
 import bbox from '@turf/bbox'
@@ -71,10 +72,6 @@ const InterventionFormView = () => {
   const UserType = useSelector(
     (state: RootState) => state.userState.type
   )
-  // `isActive` is any tour, not one in particular. Every walkthrough that
-  // reaches this screen passes straight through it, so the test is "is a tour
-  // running", not "is that one running" -- see the note on the effect below.
-  const { startTour, isActive: tourRunning } = useTourGuide()
   const seenTours = useSelector((state: RootState) => state.appState.seenTours)
 
   const isTpoUser = true
@@ -92,35 +89,15 @@ const InterventionFormView = () => {
     };
   }, [])
 
-  // Spike: first-time hint pointing at the intervention type picker, shown
-  // once per device. registerForm is reassigned on every field change (see
-  // handleInterventionType etc.), so a startedRef guards against re-firing
-  // the tour on each of those instead of once when the form first mounts.
-  const tourStartedRef = React.useRef(false)
-  useEffect(() => {
-    // The Single Tree and Multiple Trees walkthroughs pass straight through
-    // this screen (skipForm replaces it before it paints). Starting this hint
-    // then would swap the walkthrough out for a one-step tour on a screen the
-    // user never sees -- the library keeps one active tour -- and the
-    // walkthrough would be gone with no way back.
-    if (!registerForm || seenTours['intervention-type-picker'] || tourStartedRef.current || tourRunning) {
-      return
-    }
-    tourStartedRef.current = true
-    startTour([
-      {
-        id: 'intervention-type-picker',
-        targetId: 'intervention-type-picker',
-        title: i18next.t('label.intervention_type'),
-        description: 'Choose what kind of activity this is. The form below adjusts to match.',
-      },
-    ], {
-      tourId: 'intervention-type-picker',
-      onTourEnd: () => {
-        dispatch(markTourSeen('intervention-type-picker'))
-      },
-    })
-  }, [registerForm, tourRunning])
+  // First-time hint under the intervention type picker, shown once per device.
+  // Read once on mount, so dismissing it does not shift the form mid-edit.
+  const [showTypeHint, setShowTypeHint] = useState(
+    () => !seenTours['intervention-type-picker'],
+  )
+  const dismissTypeHint = () => {
+    setShowTypeHint(false)
+    dispatch(markTourSeen('intervention-type-picker'))
+  }
 
 
 
@@ -539,7 +516,7 @@ const InterventionFormView = () => {
                 />
               )}
               {isTpoUser && <View style={styles.divider} />}
-              <TourTarget id="intervention-type-picker">
+              <View>
                 <CustomDropDown
                   label={i18next.t("label.intervention_type")}
                   data={allIntervention}
@@ -550,7 +527,17 @@ const InterventionFormView = () => {
                     index: 0
                   }}
                 />
-              </TourTarget>
+                {showTypeHint && (
+                  <View style={styles.typeHint}>
+                    <Text style={styles.typeHintText}>
+                      {i18next.t('label.intervention_type_hint')}
+                    </Text>
+                    <Pressable onPress={dismissTypeHint} hitSlop={8}>
+                      <Text style={styles.typeHintAction}>{i18next.t('label.guide_got_it')}</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
               {registerForm.optionalLocation && registerForm.entire_site_selected === false ? <SelectionLocationType header={'Location Type'} labelOne={{
                 key: 'Polygon',
                 value: 'Polygon'
@@ -642,6 +629,29 @@ const styles = StyleSheet.create({
   },
   btnWrapper: {
     width: '90%',
+  },
+  typeHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: '5%',
+    marginTop: -8,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: Colors.NEW_PRIMARY + '14',
+  },
+  typeHintText: {
+    flex: 1,
+    fontFamily: Typography.FONT_FAMILY_REGULAR,
+    fontSize: 13,
+    color: Colors.TEXT_COLOR,
+  },
+  typeHintAction: {
+    marginLeft: 12,
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    fontSize: 13,
+    color: Colors.NEW_PRIMARY,
   },
   divider: {
     width: '90%',

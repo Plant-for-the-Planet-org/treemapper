@@ -34,9 +34,7 @@ const GuidedToursView = () => {
   }
 
   const confirmTour = () => {
-    // Navigation happens inside `begin`, so the modal is dismissed first:
-    // starting a tour with a modal still on screen leaves the first spotlight
-    // measuring behind it.
+    // Navigation happens inside `begin`, so the modal is dismissed first.
     setConfirmVisible(false)
     pendingTour?.begin()
   }

@@ -33,9 +33,9 @@ import MapZoomScale from './MapZoomScale'
 import SiteMapSource from './SiteMapSource'
 import MapPin from 'assets/images/svg/MapPin.svg'
 import { Colors } from 'src/utils/constants'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useInterventionTour, { useTourAction } from 'src/hooks/useInterventionTour'
-import { TOUR_TARGETS, TOUR_STEPS } from 'src/utils/tour/interventionTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 import GarminGpsButton from './GarminGpsButton'
 import { scaleSize } from 'src/utils/constants/mixins'
 import useWaterCheck from 'src/hooks/useWaterCheck'
@@ -65,17 +65,12 @@ const PointMarkerMap = (props: Props) => {
   // note on the first-fix effect below.
   const [submitting, setSubmitting] = useState(false)
   const [selectedCoordinate, setSelectedCoordinate] = useState<[number, number] | null>(null)
-  const { advanceIfOn } = useInterventionTour()
-
-  useEffect(() => {
-    if (selectedCoordinate && selectedCoordinate[0] !== 0) {
-      advanceIfOn(TOUR_STEPS.MAP_TAP)
-    }
-  }, [selectedCoordinate, advanceIfOn])
-
-  // Tapping anywhere on this tour step confirms, same as the button. Its own
-  // guards still run, so a tap before a pin is placed just shows the toast.
-  useTourAction(TOUR_STEPS.CONFIRM_LOCATION, () => checkForAccuracy())
+  // "Tap the map" until a pin is down, then "confirm the spot". Lifting the
+  // pin brings the first instruction back.
+  useGuideSignal(
+    GUIDE_FACTS.POINT_PLACED,
+    Boolean(selectedCoordinate && selectedCoordinate[0] !== 0),
+  )
   const MapBounds = useSelector((state: RootState) => state.mapBoundState)
   const { boundary } = useSelector((state: RootState) => state.sampleTree)
   const currentUserLocation = useSelector(
@@ -228,7 +223,6 @@ const PointMarkerMap = (props: Props) => {
       toast.show("Please tap your location on the map")
       return
     }
-    advanceIfOn(TOUR_STEPS.CONFIRM_LOCATION)
     if (has_sample_trees) {
       dispatch(updateSampleTreeCoordinates([selectedCoordinate]))
     } else {
@@ -351,7 +345,7 @@ const PointMarkerMap = (props: Props) => {
 
   return (
     <View style={styles.container}>
-      <TourTarget id={TOUR_TARGETS.POINT_MAP} style={styles.map}>
+      <GuideTarget id={GUIDE_TARGETS.POINT_MAP} style={styles.map}>
         <Map
           style={styles.mapFill}
           ref={mapRef}
@@ -386,7 +380,7 @@ const PointMarkerMap = (props: Props) => {
             </Marker>
           )}
         </Map>
-      </TourTarget>
+      </GuideTarget>
       <SatelliteIconWrapper low />
       <GarminGpsButton
         onFix={handleGarminFix}
@@ -398,14 +392,14 @@ const PointMarkerMap = (props: Props) => {
         bottom={scaleSize(240)}
       />
       {/* <MapZoomScale mapRef={mapRef} position="top-left" padTop={20} /> */}
-      <TourTarget id={TOUR_TARGETS.POINT_CONFIRM} style={styles.btnContainer}>
+      <GuideTarget id={GUIDE_TARGETS.POINT_CONFIRM} style={styles.btnContainer}>
         <CustomButton
           label={i18next.t('label.tree_map_marking_btn')}
           pressHandler={() => water.confirmPin(checkForAccuracy)}
           loading={submitting}
           disable={submitting || outOfBoundary || !selectedCoordinate}
         />
-      </TourTarget>
+      </GuideTarget>
       <AlertModal
         visible={alertModal}
         heading={i18next.t('label.poor_accuracy')}
@@ -433,9 +427,8 @@ const styles = StyleSheet.create({
     flex: 1,
     alignSelf: 'stretch',
   },
-  // The TourTarget wrapper takes the map's place in the flex column, so the
-  // map itself just fills the wrapper. Keeping `map` as the wrapper's style
-  // means the measured spotlight region is exactly the map's box.
+  // The GuideTarget wrapper takes the map's place in the flex column, so the
+  // map itself just fills the wrapper.
   mapFill: {
     width: '100%',
     height: '100%',

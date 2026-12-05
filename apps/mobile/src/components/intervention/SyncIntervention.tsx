@@ -27,8 +27,8 @@ import { formatRelativeTimeCustom } from 'src/utils/helpers/appHelper/dataAndTim
 import useLogManagement from 'src/hooks/realm/useLogManagement';
 import { usePostHog } from 'posthog-react-native';
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics';
-import { TourTarget } from '@wrack/react-native-tour-guide';
-import { SYNC_TOUR_TARGETS } from 'src/utils/tour/syncTour';
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
     isLoggedIn: boolean
@@ -688,11 +688,11 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
                 icon. The tour is blocked unless something is waiting to upload,
                 so this is the tile it will meet; if a sync starts underneath it
                 the step simply loses its target and centres itself. */}
-            <TourTarget id={SYNC_TOUR_TARGETS.INFO}>
+            <GuideTarget id={GUIDE_TARGETS.SYNC_INFO}>
                 <TouchableOpacity style={styles.infoIconWrapper} onPress={() => setShowSyncModal(true)}>
                     <InfoIcon width={18} height={18} />
                 </TouchableOpacity>
-            </TourTarget>
+            </GuideTarget>
         </View>
     )
 
@@ -721,7 +721,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
                 survives the tile changing between its three states. There is
                 nothing to point at when the tile is gone entirely, which is
                 why the tour entry is blocked in that case. */}
-            {tile ? <TourTarget id={SYNC_TOUR_TARGETS.TILE}>{tile}</TourTarget> : null}
+            {tile ? <GuideTarget id={GUIDE_TARGETS.SYNC_TILE}>{tile}</GuideTarget> : null}
             {renderSyncModal()}
         </View>
     )
