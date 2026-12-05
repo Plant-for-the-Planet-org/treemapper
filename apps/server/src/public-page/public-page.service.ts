@@ -18,6 +18,7 @@ import { countedInterventionFilter, publishedSiteFilter } from '../approval-boar
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 import {
   PUBLIC_PAGE_IMAGE_FILENAME,
+  storedImageOrNull,
   PUBLIC_PAGE_THEMES,
   PublicPageBlock,
   PublicPageLayouts,
@@ -34,6 +35,7 @@ import {
   sanitizePublicPageBlocks,
 } from './public-page.types';
 import { PublicPageSettingsDto } from './dto/public-page-settings.dto';
+import { isOwnCdnUrl } from '../common/validators/image-ref';
 
 /** Photos shown on the page. Enough for a 3x4 wall, small enough to stay cheap. */
 const PHOTO_LIMIT = 12;
@@ -185,7 +187,7 @@ export class PublicPageService {
       },
       organization: {
         name: projectRow.workspaceName ?? '',
-        image: projectRow.workspaceImage,
+        image: storedImageOrNull(projectRow.workspaceImage),
         primaryColor: projectRow.workspacePrimaryColor,
         secondaryColor: projectRow.workspaceSecondaryColor,
         website: projectRow.workspaceWebsite,
@@ -350,7 +352,8 @@ export class PublicPageService {
     coverImage: string | null,
   ): Promise<string | null> {
     if (coverImage) return coverImage;
-    if (projectRow.image) return projectRow.image;
+    const own = storedImageOrNull(projectRow.image);
+    if (own) return own;
 
     const rows = await this.drizzleService.db
       .select({ filename: image.filename })
@@ -363,12 +366,13 @@ export class PublicPageService {
           sql`${image.isPrivate} IS NOT TRUE`,
           isNotNull(image.filename),
           ne(image.filename, ''),
+          sql`${image.filename} !~ '[/:]'`,
         ),
       )
       .orderBy(desc(sql`${image.isPrimary} IS TRUE`), desc(image.createdAt))
       .limit(1);
 
-    return rows[0]?.filename ?? null;
+    return storedImageOrNull(rows[0]?.filename);
   }
 
   private async loadHeadline(projectId: number) {
@@ -535,7 +539,7 @@ export class PublicPageService {
         isEndangered: sourced ? row.isEndangered : null,
         pollinatorFriendly: sourced ? row.pollinatorFriendly : null,
         conservationStatus: sourced ? row.conservationStatus : null,
-        image: row.image,
+        image: storedImageOrNull(row.image),
         sourced,
       };
     });
@@ -676,7 +680,10 @@ export class PublicPageService {
    * a wall.
    */
   private async loadPhotos(projectId: number): Promise<PublicPagePhoto[]> {
-    const hasImage = (column: PgColumn) => and(isNotNull(column), ne(column, ''));
+    // The SQL test is the cheap coarse one (no slash, no colon, so never a
+    // URL); `storedImageOrNull` applies the exact rule to what comes back.
+    const hasImage = (column: PgColumn) =>
+      and(isNotNull(column), ne(column, ''), sql`${column} !~ '[/:]'`);
 
     const treePhotos = await this.drizzleService.db
       .select({
@@ -697,7 +704,7 @@ export class PublicPageService {
       .orderBy(desc(tree.createdAt))
       .limit(PHOTO_LIMIT);
 
-    const photos: PublicPagePhoto[] = treePhotos.map((row) => ({
+    const photos: PublicPagePhoto[] = treePhotos.filter((row) => storedImageOrNull(row.image)).map((row) => ({
       image: row.image as string,
       folder: 'tree',
       caption: row.caption,
@@ -724,6 +731,7 @@ export class PublicPageService {
       .limit(PHOTO_LIMIT - photos.length);
 
     for (const row of interventionPhotos) {
+      if (!storedImageOrNull(row.image)) continue;
       photos.push({
         image: row.image as string,
         folder: 'intervention',
@@ -749,6 +757,7 @@ export class PublicPageService {
       .limit(PHOTO_LIMIT - photos.length);
 
     for (const row of sitePhotos) {
+      if (!storedImageOrNull(row.image)) continue;
       photos.push({
         image: row.image as string,
         folder: 'site',
@@ -982,7 +991,9 @@ export class PublicPageService {
       return {
         initials: this.initials(full) || '?',
         name: named ? full || null : null,
-        image: named ? row.image : null,
+        // Our own uploads only. A sign-in picture (Google, Gravatar) is a
+        // third-party URL, so the page shows initials for it instead.
+        image: named ? storedImageOrNull(row.image) ?? (isOwnCdnUrl(row.image) ? row.image : null) : null,
       };
     });
 

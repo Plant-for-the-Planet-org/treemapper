@@ -136,6 +136,21 @@ export type PublicPagePhotoFolder = (typeof PUBLIC_PAGE_PHOTO_FOLDERS)[number];
 export const PUBLIC_PAGE_FIELD_PHOTO_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(jpg|jpeg|png|gif|webp)$/i;
 
 /**
+ * The stored value if it is a bare image filename, otherwise null.
+ *
+ * Image columns written by older code accept any string, so a full URL can be
+ * sitting in `project.image`, `user.image`, a tree or a gallery row. The web
+ * `cdnUrl` passes `http(s)://` values through untouched, so publishing one
+ * would put a third-party image (a tracking pixel, or a picture swapped after
+ * review) on a public page. Everything the page shows goes through here.
+ * An avatar from a social login is a URL by design; it simply is not shown
+ * here and the page falls back to initials.
+ */
+export function storedImageOrNull(value: unknown): string | null {
+  return typeof value === 'string' && PUBLIC_PAGE_FIELD_PHOTO_FILENAME.test(value) ? value : null;
+}
+
+/**
  * One photo chosen for the photos block. `caption` replaces the automatic
  * one (species, intervention type or site name) when set.
  */

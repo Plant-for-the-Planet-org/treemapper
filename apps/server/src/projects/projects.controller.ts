@@ -32,6 +32,7 @@ import { CurrentUser } from 'src/auth/current-user.decorator';
 import { User } from 'src/users/entities/user.entity';
 import { Membership } from './decorators/membership.decorator';
 import { user } from 'src/database/schema';
+import { AddProjectImageDto } from './dto/add-project-image.dto';
 
 @Controller('projects')
 export class ProjectsController {
@@ -272,7 +273,7 @@ export class ProjectsController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   addProjectImage(
-    @Body() body: { filename: string; originalName?: string; mimeType?: string },
+    @Body() body: AddProjectImageDto,
     @Membership() membership: ProjectGuardResponse,
     @CurrentUser() user: User,
   ) {

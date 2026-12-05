@@ -3,6 +3,7 @@ import { IsString, IsOptional, IsEnum, IsNumber, IsDateString, IsBoolean, IsArra
 import { Type, Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsGeoJSON } from 'src/common/decorator/validation.decorators';
+import { IsImageFilename } from 'src/common/validators/image-ref';
 
 export enum InterventionType {
   ASSISTING_SEED_RAIN = 'assisting-seed-rain',
@@ -389,11 +390,13 @@ export class UpdateInterventionDto extends PartialType(CreateInterventionDto) {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
+  @IsImageFilename({ each: true })
   allImages?: string[];
 
   @ApiPropertyOptional({ example: 'primary-image.jpg' })
   @IsOptional()
   @IsString()
+  @IsImageFilename()
   image?: string;
 
   @ApiPropertyOptional({ example: 'https://cdn.example.com/image.jpg' })
@@ -988,6 +991,7 @@ export class EditTreeDto {
 
   @IsOptional()
   @IsString()
+  @IsImageFilename()
   image?: string;
 
   @IsOptional()
@@ -1018,6 +1022,7 @@ export class AddTreeRemeasurementDto {
 
   @IsOptional()
   @IsString()
+  @IsImageFilename()
   image?: string;
 
   @IsOptional()
