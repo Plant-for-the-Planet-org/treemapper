@@ -435,7 +435,7 @@ export class ProjectsService {
       const projectData = await this.drizzleService.db
         .select()
         .from(project)
-        .where(eq(project.uid, projectUid))
+        .where(and(eq(project.uid, projectUid), isNull(project.deletedAt)))
         .then(results => {
           if (results.length === 0) throw new NotFoundException('Project not found');
           return results[0];
@@ -472,12 +472,31 @@ export class ProjectsService {
     }
   }
 
+  /**
+   * Deleted flag and status for the guard. Cached for a minute; delete and
+   * status changes drop the entry so they apply at once on this dyno.
+   */
+  async getProjectAccessState(projectUid: string): Promise<{ deleted: boolean; status: string } | null> {
+    const cached = await this.projectCacheService.getProjectState(projectUid);
+    if (cached) {
+      return cached.missing ? null : { deleted: !!cached.deleted, status: cached.status ?? 'active' };
+    }
+    const [row] = await this.drizzleService.db
+      .select({ deletedAt: project.deletedAt, status: project.status })
+      .from(project)
+      .where(eq(project.uid, projectUid))
+      .limit(1);
+    const state = row ? { deleted: row.deletedAt !== null, status: row.status } : null;
+    await this.projectCacheService.setProjectState(projectUid, state);
+    return state;
+  }
+
   async getWorkspaceAdminRoleForProject(projectUid: string, userId: number): Promise<{ projectId: number } | null> {
     try {
       const [proj] = await this.drizzleService.db
         .select({ id: project.id, workspaceId: project.workspaceId })
         .from(project)
-        .where(eq(project.uid, projectUid))
+        .where(and(eq(project.uid, projectUid), isNull(project.deletedAt)))
         .limit(1);
       if (!proj) return null;
 
@@ -524,6 +543,36 @@ export class ProjectsService {
    * On platform projects, only the workspace owner may approve/reject/review,
    * so this is the authority check used by the approval guard.
    */
+  /**
+   * Platform projects are read-only for their own owners and admins, except
+   * while the project is in review. Only a superadmin (not impersonating) or
+   * the platform workspace owner may change them at any time. The settings
+   * page has enforced this in the UI; this is the server half, so the API
+   * cannot be used to skip it (approval board included).
+   */
+  async assertCanChangePlatformSettings(
+    projectId: number,
+    membership: ProjectGuardResponse,
+    requestUser: any,
+  ): Promise<void> {
+    if (!(await this.isPlatformProject(projectId))) return;
+    if (requestUser?.type === 'superadmin' && requestUser?.impersonated !== true) return;
+    if (await this.isWorkspaceOwnerForProject(projectId, membership.userId)) return;
+
+    const [row] = await this.drizzleService.db
+      .select({ status: project.status })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .limit(1);
+    const isProjectManager = membership.role === 'owner' || membership.role === 'admin';
+    if (isProjectManager && row?.status === 'in_review' && !membership.viaWorkspaceAdmin) return;
+
+    throw new ForbiddenException({
+      message: 'This platform project is read-only. Only the platform workspace owner can change it.',
+      code: 'platform_project_read_only',
+    });
+  }
+
   async isWorkspaceOwnerForProject(projectId: number, userId: number): Promise<boolean> {
     try {
       const [member] = await this.drizzleService.db
@@ -1141,7 +1190,8 @@ export class ProjectsService {
         .from(projectInvites)
         .innerJoin(project, eq(projectInvites.projectId, project.id))
         .innerJoin(user, eq(projectInvites.invitedById, user.id))
-        .where(eq(projectInvites.token, token))
+        // An invite to a deleted project must not add anyone to it.
+        .where(and(eq(projectInvites.token, token), isNull(project.deletedAt)))
         .orderBy(desc(projectInvites.createdAt))
         .limit(1);
       if (!inviteResult.length) {
@@ -1976,7 +2026,9 @@ export class ProjectsService {
         .where(
           and(
             eq(bulkInvite.token, token),
-            eq(bulkInvite.status, 'pending') // Add status check
+            eq(bulkInvite.status, 'pending'), // Add status check
+            // A link to a deleted project must not add anyone to it.
+            isNull(project.deletedAt)
           )
         )
         .then(results => results[0] || null);
@@ -2285,7 +2337,10 @@ export class ProjectsService {
         entityUid: updatedProject.uid,
         userId,
         projectId,
-        newValues: { ...updateData },
+        // A SQL merge is not a value; log the switch itself instead.
+        newValues: typeof updateProjectDto.externalApiEnabled === 'boolean'
+          ? { ...updateData, metadata: undefined, externalApiEnabled: updateProjectDto.externalApiEnabled }
+          : { ...updateData },
         source: 'web',
       });
 
@@ -2365,6 +2420,17 @@ export class ProjectsService {
         }
       }
     });
+
+    // The external API switch lives inside metadata. Merge it in SQL so it
+    // never overwrites the rest of metadata (Impact Page settings and more),
+    // or on top of a metadata object sent in the same request.
+    if (typeof updateProjectDto.externalApiEnabled === 'boolean') {
+      const flag = { externalApi: { enabled: updateProjectDto.externalApiEnabled } };
+      updateData.metadata =
+        updateData.metadata && typeof updateData.metadata === 'object' && !Array.isArray(updateData.metadata)
+          ? { ...updateData.metadata, ...flag }
+          : sql`coalesce(${project.metadata}, '{}'::jsonb) || ${JSON.stringify(flag)}::jsonb`;
+    }
 
     // Always update the updatedAt timestamp
     updateData.updatedAt = new Date();
@@ -2590,13 +2656,19 @@ export class ProjectsService {
   async remove(membership: ProjectGuardResponse, userData: User) {
     try {
       return await this.drizzleService.db.transaction(async (tx) => {
-        await tx
+        const [deleted] = await tx
           .update(project)
           .set({
             isActive: false,
             deletedAt: new Date()
           })
-          .where(eq(project.id, membership.projectId));
+          .where(eq(project.id, membership.projectId))
+          .returning({ uid: project.uid });
+        // The guard reads this state on every request; drop it so the
+        // project stops working now, not when the cached entry expires.
+        // Invite links and the API key need nothing more: both check
+        // deletedAt on use.
+        if (deleted) await this.projectCacheService.invalidateProjectState(deleted.uid);
 
         // Find other active projects where user is a member
         const otherProjects = await tx

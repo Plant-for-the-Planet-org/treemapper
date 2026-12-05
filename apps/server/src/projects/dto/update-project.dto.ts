@@ -121,6 +121,12 @@ export class UpdateProjectDto {
   @IsBoolean()
   apiEnabled?: boolean;
 
+  // Opt-in for the unauthenticated /api/external feed. Stored at
+  // metadata.externalApi.enabled and merged in, never replacing metadata.
+  @IsOptional()
+  @IsBoolean()
+  externalApiEnabled?: boolean;
+
   @IsOptional()
   @IsString()
   image?: string;

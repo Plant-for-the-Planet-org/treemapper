@@ -232,11 +232,16 @@ export class ApprovalBoardService {
   ): Promise<InterventionReviewSummary> {
     const decisionProjectId = { value: 0 };
     const result = await this.drizzleService.db.transaction(async (tx) => {
+      // FOR UPDATE: two reviewers deciding at once used to both pass the
+      // in_review check and both write, leaving approved and rejected fields
+      // set together. Now the second waits for the first, re-reads, and is
+      // refused below.
       const [inv] = await tx
         .select()
         .from(intervention)
         .where(and(eq(intervention.uid, interventionUid), isNull(intervention.deletedAt)))
-        .limit(1);
+        .limit(1)
+        .for('update');
 
       if (!inv) throw new NotFoundException('Intervention not found');
 
@@ -1227,11 +1232,13 @@ export class ApprovalBoardService {
     expectedProjectId: number,
   ): Promise<SiteReviewSummary> {
     return this.drizzleService.db.transaction(async (tx) => {
+      // FOR UPDATE: see makeDecision; the same race applies to sites.
       const [s] = await tx
         .select()
         .from(site)
         .where(and(eq(site.uid, siteUid), isNull(site.deletedAt)))
-        .limit(1);
+        .limit(1)
+        .for('update');
 
       if (!s) throw new NotFoundException('Site not found');
 

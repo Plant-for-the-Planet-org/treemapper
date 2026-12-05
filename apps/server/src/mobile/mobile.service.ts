@@ -586,6 +586,7 @@ export class MobileService {
           projectId: intervention.projectId,
           type: intervention.type,
           status: intervention.status,
+          reviewStatus: intervention.reviewStatus,
           originalGeometry: intervention.originalGeometry,
           interventionStartDate: intervention.interventionStartDate,
         })
@@ -625,7 +626,7 @@ export class MobileService {
 
       // 3. Does a single tree already exist for this plan? (upsert)
       const [existingTree] = await this.drizzleService.db
-        .select({ id: tree.id, uid: tree.uid, hid: tree.hid })
+        .select({ id: tree.id, uid: tree.uid, hid: tree.hid, createdById: tree.createdById })
         .from(tree)
         .where(and(
           eq(tree.interventionId, interventionRow.id),
@@ -635,6 +636,37 @@ export class MobileService {
         .limit(1);
 
       this.logger.log(`[recordPlanned] step3 existingTree=${existingTree ? existingTree.id : 'none'}`);
+
+      // This route exists to turn a plan into a field record, and any
+      // contributor may do that. Once recorded it is an ordinary record, and
+      // on web only owners and admins edit those. So after the first
+      // recording, a contributor may only re-send their own tree (a retry
+      // after a lost response) and only while it is not yet approved.
+      const isPlan = interventionRow.status === 'planning';
+      const isManager = membership.role === 'owner' || membership.role === 'admin';
+      if (!isPlan && !isManager) {
+        const ownRecording = existingTree?.createdById === membership.userId;
+        if (!ownRecording || interventionRow.reviewStatus === 'approved') {
+          throw new ForbiddenException('This plan is already recorded. Ask a project admin to change it.');
+        }
+      }
+
+      // A first recording is new field data: it goes to review when the
+      // project gates mobile records, like any other mobile upload.
+      let reviewFields: Record<string, unknown> = {};
+      if (isPlan) {
+        const [projectData] = await this.drizzleService.db
+          .select({
+            approvalBoardEnabled: project.approvalBoardEnabled,
+            approvalSettings: project.approvalSettings,
+          })
+          .from(project)
+          .where(eq(project.id, membership.projectId))
+          .limit(1);
+        if (interventionRequiresApproval(projectData as any, 'mobile')) {
+          reviewFields = { reviewStatus: 'pending', submittedAt: new Date() };
+        }
+      }
 
       // 4. Resolve geometry: use what was sent, else fall back to the planned point.
       const geometry = dto.geometry ?? interventionRow.originalGeometry;
@@ -785,6 +817,7 @@ export class MobileService {
           editedAt: writeNow,
           updatedAt: writeNow,
           totalTreeCount: 1,
+          ...reviewFields,
         };
         if (dto.deviceLocation !== undefined) interventionSet.deviceLocation = dto.deviceLocation;
         if (locationValue !== undefined) {

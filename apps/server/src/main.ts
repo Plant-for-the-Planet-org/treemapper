@@ -95,6 +95,7 @@ async function bootstrap() {
           request.headers['access-control-request-headers'] || 'Content-Type, Accept',
         );
         reply.header('Access-Control-Max-Age', '86400');
+        reply.header('Access-Control-Expose-Headers', 'X-Total-Count, X-Page, X-Per-Page, X-Total-Pages');
         if (request.method === 'OPTIONS') {
           reply.code(204).send();
         }

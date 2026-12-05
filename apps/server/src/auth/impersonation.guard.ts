@@ -42,12 +42,28 @@ export class ImpersonationGuard implements CanActivate {
       throw new ForbiddenException('Authenticated user not found');
     }
 
-    if (admin.type === 'superadmin') {
+    const targetUid = request.params?.person;
+    if (!targetUid) {
       return true;
     }
 
-    const targetUid = request.params?.person;
-    if (!targetUid) {
+    const [target] = await this.drizzleService.db
+      .select({ id: user.id, type: user.type })
+      .from(user)
+      .where(or(eq(user.uid, targetUid), sql`lower(${user.email}) = lower(${targetUid})`))
+      .limit(1);
+
+    if (!target) {
+      throw new BadRequestException('Target user not found');
+    }
+
+    // Nobody impersonates a superadmin: the session would carry superadmin
+    // rights (AuthzService reads user.type by the target's id).
+    if (target.type === 'superadmin') {
+      throw new ForbiddenException('A superadmin cannot be impersonated');
+    }
+
+    if (admin.type === 'superadmin') {
       return true;
     }
 
@@ -81,18 +97,8 @@ export class ImpersonationGuard implements CanActivate {
       throw new ForbiddenException('Workspace owner or admin role required to impersonate');
     }
 
-    const [target] = await this.drizzleService.db
-      .select({ id: user.id })
-      .from(user)
-      .where(or(eq(user.uid, targetUid), sql`lower(${user.email}) = lower(${targetUid})`))
-      .limit(1);
-
-    if (!target) {
-      throw new BadRequestException('Target user not found');
-    }
-
     const [targetMembership] = await this.drizzleService.db
-      .select({ id: workspaceMember.id })
+      .select({ id: workspaceMember.id, role: workspaceMember.role })
       .from(workspaceMember)
       .where(
         and(
@@ -107,11 +113,17 @@ export class ImpersonationGuard implements CanActivate {
       throw new ForbiddenException('Target user is not a member of your workspace');
     }
 
+    // Plain members only. Impersonating the owner or another admin would let
+    // an admin act with rights equal to or above their own.
+    if (targetMembership.role !== 'member') {
+      throw new ForbiddenException('Only workspace members can be impersonated, not owners or admins');
+    }
+
     // NOTE (workspace-admin impersonation scope):
     // We intentionally allow a workspace owner/admin to impersonate a member of
     // their workspace even when that member also has access in OTHER workspaces.
-    // The only floor is the workspaceMember check above (target must be an active
-    // member of the initiator's workspace).
+    // The floor is the checks above: the target must be an active plain member
+    // of the initiator's workspace and never a superadmin.
     //
     // CAVEAT — this is FULL-ACCESS impersonation: jwt.strategy.ts swaps in the
     // target's full identity and findProjectsAndWorkspace loads ALL of the

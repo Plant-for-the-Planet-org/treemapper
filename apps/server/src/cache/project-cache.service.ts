@@ -3,6 +3,12 @@ import { CacheService } from "./cache.service";
 import { CACHE_KEYS, CACHE_TTL } from "./cache-keys";
 import { ProjectGuardResponse } from "src/projects/projects.service";
 
+export interface ProjectAccessState {
+    missing?: boolean;
+    deleted?: boolean;
+    status?: string;
+}
+
 @Injectable()
 export class ProjectCacheService {
     constructor(private cacheService: CacheService) { }
@@ -26,6 +32,27 @@ export class ProjectCacheService {
         await this.cacheService.delete(this.getUserProjectKey(`${projectId}-${userId}`));
     }
 
+
+    // Whether a project is deleted, and its status. Read by
+    // ProjectPermissionsGuard on every project request, so it is cached, but
+    // briefly: membership entries live for 50 minutes and must not keep a
+    // deleted or suspended project usable for that long.
+    private getProjectStateKey(projectUid: string): string {
+        return `projstate:${projectUid}`;
+    }
+
+    async getProjectState(projectUid: string): Promise<ProjectAccessState | null | undefined> {
+        return this.cacheService.get(this.getProjectStateKey(projectUid));
+    }
+
+    async setProjectState(projectUid: string, state: ProjectAccessState | null): Promise<void> {
+        // null (no such project) is cached too, as { missing: true }.
+        await this.cacheService.set(this.getProjectStateKey(projectUid), state ?? { missing: true }, 60 * 1000);
+    }
+
+    async invalidateProjectState(projectUid: string): Promise<void> {
+        await this.cacheService.delete(this.getProjectStateKey(projectUid));
+    }
 
     async refreshWorspaceId(workspaceUid: string, workspaceId: number): Promise<void> {
        try{

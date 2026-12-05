@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { SQL, and, countDistinct, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { SQL, and, countDistinct, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { PgColumn } from 'drizzle-orm/pg-core';
 import { DrizzleService } from '../database/drizzle.service';
 import { CacheService } from '../cache/cache.service';
@@ -14,7 +14,7 @@ import {
   user,
   workspace,
 } from '../database/schema';
-import { publishedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
+import { countedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 import {
   PUBLIC_PAGE_IMAGE_FILENAME,
@@ -306,7 +306,8 @@ export class PublicPageService {
       })
       .from(project)
       .leftJoin(workspace, eq(project.workspaceId, workspace.id))
-      .where(and(match, isNull(project.deletedAt), eq(project.isActive, true)))
+      // A suspended or disabled project leaves the public web too.
+      .where(and(match, isNull(project.deletedAt), eq(project.isActive, true), notInArray(project.status, ['suspended', 'disabled'])))
       .limit(1);
 
     if (!rows.length) {
@@ -322,7 +323,7 @@ export class PublicPageService {
   private publishedInterventions() {
     return and(
       isNull(intervention.deletedAt),
-      publishedInterventionFilter(),
+      countedInterventionFilter(),
       fieldInterventionsOnly(),
     );
   }
@@ -996,7 +997,7 @@ export class PublicPageService {
           eq(intervention.projectId, projectId),
           eq(intervention.discriminator, 'plot'),
           isNull(intervention.deletedAt),
-          publishedInterventionFilter(),
+          countedInterventionFilter(),
         ),
       );
 

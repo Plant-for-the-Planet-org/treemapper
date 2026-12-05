@@ -243,17 +243,21 @@ export class ProjectsController {
   @Patch(':id')
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
-  update(
+  async update(
     @Body() updateProjectDto: any,
     @Membership() membership: any,
+    @CurrentUser() user: User,
   ): Promise<any> {
+    await this.projectsService.assertCanChangePlatformSettings(membership.projectId, membership, user);
     return this.projectsService.updateProject(membership.projectId, updateProjectDto, membership.userId);
   }
 
   @Delete(':id')
   @ProjectRoles('owner')
   @UseGuards(ProjectPermissionsGuard)
-  remove(@Membership('id') member: ProjectGuardResponse, @CurrentUser() user) {
+  async remove(@Membership('id') member: ProjectGuardResponse, @CurrentUser() user) {
+    // Same platform rule as settings: the UI hides delete when it is locked.
+    await this.projectsService.assertCanChangePlatformSettings(member.projectId, member, user);
     return this.projectsService.remove(member, user);
   }
 

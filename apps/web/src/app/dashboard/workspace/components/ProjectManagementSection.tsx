@@ -25,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { toast } from 'react-toastify';
 import { getMyAdminWorkspaces, getWorkspaceProjectsApi, startImpersonationWork, transferProjectApi, updateProjectStatusApi } from '@shared-core/fetchApi/api.fetch';
 import { sanitizeAvatarUrl } from '@shared-core/utils/avatarUrl';
 import { useToken } from '@/context/useTokenContext';
@@ -448,7 +449,9 @@ function ProjectDetailModal({
       if (resp?.statusCode === 200) {
         window.location.replace('/');
         window.location.reload();
+        return;
       }
+      toast.error(resp?.message || 'Could not start impersonation');
     } finally {
       setImpersonating(false);
     }

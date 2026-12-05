@@ -227,7 +227,7 @@ export class TreeMatchAutomatchService {
           interventionUid: pair.interventionUid,
           trees: pair.trees,
         })),
-      });
+      }, { contributionsVerified: true });
 
       await this.drizzleService.db
         .update(treematchAutomatchRun)

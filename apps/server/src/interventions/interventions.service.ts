@@ -875,7 +875,9 @@ export class InterventionsService {
         const siteData = await this.drizzleService.db
           .select({ id: site.id })
           .from(site)
-          .where(eq(site.uid, createInterventionDto.plantProjectSite))
+          // Scoped to the project: a site uid from another project must not
+          // attach this intervention to that project's site.
+          .where(and(eq(site.uid, createInterventionDto.plantProjectSite), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
           .limit(1);
 
         if (siteData.length === 0) {
@@ -1008,6 +1010,22 @@ export class InterventionsService {
     }
   }
 
+  // Review fields for a new web plan: pending when the project gates web
+  // records, nothing otherwise.
+  private async planReviewFields(projectId: number, now: Date): Promise<Record<string, unknown>> {
+    const [projectData] = await this.drizzleService.db
+      .select({
+        approvalBoardEnabled: project.approvalBoardEnabled,
+        approvalSettings: project.approvalSettings,
+      })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .limit(1);
+    return interventionRequiresApproval(projectData as any, 'web')
+      ? { reviewStatus: 'pending', submittedAt: now }
+      : {};
+  }
+
   async createPlannedInterventionWeb(dto: any, membership: ProjectGuardResponse): Promise<any> {
     try {
       const PLANNABLE_TYPES = ['single-tree-registration', 'multi-tree-registration'];
@@ -1059,7 +1077,7 @@ export class InterventionsService {
         const siteData = await this.drizzleService.db
           .select({ id: site.id })
           .from(site)
-          .where(eq(site.uid, dto.plantProjectSite))
+          .where(and(eq(site.uid, dto.plantProjectSite), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
           .limit(1);
         if (siteData.length === 0) {
           throw new NotFoundException('Site not found');
@@ -1074,6 +1092,10 @@ export class InterventionsService {
       const totalTreeCount = dto.type === 'single-tree-registration'
         ? 1
         : transformedSpecies.reduce((sum, s) => sum + (s.speciesCount || 0), 0);
+
+      // Plans go through the approval board like any other web record. They
+      // are also left out of every total (countedInterventionFilter).
+      const reviewFields = await this.planReviewFields(membership.projectId, now);
 
       const interventionData: any = {
         uid,
@@ -1096,6 +1118,7 @@ export class InterventionsService {
         description: dto.description || null,
         totalTreeCount,
         source: 'web',
+        ...reviewFields,
       };
 
       const result = await this.drizzleService.db
@@ -1203,7 +1226,7 @@ export class InterventionsService {
         const siteData = await this.drizzleService.db
           .select({ id: site.id })
           .from(site)
-          .where(eq(site.uid, dto.plantProjectSite))
+          .where(and(eq(site.uid, dto.plantProjectSite), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
           .limit(1);
         if (siteData.length === 0) {
           throw new NotFoundException('Site not found');
@@ -1214,6 +1237,7 @@ export class InterventionsService {
       const now = new Date();
       const endDate = new Date(now);
       endDate.setFullYear(endDate.getFullYear() + 1);
+      const reviewFields = await this.planReviewFields(membership.projectId, now);
 
       const created = await this.drizzleService.db.transaction(async (tx) => {
         const out: Array<{ id: number; uid: string; hid: string; tag: string | null }> = [];
@@ -1248,6 +1272,7 @@ export class InterventionsService {
             description: dto.description || null,
             totalTreeCount: 1,
             source: 'web',
+            ...reviewFields,
           };
 
           const inserted = await tx.insert(intervention).values(interventionData).returning();

@@ -19,7 +19,7 @@ import {
   InterventionExportResponse,
 } from './dto/analytics.dto';
 import { intervention, projectMember, project, tree, user, site, interventionSpecies, scientificSpecies, projectSpecies } from '../database/schema';
-import { publishedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
+import { countedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 import { endOfDay, startOfDay } from './date-range.util';
 import { console } from 'inspector';
@@ -414,7 +414,7 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            countedInterventionFilter(),
             fieldInterventionsOnly(),
           ))
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
@@ -431,7 +431,7 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            countedInterventionFilter(),
             fieldInterventionsOnly(),
           ))
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
@@ -447,7 +447,7 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            countedInterventionFilter(),
             fieldInterventionsOnly(),
           ))
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
@@ -494,7 +494,7 @@ export class AnalyticsService {
             isNull(intervention.siteId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            countedInterventionFilter(),
           ))
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
           .orderBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`),
@@ -551,7 +551,7 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             lte(intervention.interventionStartDate, endDate),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            countedInterventionFilter(),
             fieldInterventionsOnly()
           )
         ),
@@ -596,7 +596,7 @@ export class AnalyticsService {
             isNull(intervention.siteId),
             lte(intervention.interventionStartDate, endDate),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter()
+            countedInterventionFilter()
           )
         ),
     ]);
@@ -620,7 +620,7 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           lte(intervention.interventionStartDate, endDate),
           isNull(intervention.deletedAt),
-          publishedInterventionFilter(),
+          countedInterventionFilter(),
           fieldInterventionsOnly()
         )
       );
@@ -635,7 +635,7 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           lte(intervention.interventionStartDate, endDate),
           isNull(intervention.deletedAt),
-          publishedInterventionFilter(),
+          countedInterventionFilter(),
           fieldInterventionsOnly()
         )
       );

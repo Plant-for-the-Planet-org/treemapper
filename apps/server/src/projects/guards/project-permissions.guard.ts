@@ -6,6 +6,12 @@ import { PROJECT_PERMISSIONS_KEY } from '../decorators/project-permissions.decor
 
 const PROJECT_PARAM_ALIASES = ['id', 'projectId', 'projectUid', 'uid'] as const;
 
+// A suspended or disabled project is read-only for its members. Requests are
+// judged by method: a POST that only reads (an export, say) is refused too,
+// which is the safe side for a project someone chose to suspend.
+const LOCKED_STATUSES = new Set(['suspended', 'disabled']);
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 // Resolve the project identifier from the request. Route params take priority,
 // then the body, then the query. This lets routes that carry the project id in
 // the body (e.g. POST /mobile/site) pass the guard without a :id path param.
@@ -47,6 +53,26 @@ export class ProjectPermissionsGuard implements CanActivate {
       this.logger.warn(`[ProjectGuard] DENY: project identifier missing from params=${JSON.stringify(request.params)} body=${JSON.stringify(request.body)}`);
       throw new BadRequestException('Project identifier missing from request');
     }
+    // Deleted and suspended projects. Checked before membership because the
+    // membership entry is cached for 50 minutes and knows nothing of either.
+    const state = await this.projectsService.getProjectAccessState(projectUid);
+    if (!state || state.deleted) {
+      this.logger.warn(`[ProjectGuard] DENY: project ${projectUid} missing or deleted`);
+      throw new ForbiddenException('You do not have access to this project');
+    }
+    const isRealSuperAdmin = request.user?.type === 'superadmin' && request.user?.impersonated !== true;
+    if (
+      LOCKED_STATUSES.has(state.status) &&
+      !READ_METHODS.has(String(request.method).toUpperCase()) &&
+      !isRealSuperAdmin
+    ) {
+      this.logger.warn(`[ProjectGuard] DENY: project ${projectUid} is ${state.status} (read-only)`);
+      throw new ForbiddenException({
+        message: 'This project is suspended. You can view its data, but not change it.',
+        code: 'project_read_only',
+      });
+    }
+
     let membership = await this.projectCacheService.getUserProject(projectUid, userId);
     let source = membership ? 'cache' : 'none';
     if (!membership) {

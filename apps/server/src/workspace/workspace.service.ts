@@ -497,13 +497,29 @@ export class WorkspaceService {
   async impersonationexit(userData: any) {
     try {
       await this.userCacheService.clearImpersonation(userData.auth0Id);
+      // Drop any cached row under the admin's auth0Id, so the next request
+      // loads the admin's own row and not the target's.
+      await this.userCacheService.invalidateUser({ auth0Id: userData.auth0Id });
+
+      // While impersonating, userData is the target's row. The person who
+      // exits is the admin, found by the auth0Id the token really carries.
+      const [admin] = await this.drizzle.db
+        .select({ id: user.id, uid: user.uid, email: user.email })
+        .from(user)
+        .where(eq(user.auth0Id, userData.auth0Id))
+        .limit(1);
+      const actor = admin ?? { id: userData.id, uid: userData.uid, email: userData.email };
 
       this.auditService.log('user', {
         action: 'impersonation',
         entityId: userData.id,
         entityUid: userData.uid,
-        userId: userData.id,
-        newValues: { phase: 'exit', exitedBy: userData.email },
+        userId: actor.id,
+        newValues: {
+          phase: 'exit',
+          exitedBy: actor.email,
+          ...(userData.impersonated === true ? { impersonatedEmail: userData.email } : {}),
+        },
         source: 'web',
       });
 
@@ -610,6 +626,9 @@ export class WorkspaceService {
       .returning({ id: project.id, uid: project.uid, status: project.status });
 
     if (result.length === 0) throw new NotFoundException('Project not found in this workspace');
+
+    // Suspending makes the project read-only; apply it now, not in a minute.
+    await this.projectCacheService.invalidateProjectState(result[0].uid);
 
     this.auditService.log('project', {
       action: 'update',
