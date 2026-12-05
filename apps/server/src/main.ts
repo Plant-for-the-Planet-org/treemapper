@@ -50,6 +50,30 @@ async function bootstrap() {
         (_req, body, done) => done(null, body),
       );
 
+    // Body parsing runs before any guard, so the 45 MB multipart buffer above
+    // used to be filled for any request, signed in or not, on any route. Only
+    // one route takes multipart: refuse it everywhere else, and refuse it
+    // there without a bearer token, before a byte of the body is read. The
+    // token itself is still checked by the guards afterwards.
+    const MULTIPART_ROUTE = /^\/api\/satellite-analysis\/projects\/[^/?]+\/analyses\/?(?:\?|$)/i;
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook('onRequest', async (request, reply) => {
+        const type = String(request.headers['content-type'] ?? '').toLowerCase();
+        if (!type.startsWith('multipart/')) return;
+        if (request.method !== 'POST' || !MULTIPART_ROUTE.test(request.url)) {
+          return reply.code(415).send({
+            statusCode: 415, message: 'Unsupported content type', error: null, data: null, code: 'unsupported_media_type',
+          });
+        }
+        if (!/^Bearer\s+\S+/i.test(String(request.headers.authorization ?? ''))) {
+          return reply.code(401).send({
+            statusCode: 401, message: 'Unauthorized', error: null, data: null, code: 'unauthorized',
+          });
+        }
+      });
+
     const isProduction = process.env.NODE_ENV === 'production';
     const originVerifySecret = process.env.CLOUDFLARE_ORIGIN_SECRET;
 

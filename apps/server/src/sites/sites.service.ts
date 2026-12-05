@@ -1173,12 +1173,23 @@ export class SiteService {
   }
 
   private async buildSiteGrid(siteId: number, cellSize: number): Promise<SiteGridConfig> {
+    const SITE_GRID_MAX_VERTICES = 50_000;
     const extent = await this.drizzleService.db.execute(sql`
       SELECT ST_XMin(location) AS xmin, ST_YMin(location) AS ymin,
-             ST_XMax(location) AS xmax, ST_YMax(location) AS ymax
+             ST_XMax(location) AS xmax, ST_YMax(location) AS ymax,
+             ST_NPoints(location) AS points
       FROM ${site} WHERE ${site.id} = ${siteId}
     `);
     const e = (extent as any).rows?.[0];
+    // Every cell is tested against the outline, so cost is cells x vertices.
+    // Nothing capped the vertices, and a 400k-point outline under 20k cells
+    // held a database connection for minutes.
+    if (Number(e?.points) > SITE_GRID_MAX_VERTICES) {
+      throw new BadRequestException({
+        message: `This site outline is too detailed for a grid (${Number(e.points).toLocaleString('en')} points, the limit is ${SITE_GRID_MAX_VERTICES.toLocaleString('en')}). Simplify the outline and try again.`,
+        code: 'site_grid_too_detailed',
+      });
+    }
     const xmin = Number(e?.xmin), ymin = Number(e?.ymin), xmax = Number(e?.xmax), ymax = Number(e?.ymax);
     if (![xmin, ymin, xmax, ymax].every(Number.isFinite)) {
       throw new BadRequestException({ message: 'This site has no outline to build a grid on', code: 'site_grid_no_geometry' });

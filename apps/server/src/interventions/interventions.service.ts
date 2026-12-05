@@ -158,9 +158,20 @@ export enum CaptureStatus {
   INCOMPLETE = 'incomplete',
 }
 
+function chunkRows<T>(rows: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+  return out;
+}
+
 @Injectable()
 export class InterventionsService {
   private readonly logger = new Logger(InterventionsService.name);
+
+  /** Rows one bulk upload may hold. */
+  static readonly MAX_BULK_ROWS = 5000;
+  /** Rows per INSERT; ~25 columns each keeps well under 65,535 parameters. */
+  static readonly BULK_CHUNK = 500;
 
   constructor(
     private drizzleService: DrizzleService,
@@ -1491,20 +1502,34 @@ export class InterventionsService {
     // Handle species filter - need to join with intervention species
     let speciesFilteredInterventionIds: number[] | null = null;
     if (species && species.length > 0) {
-      const speciesSubquery = await this.drizzleService.db
+      // Limited to this project's interventions. It used to scan
+      // intervention_species across every project on the platform, so one
+      // `?species=a` cost a full-table read. Terms are capped and their
+      // LIKE wildcards escaped so a value cannot widen the match.
+      const terms = (Array.isArray(species) ? species : [species])
+        .map((term) => String(term).trim().slice(0, 100))
+        .filter(Boolean)
+        .slice(0, 20)
+        .map((term) => `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+      const speciesSubquery = terms.length === 0 ? [] : await this.drizzleService.db
         .selectDistinct({ interventionId: interventionSpecies.interventionId })
         .from(interventionSpecies)
+        .innerJoin(intervention, eq(interventionSpecies.interventionId, intervention.id))
         .leftJoin(scientificSpecies, eq(interventionSpecies.scientificSpeciesId, scientificSpecies.id))
         .where(
-          or(
-            ...species.map(speciesName =>
-              or(
-                like(interventionSpecies.speciesName, `%${speciesName}%`),
-                like(scientificSpecies.scientificName, `%${speciesName}%`),
-                like(scientificSpecies.commonName, `%${speciesName}%`)
+          and(
+            eq(intervention.projectId, projectId),
+            isNull(intervention.deletedAt),
+            or(
+              ...terms.map(pattern =>
+                or(
+                  like(interventionSpecies.speciesName, pattern),
+                  like(scientificSpecies.scientificName, pattern),
+                  like(scientificSpecies.commonName, pattern)
+                )
               )
-            )
-          )
+            ),
+          ),
         );
 
       speciesFilteredInterventionIds = speciesSubquery.map(row => row.interventionId);
@@ -1861,6 +1886,16 @@ export class InterventionsService {
 
 
   async bulkInterventionUpload(createInterventionDto: CreateInterventionBulkDto[], membership: ProjectGuardResponse): Promise<any> {
+    // The body is a bare array, which the global ValidationPipe does not
+    // check, and nothing capped its length.
+    if (!Array.isArray(createInterventionDto) || createInterventionDto.length === 0) {
+      throw new BadRequestException('Send at least one intervention.');
+    }
+    if (createInterventionDto.length > InterventionsService.MAX_BULK_ROWS) {
+      throw new BadRequestException(
+        `A bulk upload can hold up to ${InterventionsService.MAX_BULK_ROWS} interventions. Split the file and upload the parts.`,
+      );
+    }
     try {
       let projectSiteId: null | number = null;
 
@@ -1869,10 +1904,16 @@ export class InterventionsService {
       }
 
       if (createInterventionDto[0].plantProjectSite) {
+        // Scoped to this project: a site uid from another project, or a
+        // deleted site, used to be accepted.
         const siteData = await this.drizzleService.db
-          .select()
+          .select({ id: site.id })
           .from(site)
-          .where(eq(site.uid, createInterventionDto[0].plantProjectSite ?? ''))
+          .where(and(
+            eq(site.uid, createInterventionDto[0].plantProjectSite ?? ''),
+            eq(site.projectId, membership.projectId),
+            isNull(site.deletedAt),
+          ))
           .limit(1);
         if (siteData.length === 0) {
           throw new NotFoundException('Site not found');
@@ -1975,26 +2016,28 @@ export class InterventionsService {
         }
       }
 
-      let finalInterventionIDMapping: any[] = [];
-      try {
-        const interventionResults = await this.drizzleService.db
-          .insert(intervention)
-          .values(transformedInterventions)
-          .returning({ id: intervention.id, uid: intervention.uid });
-
-        finalInterventionIDMapping = interventionResults.map(el => ({
-          id: el.id,
-          uid: el.uid,
-          success: true,
-          error: null
-        }));
-      } catch (error) {
-        console.log('Bulk intervention insert failed, trying individual inserts:', error);
-        const chunkResults = await this.insertInterventionChunkIndividually(transformedInterventions);
-        finalInterventionIDMapping = chunkResults;
+      // In chunks: one INSERT for thousands of rows passes Postgres's 65,535
+      // parameter limit, which used to send every upload over ~3,000 rows to
+      // the one-row-at-a-time fallback. Now only a failing chunk does.
+      const finalInterventionIDMapping: any[] = [];
+      for (const part of chunkRows(transformedInterventions, InterventionsService.BULK_CHUNK)) {
+        try {
+          const interventionResults = await this.drizzleService.db
+            .insert(intervention)
+            .values(part)
+            .returning({ id: intervention.id, uid: intervention.uid });
+          for (const el of interventionResults) {
+            finalInterventionIDMapping.push({ id: el.id, uid: el.uid, success: true, error: null });
+          }
+        } catch (error) {
+          this.logger.warn(`Bulk intervention chunk failed, inserting one by one: ${error?.message}`);
+          finalInterventionIDMapping.push(...(await this.insertInterventionChunkIndividually(part)));
+        }
       }
 
       const successfulInterventions = finalInterventionIDMapping.filter(item => item.success && item.id);
+      // Lookups by uid; `.find` inside these loops was O(n²).
+      const createdByUid = new Map<string, any>(successfulInterventions.map((row) => [row.uid, row]));
 
       if (successfulInterventions.length === 0) {
         throw new BadRequestException('No interventions were successfully created');
@@ -2002,9 +2045,7 @@ export class InterventionsService {
 
       const finalInterventionSpecies: any[] = [];
       interventionSpeciesData.forEach(speciesItem => {
-        const matchingIntervention = successfulInterventions.find(
-          intervention => intervention.uid === speciesItem.interventionUid
-        );
+        const matchingIntervention = createdByUid.get(speciesItem.interventionUid);
 
         if (matchingIntervention) {
           finalInterventionSpecies.push({
@@ -2018,29 +2059,32 @@ export class InterventionsService {
         }
       });
 
-      let interventionSpeciesResults: any[] = [];
-      if (finalInterventionSpecies.length > 0) {
+      const interventionSpeciesResults: any[] = [];
+      for (const part of chunkRows(finalInterventionSpecies, InterventionsService.BULK_CHUNK)) {
         try {
-          interventionSpeciesResults = await this.drizzleService.db
+          interventionSpeciesResults.push(...(await this.drizzleService.db
             .insert(interventionSpecies)
-            .values(finalInterventionSpecies)
-            .returning({ id: interventionSpecies.id, uid: interventionSpecies.uid, interventionId: interventionSpecies.interventionId });
+            .values(part)
+            .returning({ id: interventionSpecies.id, uid: interventionSpecies.uid, interventionId: interventionSpecies.interventionId })));
         } catch (error) {
-          console.log('Bulk species insert failed, trying individual inserts:', error);
-          interventionSpeciesResults = await this.insertSpeciesChunkIndividually(finalInterventionSpecies);
+          this.logger.warn(`Bulk species chunk failed, inserting one by one: ${error?.message}`);
+          interventionSpeciesResults.push(...(await this.insertSpeciesChunkIndividually(part)));
+        }
+      }
+      // First species row per intervention, as before.
+      const firstSpeciesByIntervention = new Map<number, any>();
+      for (const row of interventionSpeciesResults) {
+        if (row?.id && row.interventionId != null && !firstSpeciesByIntervention.has(row.interventionId)) {
+          firstSpeciesByIntervention.set(row.interventionId, row);
         }
       }
 
       const finalSingleTrees: any[] = [];
       singleTreeData.forEach(treeItem => {
-        const matchingIntervention = successfulInterventions.find(
-          intervention => intervention.uid === treeItem.interventionUid
-        );
+        const matchingIntervention = createdByUid.get(treeItem.interventionUid);
 
         if (matchingIntervention) {
-          const matchingSpecies = interventionSpeciesResults.find(
-            species => species.interventionId === matchingIntervention.id
-          );
+          const matchingSpecies = firstSpeciesByIntervention.get(matchingIntervention.id);
 
           if (matchingSpecies) {
             finalSingleTrees.push({
@@ -2066,31 +2110,40 @@ export class InterventionsService {
 
       // Insert single trees
       if (finalSingleTrees.length > 0) {
-        let insertedTrees: { id: number; uid: string }[] = [];
-        try {
-          insertedTrees = await this.drizzleService.db
-            .insert(tree)
-            .values(finalSingleTrees)
-            .returning({ id: tree.id, uid: tree.uid });
-        } catch (error) {
-          console.log('Bulk tree insert failed, trying individual inserts:', error);
-          insertedTrees = await this.insertTreeChunkIndividually(finalSingleTrees);
+        const insertedTrees: { id: number; uid: string }[] = [];
+        for (const part of chunkRows(finalSingleTrees, InterventionsService.BULK_CHUNK)) {
+          try {
+            insertedTrees.push(...(await this.drizzleService.db
+              .insert(tree)
+              .values(part)
+              .returning({ id: tree.id, uid: tree.uid })));
+          } catch (error) {
+            this.logger.warn(`Bulk tree chunk failed, inserting one by one: ${error?.message}`);
+            insertedTrees.push(...(await this.insertTreeChunkIndividually(part)));
+          }
         }
 
-        // Create planting treeRecord for each inserted tree
+        // Create planting treeRecord for each inserted tree. Matched by uid:
+        // matching by position went wrong as soon as one tree failed and the
+        // list was filtered, giving later trees their neighbour's height.
+        const treeByUid = new Map<string, any>(finalSingleTrees.map((t) => [t.uid, t]));
         const treeRecordsToInsert = insertedTrees
-          .filter(t => t.id != null)
-          .map((t, i) => ({
-            uid: generateUid('treerec'),
-            treeId: t.id,
-            recordedById: membership.userId,
-            recordType: 'planting' as const,
-            recordedAt: (() => { const d = finalSingleTrees[i]?.plantingDate ?? new Date(); return d > new Date() ? new Date() : d; })(),
-            height: finalSingleTrees[i]?.height ?? null,
-            width: finalSingleTrees[i]?.width ?? null,
-          }));
-        if (treeRecordsToInsert.length > 0) {
-          await this.drizzleService.db.insert(treeRecord).values(treeRecordsToInsert);
+          .filter(t => t?.id != null)
+          .map((t) => {
+            const source = treeByUid.get(t.uid);
+            const planted = source?.plantingDate ?? new Date();
+            return {
+              uid: generateUid('treerec'),
+              treeId: t.id,
+              recordedById: membership.userId,
+              recordType: 'planting' as const,
+              recordedAt: planted > new Date() ? new Date() : planted,
+              height: source?.height ?? null,
+              width: source?.width ?? null,
+            };
+          });
+        for (const part of chunkRows(treeRecordsToInsert, InterventionsService.BULK_CHUNK)) {
+          await this.drizzleService.db.insert(treeRecord).values(part);
         }
       }
 

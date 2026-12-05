@@ -812,7 +812,15 @@ export class MigrationService {
             entity,
             stackTrace
         });
+        // The buffer lives on a singleton and was only written out on a
+        // failure, so every successful migration left its entries behind for
+        // the life of the dyno. Write it out as it fills.
+        if (this.currentOperationLogs.length >= MigrationService.LOG_FLUSH_AT) {
+            void this.logMigration();
+        }
     }
+
+    private static readonly LOG_FLUSH_AT = 200;
 
     private async flushLogs() {
         if (this.currentOperationLogs.length > 0) {
@@ -837,13 +845,18 @@ export class MigrationService {
     }
 
     private async logMigration(): Promise<void> {
-        try {
-            if (this.currentOperationLogs.length > 0) {
-                await this.drizzleService.db.insert(migrationLog).values(this.currentOperationLogs);
-                this.flushLogs()
+        // Take the batch first: entries added while the insert is in flight
+        // belong to the next write. Clearing after the await used to drop them.
+        const batch = this.currentOperationLogs;
+        this.currentOperationLogs = [];
+        for (let i = 0; i < batch.length; i += 500) {
+            try {
+                await this.drizzleService.db.insert(migrationLog).values(batch.slice(i, i + 500));
+            } catch (error) {
+                // Dropped rather than kept: a buffer that cannot be written must
+                // not grow forever.
+                this.logger.error(`Failed to write ${Math.min(500, batch.length - i)} migration log rows: ${error.message}`);
             }
-        } catch (error) {
-            this.logger.error(`Failed to log migration: ${error.message}`);
         }
     }
 

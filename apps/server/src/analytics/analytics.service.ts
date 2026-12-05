@@ -1,5 +1,6 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from '@nestjs/common';
 import { DrizzleService } from '../database/drizzle.service';
+import { CacheService } from '../cache/cache.service';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../database/schema';
 import { eq, and, sql, desc, asc, gte, lte, isNull, count, avg, sum, isNotNull, inArray } from 'drizzle-orm';
@@ -190,8 +191,16 @@ export class AnalyticsService {
 
   constructor(
     private readonly drizzleService: DrizzleService,
+    private readonly cacheService: CacheService,
   ) {
   }
+
+  /** KPI builds in progress, so concurrent callers share one. */
+  private readonly kpiInFlight = new Map<number, Promise<ProjectKPIsResponse>>();
+  /** Short: a new record should show on the overview within half a minute. */
+  private static readonly KPI_CACHE_MS = 30 * 1000;
+  private static readonly MAX_EXPORT_INTERVENTIONS = 20_000;
+  private static readonly MAX_EXPORT_TREES = 250_000;
 
   async getPlantingOverview(dto: PlantingOverviewDto, projectId): Promise<PlantingOverviewResponse> {
     const { interval } = dto;
@@ -393,7 +402,29 @@ export class AnalyticsService {
   }
 
 
+  /**
+   * One KPI build runs 11 queries at once, against a pool of 10. It used to
+   * run on every call with no cache, so a few people refreshing the overview,
+   * or one script, could take every connection. Cached briefly and
+   * single-flighted per project.
+   */
   async getProjectKPIs(projectId: number): Promise<ProjectKPIsResponse> {
+    const key = `analytics:kpis:${projectId}`;
+    const cached = await this.cacheService.get<ProjectKPIsResponse>(key);
+    if (cached) return cached;
+    const running = this.kpiInFlight.get(projectId);
+    if (running) return running;
+    const build = this.computeProjectKPIs(projectId)
+      .then(async (result) => {
+        await this.cacheService.set(key, result, AnalyticsService.KPI_CACHE_MS);
+        return result;
+      })
+      .finally(() => this.kpiInFlight.delete(projectId));
+    this.kpiInFlight.set(projectId, build);
+    return build;
+  }
+
+  private async computeProjectKPIs(projectId: number): Promise<ProjectKPIsResponse> {
     const now = new Date();
 
     const currentMonthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
@@ -1053,7 +1084,18 @@ export class AnalyticsService {
       .leftJoin(site, eq(intervention.siteId, site.id))
       .leftJoin(user, eq(intervention.userId, user.id))
       .where(and(...baseConditions))
-      .orderBy(desc(intervention.interventionStartDate));
+      .orderBy(desc(intervention.interventionStartDate))
+      .limit(AnalyticsService.MAX_EXPORT_INTERVENTIONS + 1);
+
+    // The export is built in memory and returned in one response, and the
+    // related reads below bind every id as a parameter (Postgres stops at
+    // 65,535). Refuse a range that is too big rather than take the dyno down.
+    if (interventionsData.length > AnalyticsService.MAX_EXPORT_INTERVENTIONS) {
+      throw new BadRequestException({
+        message: `This range has more than ${AnalyticsService.MAX_EXPORT_INTERVENTIONS.toLocaleString('en')} interventions. Pick a shorter date range.`,
+        code: 'export_too_large',
+      });
+    }
 
     // Filter out null interventions and create a properly typed array
     const validInterventionsData = interventionsData.filter(
@@ -1118,7 +1160,15 @@ export class AnalyticsService {
           inArray(tree.interventionId, interventionIds),
           includeDeleted ? undefined : isNull(tree.deletedAt)
         )
-      ) : [];
+      )
+      .limit(AnalyticsService.MAX_EXPORT_TREES + 1) : [];
+
+    if (treesData.length > AnalyticsService.MAX_EXPORT_TREES) {
+      throw new BadRequestException({
+        message: `This range has more than ${AnalyticsService.MAX_EXPORT_TREES.toLocaleString('en')} trees. Pick a shorter date range.`,
+        code: 'export_too_large',
+      });
+    }
 
     // Group related data by intervention ID
     const speciesByIntervention = new Map<number, typeof speciesData>();

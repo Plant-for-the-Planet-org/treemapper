@@ -6,6 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 /** Heroku's router drops a request at 30s, so give up a little before that. */
@@ -23,11 +24,44 @@ const JOB_ID = /^[A-Za-z0-9_-]{1,64}$/;
  * otherwise spend its CPU. Users are checked here (project role), then the
  * call goes on with the key.
  */
+/** How long a job id stays tied to its project here. */
+const JOB_OWNER_TTL_MS = 24 * 60 * 60 * 1000;
+/** Counts one project may have queued or running at once. */
+const MAX_OPEN_JOBS_PER_PROJECT = 3;
+
 @Injectable()
 export class SatelliteAnalysisService {
   private readonly logger = new Logger(SatelliteAnalysisService.name);
 
+  /**
+   * jobId -> owning project. The analysis service keys jobs by id alone and
+   * knows nothing of projects, so without this an admin of any project could
+   * read, or delete, another project's count by its id. In memory like the
+   * analysis service's own job store: a restart loses both together.
+   */
+  private readonly jobs = new Map<string, { projectId: number; createdAt: number; open: boolean }>();
+
   constructor(private readonly config: ConfigService) {}
+
+  private prune(now = Date.now()) {
+    for (const [id, job] of this.jobs) {
+      if (now - job.createdAt > JOB_OWNER_TTL_MS) this.jobs.delete(id);
+    }
+  }
+
+  /** 404 unless this project started the job. */
+  private assertOwned(projectId: number, jobId: string) {
+    const job = this.jobs.get(jobId);
+    if (!job || job.projectId !== projectId) {
+      throw new NotFoundException('This analysis was not found.');
+    }
+  }
+
+  private markFromStatus(jobId: string, payload: unknown) {
+    const state = (payload as { status?: unknown } | null)?.status;
+    const job = this.jobs.get(jobId);
+    if (job && (state === 'succeeded' || state === 'failed')) job.open = false;
+  }
 
   private baseUrl(): string {
     return (this.config.get<string>('TREE_ANALYSIS_API_URL') || 'http://localhost:8000').replace(/\/+$/, '');
@@ -79,24 +113,51 @@ export class SatelliteAnalysisService {
   }
 
   /** Forward the browser's multipart body untouched (image, aoi, params). */
-  async submit(contentType: string, body: Buffer): Promise<unknown> {
+  async submit(projectId: number, contentType: string, body: Buffer): Promise<unknown> {
+    // The analysis queue is shared by every project; a handful of submits
+    // from one project used to fill it for everyone.
+    this.prune();
+    const open = [...this.jobs.values()].filter((j) => j.projectId === projectId && j.open).length;
+    if (open >= MAX_OPEN_JOBS_PER_PROJECT) {
+      throw new HttpException(
+        { message: `This project already has ${open} counts running. Wait for one to finish.`, code: 'too_many_analyses' },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const res = await this.call(
       '/v1/analyses',
-      { method: 'POST', headers: { 'Content-Type': contentType }, body: new Uint8Array(body) },
+      // A view over the same bytes. `new Uint8Array(body)` copied the whole
+      // upload, so a 45 MB image briefly took 90 MB.
+      {
+        method: 'POST',
+        headers: { 'Content-Type': contentType },
+        body: new Uint8Array(body.buffer as ArrayBuffer, body.byteOffset, body.byteLength),
+      },
       SUBMIT_TIMEOUT_MS,
     );
-    return res.json();
+    const payload = await res.json();
+    const id = (payload as { id?: unknown } | null)?.id;
+    if (typeof id === 'string' && JOB_ID.test(id)) {
+      this.jobs.set(id, { projectId, createdAt: Date.now(), open: true });
+      this.markFromStatus(id, payload);
+    }
+    return payload;
   }
 
-  async status(jobId: string): Promise<unknown> {
-    return (await this.call(this.jobPath(jobId), {}, READ_TIMEOUT_MS)).json();
+  async status(projectId: number, jobId: string): Promise<unknown> {
+    this.assertOwned(projectId, jobId);
+    const payload = await (await this.call(this.jobPath(jobId), {}, READ_TIMEOUT_MS)).json();
+    this.markFromStatus(jobId, payload);
+    return payload;
   }
 
-  async result(jobId: string): Promise<unknown> {
+  async result(projectId: number, jobId: string): Promise<unknown> {
+    this.assertOwned(projectId, jobId);
     return (await this.call(`${this.jobPath(jobId)}/result`, {}, READ_TIMEOUT_MS)).json();
   }
 
-  async overlay(jobId: string, mode: 'annotated' | 'transparent'): Promise<{ body: Buffer; contentType: string }> {
+  async overlay(projectId: number, jobId: string, mode: 'annotated' | 'transparent'): Promise<{ body: Buffer; contentType: string }> {
+    this.assertOwned(projectId, jobId);
     const res = await this.call(`${this.jobPath(jobId)}/overlay?mode=${mode}`, {}, READ_TIMEOUT_MS);
     return {
       body: Buffer.from(await res.arrayBuffer()),
@@ -104,8 +165,10 @@ export class SatelliteAnalysisService {
     };
   }
 
-  async remove(jobId: string): Promise<null> {
+  async remove(projectId: number, jobId: string): Promise<null> {
+    this.assertOwned(projectId, jobId);
     await this.call(this.jobPath(jobId), { method: 'DELETE' }, READ_TIMEOUT_MS);
+    this.jobs.delete(jobId);
     return null;
   }
 }
