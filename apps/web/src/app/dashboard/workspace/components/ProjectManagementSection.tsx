@@ -25,7 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getAllWorkspacesApi, getWorkspaceProjectsApi, startImpersonationWork, transferProjectApi, updateProjectStatusApi } from '@shared-core/fetchApi/api.fetch';
+import { getMyAdminWorkspaces, getWorkspaceProjectsApi, startImpersonationWork, transferProjectApi, updateProjectStatusApi } from '@shared-core/fetchApi/api.fetch';
 import { sanitizeAvatarUrl } from '@shared-core/utils/avatarUrl';
 import { useToken } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
@@ -211,7 +211,7 @@ const PROJECT_STATUSES: { value: 'active' | 'in_review' | 'suspended' | 'disable
   { value: 'disabled', label: 'Disabled' },
 ];
 
-type WorkspaceOption = { uid: string; name: string; slug: string; type: string };
+type WorkspaceOption = { uid: string; name: string; slug: string; type?: string };
 
 /* ─── email templates ────────────────────────────────────────────────────────── */
 
@@ -402,7 +402,10 @@ function ProjectDetailModal({
 
   useEffect(() => {
     if (!accessToken) return;
-    getAllWorkspacesApi(accessToken).then((res) => {
+    // Only workspaces the user owns or admins: that is what the transfer
+    // route requires on the destination. The full list (/workspace/all) is
+    // superadmin-only on the server.
+    getMyAdminWorkspaces(accessToken).then((res) => {
       if (Array.isArray(res?.data)) {
         setWorkspaces(res.data.filter((w: WorkspaceOption) => w.uid !== workspaceUid));
       }

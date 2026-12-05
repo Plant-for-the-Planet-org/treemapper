@@ -29,6 +29,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { assertOk } from '@/lib/apiResult'
 import PublicPageSection from './component/PublicPageSection'
 
 // ---------- Approval settings helpers ----------
@@ -944,7 +945,7 @@ const ProjectSettings = () => {
     if (!canEdit) { setNotification({ type: 'error', message: 'You do not have permission to update project location.' }); return }
     setLoading(true)
     try {
-      await updateProjectSettings(accessToken, { originalGeometry: geoData }, selectedProject.uid)
+      assertOk(await updateProjectSettings(accessToken, { originalGeometry: geoData }, selectedProject.uid), 'Failed to update project location')
       setProjectData((prev: any) => ({ ...prev, originalGeometry: geoData }))
       setNotification({ type: 'success', message: 'Project location updated successfully!' })
     } catch (error: any) {
@@ -988,7 +989,7 @@ const ProjectSettings = () => {
     setLoading(true)
     try {
       const cleanedData = prepareDataForApi(projectData)
-      await updateProjectSettings(accessToken, cleanedData, selectedProject.uid)
+      assertOk(await updateProjectSettings(accessToken, cleanedData, selectedProject.uid), 'Failed to save project settings')
       setNotification({ type: 'success', message: 'Project settings updated successfully!' })
     } catch (error: any) {
       const errorMessage = error?.response?.data?.error || error?.message || 'Failed to save project settings'

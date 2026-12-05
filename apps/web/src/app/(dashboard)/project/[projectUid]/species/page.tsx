@@ -8,6 +8,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { isApiOk } from '@/lib/apiResult';
 import { format, parseISO } from 'date-fns';
 import { useToken } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
@@ -274,6 +275,8 @@ const SpeciesManagementDashboard = () => {
   };
 
   const handleToggleFavorite = async (uid, fav, psid) => {
+    // Optimistic toggle; the snapshot puts it back if the save fails.
+    const before = { scientificSpecies, unknownSpecies, selectedSpecies };
     // Find species in both arrays
     const scientificIndex = scientificSpecies.findIndex(s => s.uid === uid);
     const unknownIndex = unknownSpecies.findIndex(s => s.uid === uid);
@@ -302,10 +305,18 @@ const SpeciesManagementDashboard = () => {
     const species = scientificSpecies.find(s => s.uid === uid) || unknownSpecies.find(s => s.uid === uid);
     const apiUid = species?._originalData?.scientificSpeciesId || uid;
 
-    await updateSpciesFav(accessToken, { fav: fav }, selectedProject.uid, psid);
+    const result = await updateSpciesFav(accessToken, { fav: fav }, selectedProject.uid, psid);
+    if (!isApiOk(result)) {
+      setScientificSpecies(before.scientificSpecies);
+      setUnknownSpecies(before.unknownSpecies);
+      setSelectedSpecies(before.selectedSpecies);
+      toast.error(result?.message || 'Could not update favourite');
+    }
   };
 
   const handleToggleDisabled = async (uid, dis, psid) => {
+    // Optimistic toggle; the snapshot puts it back if the save fails.
+    const before = { scientificSpecies, unknownSpecies, selectedSpecies };
     const scientificIndex = scientificSpecies.findIndex(s => s.uid === uid);
     const unknownIndex = unknownSpecies.findIndex(s => s.uid === uid);
 
@@ -341,7 +352,13 @@ const SpeciesManagementDashboard = () => {
     const species = scientificSpecies.find(s => s.uid === uid) || unknownSpecies.find(s => s.uid === uid);
     const apiUid = species?._originalData?.scientificSpeciesId || uid;
 
-    await updateDisbaleSpecies(accessToken, { disable: dis }, selectedProject.uid, psid);
+    const result = await updateDisbaleSpecies(accessToken, { disable: dis }, selectedProject.uid, psid);
+    if (!isApiOk(result)) {
+      setScientificSpecies(before.scientificSpecies);
+      setUnknownSpecies(before.unknownSpecies);
+      setSelectedSpecies(before.selectedSpecies);
+      toast.error(result?.message || 'Could not update species');
+    }
   };
   const handleImageUpload = (e) => {
     const file = e.target.files[0];

@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { format, parseISO } from 'date-fns'
+import { isApiOk } from '@/lib/apiResult'
 
 const BulkInvitationModal = ({ isOpen, onClose }) => {
     const [existingLinks, setExistingLinks] = useState([])
@@ -106,11 +107,20 @@ const BulkInvitationModal = ({ isOpen, onClose }) => {
         }
     }
 
+    // Remove from the list first, and put it back if the server refused: a
+    // link that still works must not look deleted.
     const deleteLink = async (id: string) => {
+        const removed = existingLinks.find(l => l.id === id)
         setExistingLinks(prev => prev.filter(l => l.id !== id))
-        setSuccess('Link deleted')
-        try { await removeInviteLink(accessToken || '', SelectedProject?.uid, id) }
-        catch { setError('Failed to delete link') }
+        let ok = false
+        try { ok = isApiOk(await removeInviteLink(accessToken || '', SelectedProject?.uid, id)) }
+        catch { ok = false }
+        if (ok) {
+            setSuccess('Link deleted')
+        } else {
+            if (removed) setExistingLinks(prev => (prev.some(l => l.id === id) ? prev : [removed, ...prev]))
+            setError('Failed to delete link')
+        }
     }
 
     const copyToClipboard = async (text: string, id: string) => {

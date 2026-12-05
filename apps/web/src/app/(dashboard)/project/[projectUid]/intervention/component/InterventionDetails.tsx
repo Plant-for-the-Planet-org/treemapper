@@ -26,6 +26,7 @@ import { Card, CardHeader, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { assertOk, isApiOk } from '@/lib/apiResult';
 import { getDisplayInterventionStatus } from '@/lib/interventionStatus';
 import { Dialog, DialogHeader, DialogContent, DialogTitle } from './ui/Dialog';
 import { EditableField } from './EditableField';
@@ -251,13 +252,16 @@ export const InterventionDetails = ({
     }));
   };
 
+  // Throws on failure so EditableField keeps the editor open instead of
+  // showing a value the server never stored.
   const handleFieldUpdate = async (field: string, value: unknown) => {
-    await editIntervention(accessToken, {
+    const result = await editIntervention(accessToken, {
       interventionUid: intervention.uid,
       prjid: selectedProject,
       field,
       value
     });
+    assertOk(result, 'Could not save the change');
     await onUpdate?.(intervention.uid, { [field]: value });
   };
 
@@ -284,7 +288,12 @@ export const InterventionDetails = ({
   };
 
   const handleDelete = async () => {
-    await deleteIntervention(accessToken, selectedProject, intervention.uid);
+    const result = await deleteIntervention(accessToken, selectedProject, intervention.uid);
+    if (!isApiOk(result)) {
+      // Keep the dialog open and the row in the list: nothing was deleted.
+      toast.error(result?.message || 'Could not delete the intervention');
+      return;
+    }
     await onDelete?.(intervention.uid);
     setShowDeleteDialog(false);
   };

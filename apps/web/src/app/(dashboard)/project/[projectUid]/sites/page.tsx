@@ -7,6 +7,7 @@ import { useToken } from '@/context/useTokenContext';
 import { getUserProjectSites, updateDashboardSite, syncSiteToTtc, setSiteGrid } from '@shared-core/fetchApi/api.fetch';
 import { parseSiteGrid } from '@/lib/siteGrid';
 import { canWriteToProject } from '@/lib/projectAccess';
+import { isApiOk } from '@/lib/apiResult';
 import { toast } from 'react-toastify';
 import { findAreaInHa } from '@/utils/geoJSON.helper';
 import { DeleteModal } from './component/DeleteModal';
@@ -154,6 +155,10 @@ const SiteManagementPage = () => {
         lastUpdate: new Date().toISOString().split('T')[0]
       };
 
+      // Optimistic: show the edit now, put the old values back if the save
+      // fails. The fetcher never throws, so the result has to be checked.
+      const previousSites = sites;
+      const previousSelected = selectedSite;
       const updatedSites = sites.map(site =>
         site.id === editedSite.id ? updatedSiteData : site
       );
@@ -170,7 +175,12 @@ const SiteManagementPage = () => {
           geoJSON: editedSite.geometry
         })
       };
-      await updateDashboardSite(accessToken, updatePayload, selectedProject?.uid, editedSite.id);
+      const result = await updateDashboardSite(accessToken, updatePayload, selectedProject?.uid, editedSite.id);
+      if (!isApiOk(result)) {
+        setSites(previousSites);
+        setSelectedSite(previousSelected);
+        toast.error(result?.message || 'Could not save the site');
+      }
     }
   };
 
