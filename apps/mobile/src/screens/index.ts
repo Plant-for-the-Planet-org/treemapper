@@ -17,6 +17,7 @@ import ManageProjectsView from './ManageProjectsView'
 import DataExplorerView from './DataExplorerView'
 import OfflineMapSelectionView from './OfflineMapSelectionView'
 import OfflineMapView from './OfflineMapView'
+import OfflineAreaView from './OfflineAreaView'
 import ReviewTreeDetails from './ReviewTreeDetails'
 import ActivityLogsView from './ActivityLogsView'
 import EditAdditionData from './EditAdditionDataView'
@@ -80,6 +81,7 @@ export default {
   InterventionPreview: InterventionPreview,
   OfflineMap: OfflineMapView,
   OfflineMapSelection: OfflineMapSelectionView,
+  OfflineArea: OfflineAreaView,
   ReviewTreeDetails: ReviewTreeDetails,
   ActivityLogs: ActivityLogsView,
   // Additional Data is retired: AdditionalDataView, MetaDataElementView,

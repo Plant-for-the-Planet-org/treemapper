@@ -20,6 +20,7 @@ import { MigrationModule } from './migrate/migrate.module.ts';
 import { ContactSupportModule } from './contact-support/contact-support.module';
 import { ApprovalBoardModule } from './approval-board/approval-board.module';
 import { ExternalModule } from './external/external.module';
+import { OfflineMapStyleModule } from './offline-map-style/offline-map-style.module';
 import { PublicPageModule } from './public-page/public-page.module';
 import { PlatformStatsModule } from './platform-stats/platform-stats.module';
 import { PublicApiModule } from './public-api/public-api.module';
@@ -55,6 +56,7 @@ import { LandmarksModule } from './landmarks/landmarks.module';
     ContactSupportModule,
     ApprovalBoardModule,
     ExternalModule,
+    OfflineMapStyleModule,
     PublicPageModule,
     PlatformStatsModule,
     PublicApiModule,

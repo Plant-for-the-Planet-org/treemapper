@@ -113,9 +113,9 @@
     "offline_tour_add_title": "Add an area",
     "offline_tour_add_desc": "Tap here to choose the piece of the map you want to keep on this phone.",
     "offline_tour_pan_title": "Frame the area",
-    "offline_tour_pan_desc": "Move and zoom the map until it shows the ground you will be working on. What you see is what gets saved, so keep it tight: a wide area is a long download.",
+    "offline_tour_pan_desc": "Move and zoom the map until the box holds the ground you will work on. Only what is inside the box is saved, so keep it tight: a big area is a long download. The size shows below.",
     "offline_tour_save_title": "Save it",
-    "offline_tour_save_desc": "Tap Save Area. It downloads now, while you still have signal, and appears in your list below when it is done.",
+    "offline_tour_save_desc": "Tap Download area and give it a name. It downloads while you still have signal, and you can watch it in your list.",
     "tour_remeasure_name": "Measure a tree again",
     "tour_remeasure_summary": "Record how a tree you planted has grown since last time.",
     "remeasure_tour_start_alert_title": "Take the remeasurement tour?",
@@ -163,6 +163,6 @@
     "guide_sync_done_title": "That is the upload tour",
     "guide_sync_done_desc": "Upload whenever you are back online. Anything marked Fix Required needs a change before it can go.",
     "guide_offline_done_title": "Saving your map",
-    "guide_offline_done_desc": "The area downloads now. It shows in your list when it is ready, and works with no signal.",
+    "guide_offline_done_desc": "Your area is downloading. When the list says Ready offline, it works with no signal.",
     "intervention_type_hint": "Choose what kind of activity this is. The form below adjusts to match."
 }

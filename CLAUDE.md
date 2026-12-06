@@ -987,6 +987,44 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
     (`src/gps/trackFilter.ts`) and keep the screen on while recording
     (`KeepScreenOn`). They record in the foreground only; patrols are the
     background-capable tracker.
+- **Offline maps download from a server-built style, never a local file.**
+  MapLibre downloads an area from a style *URL*, and on Android it fetches
+  that URL through OkHttp, which drops a `file://` URL without an error: the
+  pack sits "active" at 0% forever (iOS happens to read `file://`, so this
+  looks Android-only). Inline style JSON is not supported either. So
+  `src/offlineMap/offlineStyle.ts` sends the tile and glyph templates from the
+  two live styles to `GET /api/external/offline-map-style`
+  (`apps/server/src/offline-map-style/`), which echoes them into a minimal
+  style. Things that are easy to get wrong:
+  - **Tiles are found offline by exact URL template**, plus `tileSize` and
+    `scheme`. That is why the app sends its templates rather than the server
+    keeping a copy. Changing `EXPO_PUBLIC_OFFLINE_LINK`, the Esri URLs in
+    `mapStyleOutput.json`, or the satellite `tileSize` orphans every area
+    already saved. A new tile host must also be added to
+    `OFFLINE_STYLE_ALLOWED_HOSTS` on the server, or the style request is a 400.
+  - The server endpoint must deploy before an app build that uses it. The app
+    fetches the style once before creating a pack (`checkOfflineStyle`),
+    because a pack whose style fails to load never errors; it just waits.
+  - **One pack per area holds everything**: satellite photos, the vector
+    basemap and its label fonts. The fonts matter: without glyphs a vector tile
+    cannot finish layout, so the Map view would stay blank offline. The water
+    check (`utils/map/waterCheck.ts`) reads the same vector tiles.
+  - 256 px raster tiles are fetched one zoom deeper than the pack's zoom
+    (MapLibre rounds `z + 1`), which `tiles.ts` mirrors for its size estimate.
+    The Mapbox 6000-tile limit does not apply to `https` templates; the app
+    caps an area itself (`MAX_RASTER_TILES`).
+  - **The pack database is the catalogue**, not Realm: each area's name,
+    date and detail level ride in pack metadata (`offlineAreaStore.ts`). The
+    Realm `OfflineMap` table is legacy, read only to list and clean up what
+    the previous screen saved. That screen passed the satellite *tile*
+    template as the style URL; Esri answered with a JPEG, the "style" parsed
+    as empty, and every area it saved completed instantly with no tiles. Its
+    delete called `invalidatePack`, which re-validates and frees nothing.
+  - Progress events are lossy (iOS throttles all packs on one timer; Android
+    can drop the final "complete" if it lands within 300 ms of the last
+    event), so the store also polls status while a screen is watching.
+    Downloads do not survive an app restart on either platform; an unfinished
+    area reads "Stopped" with a Continue button rather than resuming unasked.
 - 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
   unlike web, which is English-only.
 - Crash reporting is Bugsnag; analytics is PostHog; push is OneSignal.

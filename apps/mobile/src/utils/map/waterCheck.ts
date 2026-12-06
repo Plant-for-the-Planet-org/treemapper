@@ -1,5 +1,4 @@
 import { MapRef } from '@maplibre/maplibre-react-native'
-import { File, Paths } from 'expo-file-system'
 
 // Warns when a point is marked in a water body, by asking the map itself.
 //
@@ -19,9 +18,9 @@ import { File, Paths } from 'expo-file-system'
 // block: mangroves are planted in tidal water.
 //
 // Offline it works wherever the vector tiles are on the device: the ambient
-// cache, or an offline area (OfflineMapDisplay downloads a vector pack next to
-// the satellite one for exactly this). Where no tiles exist the check answers
-// 'unknown' and stays silent rather than guessing.
+// cache, or an offline area (every area saves the vector basemap next to the
+// satellite photos, see src/offlineMap/offlineStyle.ts). Where no tiles exist
+// the check answers 'unknown' and stays silent rather than guessing.
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const BaseMapStyle = require('assets/mapStyle/mapStyleOutput.json')
@@ -95,23 +94,4 @@ export const checkPointForWater = async (
     if (__DEV__) console.warn('[waterCheck] query failed', err)
     return 'unknown'
   }
-}
-
-// Offline packs take a style *URL*, not a style object, on both platforms, so
-// the vector pack points at a small style file written to the device. Its
-// tiles use the same absolute URLs as the live map style, and the offline
-// database is keyed by tile URL, so the live map reads what the pack saved.
-export const VECTOR_PACK_MIN_ZOOM = 10
-export const VECTOR_PACK_MAX_ZOOM = 15 // the Esri source's own maxzoom; higher zooms overscale
-
-export const waterCheckStyleUrl = (): string => {
-  const style = {
-    version: 8,
-    name: 'water-check',
-    sources: { esri: ESRI_VECTOR_SOURCE },
-    layers: CHECK_LAYER_IDS.map(baseLayer).filter(Boolean),
-  }
-  const file = new File(Paths.document, 'water-check-style.json')
-  file.write(JSON.stringify(style))
-  return file.uri
 }

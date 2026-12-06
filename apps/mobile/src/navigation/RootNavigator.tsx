@@ -62,6 +62,7 @@ const RootNavigator = () => {
       <Stack.Screen name="InterventionPreview" component={Screens.InterventionPreview} />
       <Stack.Screen name="OfflineMap" component={Screens.OfflineMap} />
       <Stack.Screen name="OfflineMapSelection" component={Screens.OfflineMapSelection} />
+      <Stack.Screen name="OfflineArea" component={Screens.OfflineArea} />
       <Stack.Screen name='ReviewTreeDetails' component={Screens.ReviewTreeDetails} />
       <Stack.Screen name='ActivityLog' component={Screens.ActivityLogs} />
       {/* Additional Data is retired (AdditionalData, AdditionDataElement,

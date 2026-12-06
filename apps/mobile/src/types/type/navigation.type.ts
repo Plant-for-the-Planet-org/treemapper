@@ -1,3 +1,4 @@
+import type { LngLatBounds } from '@maplibre/maplibre-react-native'
 import { AFTER_CAPTURE, FORM_TYPE, INTERVENTION_TYPE } from './app.type'
 
 export type BottomTabParamList = {
@@ -29,7 +30,11 @@ export type RootStackParamList = {
   // to one now fails at runtime. Use Forms instead.
   AdditionalData: undefined
   OfflineMap: undefined
-  OfflineMapSelection: undefined
+  // With no params: frame a new area. `bounds` and `name` prefill it (saving
+  // an old-version area again); `legacyId` is that old area, removed once the
+  // new download starts.
+  OfflineMapSelection: { bounds?: LngLatBounds; name?: string; legacyId?: string } | undefined
+  OfflineArea: { areaId: string }
   ReviewTreeDetails: ReviewTreeDetailsView
   ActivityLog: undefined
   // Retired with Additional Data, see the note above.

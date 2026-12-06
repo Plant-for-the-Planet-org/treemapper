@@ -28,6 +28,7 @@ import SimpleMode from './user/simpleMode.json'
 import Onboarding from './user/onboarding.json'
 import Patrol from './user/patrol.json'
 import SiteGrid from './user/siteGrid.json'
+import OfflineMaps from './user/offlineMaps.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -59,4 +60,5 @@ export default {
   ...Onboarding,
   ...Patrol,
   ...SiteGrid,
+  ...OfflineMaps,
 };
