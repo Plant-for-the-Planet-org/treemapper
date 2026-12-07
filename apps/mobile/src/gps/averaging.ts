@@ -1,6 +1,7 @@
 import { POOR_ACCURACY_M } from './constants'
 import { distanceMeters } from './geo'
-import { median } from './provenance'
+import { median, roundAccuracy } from './provenance'
+import type { CornerFix } from './provenance'
 
 /**
  * Position averaging: many readings taken standing still, combined into one
@@ -111,3 +112,14 @@ export const averagePosition = (samples: AveragingSample[]): AveragedPosition | 
     moving: usable.length >= MOVING_MIN_READINGS && spreadM > Math.max(MOVING_MIN_SPREAD_M, typicalM),
   }
 }
+
+// An averaged position as a corner or crosshair point, for the screens that
+// commit the point the moment the sheet's "Use this point" is tapped
+// (boundary, site and plot centre), rather than moving a pin first.
+export const averagedFix = (result: AveragedPosition): CornerFix => ({
+  source: 'average',
+  accuracy: roundAccuracy(result.accuracy),
+  mocked: result.mocked,
+  readings: result.readings,
+  skipped: result.skipped,
+})

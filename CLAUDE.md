@@ -1033,6 +1033,14 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
     (`src/gps/trackFilter.ts`) and keep the screen on while recording
     (`KeepScreenOn`). They record in the foreground only; patrols are the
     background-capable tracker.
+  - Averaging (`src/gps/averaging.ts`, the Average button on
+    `PinAccuracyBar`) is on every screen that marks a point. On the tree and
+    planned-tree screens it moves the pin, which is then confirmed. On
+    boundary and site corners, the plot centre and plot plants there is no
+    pin, so "Use this point" commits the point at once, the way a Garmin fix
+    does, through the same path as a tapped corner (spacing rule,
+    back-at-corner-A question, draft). Corners record `source: 'average'`.
+    Plot plants have no provenance field, so theirs is not recorded.
 - **Offline maps download from a server-built style, never a local file.**
   MapLibre downloads an area from a style *URL*, and on Android it fetches
   that URL through OkHttp, which drops a `file://` URL without an error: the
@@ -1071,6 +1079,21 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
     event), so the store also polls status while a screen is watching.
     Downloads do not survive an app restart on either platform; an unfinished
     area reads "Stopped" with a Continue button rather than resuming unasked.
+- **Store reviews use the store's own card and nothing else.**
+  `components/rating/AppRatingGate.tsx` requests it through
+  `expo-store-review` right after a save (`registerRatingEvent()` in
+  `InterventionPreviewView` and `TreeRemeasurementView`), once the rule in
+  `utils/helpers/appHelper/appRating.ts` says a review is due (a week since
+  first use, several active days, a few saves, months between asks). Do not
+  add a screen of our own before it: Google's In-App Review rules forbid any
+  question before or while the card shows, naming "Do you like the app?" as
+  the example, and Apple's guideline 5.6.1 disallows custom review prompts.
+  That is why the old "Enjoying TreeMapper?" pre-prompt and the sidebar
+  "Rate the app" entry are gone. Nor may the card be fired from a button: the
+  stores cap how often it appears and never say whether it did, so a tap can
+  do nothing. Testing: an iOS dev build shows it every time, TestFlight
+  never; Android shows it only in a build installed from Play (internal
+  testing track or internal app sharing).
 - 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
   unlike web, which is English-only.
 - Crash reporting is Bugsnag; analytics is PostHog; push is OneSignal.

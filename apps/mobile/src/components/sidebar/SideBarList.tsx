@@ -17,7 +17,6 @@ import { Ionicons } from '@expo/vector-icons'
 import { SCALE_24 } from 'src/utils/constants/spacing'
 import useAnalyticsConsent from 'src/hooks/useAnalyticsConsent'
 import AnalyticsConsentModal from '../analytics/AnalyticsConsentModal'
-import useAppRating from 'src/hooks/useAppRating'
 import { useToast } from 'react-native-toast-notifications'
 import useAppMode from 'src/hooks/useAppMode'
 
@@ -31,16 +30,7 @@ const SideBarList = (props: Props) => {
   const [showFeedbackModal, setShowFeedbackModal] = useState(false)
   const [showConsentModal, setShowConsentModal] = useState(false)
   const { consent, updateConsent } = useAnalyticsConsent()
-  const { rateFromMenu } = useAppRating()
   const toast = useToast()
-
-  // The store can refuse silently: no store app, or a build that was not
-  // installed from one. Without this the entry is indistinguishable from a
-  // dead button.
-  const onPressRate = async () => {
-    const opened = await rateFromMenu()
-    if (!opened) toast.show(t('label.rating_store_unavailable'))
-  }
 
   const onChooseConsent = (choice: 'granted' | 'denied') => {
     setShowConsentModal(false)
@@ -145,13 +135,6 @@ const SideBarList = (props: Props) => {
       key: 'feedback'
     },
     {
-      label: t('label.rate_app'),
-      icon: <View style={styles.guideIconWrapper}><Ionicons name="star" size={16} color="#fff" style={{ paddingTop: 2 }} /></View>,
-      // Anyone can rate, signed in or not.
-      visible: true,
-      key: 'rate_app'
-    },
-    {
       label: "Delete Account",
       screen: 'DeleteAccount',
       icon: <View style={styles.binIconWrapper}><BinIcon width={15} height={15} fill={'#fff'} /></View>,
@@ -179,7 +162,6 @@ const SideBarList = (props: Props) => {
             key={item.key}
             onPressFeedback={() => setShowFeedbackModal(true)}
             onPressAnalyticsConsent={() => setShowConsentModal(true)}
-            onPressRate={onPressRate}
           />
         )}
       />

@@ -23,7 +23,6 @@ import Plots from './monitoringPlots/plots.json'
 import Other from './user/other.json'
 import Tour from './user/tour.json'
 import Analytics from './user/analytics.json'
-import Rating from './user/rating.json'
 import SimpleMode from './user/simpleMode.json'
 import OfflineMaps from './user/offlineMaps.json'
 export default {
@@ -52,7 +51,6 @@ export default {
   ...Other,
   ...Tour,
   ...Analytics,
-  ...Rating,
   ...SimpleMode,
   ...OfflineMaps,
 };

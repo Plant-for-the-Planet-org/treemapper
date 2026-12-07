@@ -30,6 +30,10 @@ import useFollowUser from 'src/hooks/useFollowUser'
 import AlertModal from '../common/AlertModal'
 import getUserLocation from 'src/utils/helpers/getUserLocation'
 import { CornerFix, LocationProvenance } from 'src/gps/provenance'
+import { POOR_ACCURACY_M } from 'src/gps/constants'
+import { AveragedPosition, averagedFix } from 'src/gps/averaging'
+import PinAccuracyBar from './PinAccuracyBar'
+import AveragePositionModal from './AveragePositionModal'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -68,6 +72,9 @@ const CreatePlotMapDetail = (props: Props) => {
   const centreFixRef = useRef<CornerFix | null>(null)
   // A centre waiting on the poor-accuracy question.
   const [poorCentre, setPoorCentre] = useState<{ coords: [number, number]; fix: CornerFix } | null>(null)
+  // The Average sheet, for a careful centre or plant position.
+  const [showAverage, setShowAverage] = useState(false)
+  const gpsAccuracy = useSelector((state: RootState) => state.gpsState.accuracy)
 
   useEffect(() => {
     onFollowingChange?.(followUser.following)
@@ -306,6 +313,26 @@ const CreatePlotMapDetail = (props: Props) => {
     }
   }
 
+  // Like the watch, the averaged position feeds whichever point this screen is
+  // marking, at once: the plot centre, or one plant inside the plot. A plant
+  // keeps no record of how it was measured (there is no field for it), so
+  // averaging only makes its position steadier.
+  const handleUseAverage = async (result: AveragedPosition) => {
+    setShowAverage(false)
+    if (isMarking) {
+      await setSampleMarker(result.coords)
+      return
+    }
+    const fix = averagedFix(result)
+    // Averaging leaves weak readings out, so this is rare, but a wide scatter
+    // can still give a loose result. Same question as any other weak centre.
+    if (fix.accuracy !== null && fix.accuracy >= POOR_ACCURACY_M) {
+      setPoorCentre({ coords: result.coords, fix })
+      return
+    }
+    drawPlotAt(result.coords, fix)
+  }
+
   // The record of how the centre was measured (src/gps/provenance.ts).
   const centreProvenance = (): LocationProvenance | null => {
     const fix = centreFixRef.current
@@ -313,6 +340,8 @@ const CreatePlotMapDetail = (props: Props) => {
     return {
       source: fix.source,
       accuracy: fix.accuracy,
+      readings: fix.readings,
+      skipped: fix.skipped,
       mocked: fix.mocked,
       precise: getUserLocation().precise,
       capturedAt: Date.now(),
@@ -445,6 +474,17 @@ const CreatePlotMapDetail = (props: Props) => {
       )}
       {plotCoordinates.length === 0 || isMarking ? <ActiveMarkerIcon /> : null}
       {isEdit ? <ActiveMarkerIcon /> : null}
+      {/* The same bar as the tree screen, shown while a point is being
+          marked: the centre, a new centre in edit, or a plant. With no pin
+          here, it shows the live GPS the Average sheet reads from. */}
+      {(isMarking || plotCoordinates.length === 0 || (isEdit && updatedCoords.length === 0)) && (
+        <PinAccuracyBar
+          source="gps"
+          accuracy={gpsAccuracy > 0 ? gpsAccuracy : null}
+          onAverage={() => setShowAverage(true)}
+          style={styles.pinBar}
+        />
+      )}
 
       {plotCoordinates.length > 0 && !isMarking && !isEdit ? (
         <GuideTarget id={GUIDE_TARGETS.PLOT_MAP_CONFIRM} style={styles.btnFooter}>
@@ -519,6 +559,11 @@ const CreatePlotMapDetail = (props: Props) => {
         }}
         showSecondaryButton={true}
       />
+      <AveragePositionModal
+        visible={showAverage}
+        onCancel={() => setShowAverage(false)}
+        onUse={handleUseAverage}
+      />
     </View>
   );
 }
@@ -556,6 +601,12 @@ const styles = StyleSheet.create({
     bottom: 30,
     width: '100%',
     height: scaleSize(70),
+  },
+  // Just above the marking button (scaleSize(70) tall, 30 from the bottom),
+  // centred so it clears the locate button on the right.
+  pinBar: {
+    position: 'absolute',
+    bottom: 30 + scaleSize(70) + 8,
   },
   btnWrapper: {
     flex: 1,

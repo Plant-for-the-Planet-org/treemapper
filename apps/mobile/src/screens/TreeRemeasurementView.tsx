@@ -20,7 +20,7 @@ import { DropdownData } from 'src/types/interface/app.interface'
 import { v4 as uuid } from 'uuid'
 import useInterventionManagement from 'src/hooks/realm/useInterventionManagement'
 import { useToast } from 'react-native-toast-notifications'
-import { useSelector } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import { SCALE_26, SCALE_36 } from 'src/utils/constants/spacing'
 import { AvoidSoftInput, AvoidSoftInputView } from 'react-native-avoid-softinput'
@@ -38,6 +38,7 @@ import * as ExpoImage from 'expo-image'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { guideEvent } from 'src/guide/guideStore'
+import { registerRatingEvent } from 'src/store/slice/appStateSlice'
 
 const PredefineReasons: Array<{
     label: string
@@ -81,6 +82,7 @@ const TreeRemeasurementView = () => {
     const [height, setHeight] = useState('')
     const [width, setWidth] = useState('')
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
+    const dispatch = useDispatch()
     const { addPlantHistory, checkAndUpdatePlantHistory, EditHistory } = useInterventionManagement()
     const route = useRoute<RouteProp<RootStackParamList, 'TreeRemeasurement'>>()
     const [isAlive, setIsAlive] = useState(true)
@@ -380,6 +382,9 @@ const TreeRemeasurementView = () => {
             // succeeded: a measurement held back by validation or the
             // proximity alert returns above.
             guideEvent(GUIDE_FACTS.TREE_REMEASURED)
+            // A saved remeasurement is a happy moment for the store review
+            // card, like a saved intervention. AppRatingGate decides.
+            dispatch(registerRatingEvent())
             setTimeout(async () => {
                 await checkAndUpdatePlantHistory(interventionId)
             }, 300);

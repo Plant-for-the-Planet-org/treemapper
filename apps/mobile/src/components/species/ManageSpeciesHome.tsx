@@ -44,6 +44,13 @@ const ManageSpeciesHome = (props: Props) => {
   const { isLoggedIn, userProjectSpecies } = useSelector((state: RootState) => state.appState)
   const { currentProject } = useSelector((state: RootState) => state.projectState)
   const showProjectFilter = isLoggedIn && !!currentProject.projectId
+  // Whether the list really is the project's species. The switch starts on,
+  // but it is only drawn (and only filters) when signed in with a project.
+  // Signed out, or with no project, the list is the user's own favourites, and
+  // passing the raw switch value made every card read as a project species:
+  // a tap said "Project species can't be edited here" and the remove button
+  // was hidden, with no switch on screen to turn off.
+  const showingProjectSpecies = showProjectFilter && onlyProjectSpecies
   // The species walkthrough explains this switch only where it is drawn.
   useGuideSignal(GUIDE_FACTS.SPECIES_FILTER_SHOWN, showProjectFilter)
 
@@ -113,14 +120,14 @@ const ManageSpeciesHome = (props: Props) => {
     setOnlyProjectSpecies(value)
   }
 
-  const displayedSpecies = showProjectFilter && onlyProjectSpecies
+  const displayedSpecies = showingProjectSpecies
     ? userProjectSpecies
     : userFavSpecies
   console.log('displayedSpecies', displayedSpecies)
   return (
     <FlashList
       data={displayedSpecies}
-      renderItem={({ item, index }) => renderSpecieCard(item, onlyProjectSpecies, index)}
+      renderItem={({ item, index }) => renderSpecieCard(item, showingProjectSpecies, index)}
       estimatedItemSize={cardSize}
       ListHeaderComponent={
         <ManageSpeciesHeader

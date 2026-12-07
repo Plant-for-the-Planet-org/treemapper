@@ -35,6 +35,9 @@ import useFollowUser from 'src/hooks/useFollowUser'
 import getUserLocation from 'src/utils/helpers/getUserLocation'
 import { POOR_ACCURACY_M } from 'src/gps/constants'
 import { CornerFix, LocationProvenance, summarizeCornerFixes } from 'src/gps/provenance'
+import { AveragedPosition, averagedFix } from 'src/gps/averaging'
+import PinAccuracyBar from './PinAccuracyBar'
+import AveragePositionModal from './AveragePositionModal'
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
@@ -97,6 +100,8 @@ const SiteCreationMap = (props: Props) => {
     // already chosen to carry on through this weak stretch.
     const [poorCorner, setPoorCorner] = useState<{ coordinate: [number, number]; fix: CornerFix } | null>(null)
     const poorAcceptedRef = useRef(false)
+    // The Average sheet, for one careful corner.
+    const [showAverage, setShowAverage] = useState(false)
     const gpsAccuracy = useSelector((state: RootState) => state.gpsState.accuracy)
     const restoredCoordsRef = useRef<[number, number][]>([])
     // Which project the points on screen are saved under. A site can be drawn
@@ -358,6 +363,26 @@ const SiteCreationMap = (props: Props) => {
         await commitCoordinate(coords, { source: 'garmin', accuracy: null, mocked: false, garminDevice: deviceName })
     }
 
+    // The averaged position becomes the next corner at once, like a Garmin
+    // fix: every mark here is a corner, with no pin to confirm afterwards. Same
+    // road as a tapped corner, so the spacing rule and the draft still apply.
+    const handleUseAverage = async (result: AveragedPosition) => {
+        setShowAverage(false)
+        const fix = averagedFix(result)
+        // While following, the camera is already on the person. Otherwise bring
+        // the corner into view, or it lands off screen and reads as nothing done.
+        if (!followUser.following) {
+            cameraRef.current?.easeTo({ center: result.coords, duration: 600 })
+        }
+        // Averaging leaves weak readings out, so this is rare, but a wide
+        // scatter can still give a loose result.
+        if (fix.accuracy !== null && fix.accuracy >= POOR_ACCURACY_M && !poorAcceptedRef.current) {
+            setPoorCorner({ coordinate: result.coords, fix })
+            return
+        }
+        await commitCoordinate(result.coords, fix)
+    }
+
 
     // Reports why rather than just whether, and says nothing to the user
     // itself. The caller owns the message, because it is the caller that
@@ -452,6 +477,14 @@ const SiteCreationMap = (props: Props) => {
                 }
                 bottom={scaleSize(270)}
             />
+            {/* The same bar as the tree screen. With no pin here, it shows the
+                live GPS the next corner and the Average sheet read from. */}
+            <PinAccuracyBar
+                source="gps"
+                accuracy={gpsAccuracy > 0 ? gpsAccuracy : null}
+                onAverage={() => setShowAverage(true)}
+                style={styles.pinBarSite}
+            />
             {polygonComplete && (
                 <GuideTarget id={GUIDE_TARGETS.SITE_FOOTER} style={styles.btnFooterSite}>
                     <CustomButton
@@ -527,6 +560,11 @@ const SiteCreationMap = (props: Props) => {
                 showSecondaryButton={false}
             />
             <InfoModal isVisible={showGpsInfo} toggleModal={setShowGpsInfo} />
+            <AveragePositionModal
+                visible={showAverage}
+                onCancel={() => setShowAverage(false)}
+                onUse={handleUseAverage}
+            />
         </View>
     )
 }
@@ -577,6 +615,12 @@ const styles = StyleSheet.create({
         bottom: 20,
         width: '100%',
         height: 70
+    },
+    // Just above the footer (70 tall, 20 from the bottom), centred so it
+    // clears the locate and satellite buttons on the right.
+    pinBarSite: {
+        position: 'absolute',
+        bottom: 98,
     },
     btnWrapperSite: {
         flex: 1,

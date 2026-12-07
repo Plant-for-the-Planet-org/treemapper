@@ -147,7 +147,7 @@
         "ACCESS_COARSE_LOCATION"
       ],
       "package": "org.pftp.treemapper",
-      "versionCode": 71,
+      "versionCode": 72,
       "intentFilters": [
         {
           "action": "VIEW",

@@ -2,6 +2,7 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
 import { AnalyticsConsent, AppInitialState } from 'src/types/interface/slice.interface'
 import { AppMode } from 'src/types/type/app.type'
+import { defaultRatingState, localDayKey } from 'src/utils/helpers/appHelper/appRating'
 
 const initialState: AppInitialState = {
   isLoggedIn: false,
@@ -23,12 +24,7 @@ const initialState: AppInitialState = {
   userProjectSpecies: [],
   seenTours: {},
   analyticsConsent: 'unset',
-  rating: {
-    eventCount: 0,
-    lastAskedAt: 0,
-    hasRated: false,
-    dontAskAgain: false,
-  },
+  rating: { ...defaultRatingState },
   appModeOverride: null,
 }
 
@@ -111,29 +107,30 @@ const appStateSlice = createSlice({
     setAnalyticsConsent(state, action: PayloadAction<AnalyticsConsent>) {
       state.analyticsConsent = action.payload
     },
-    // Records a "happy moment" that makes the store-rating prompt a little more
-    // likely. Never resets on its own -- the prompt logic reads the count.
+    // Records a "happy moment": a finished save. AppRatingGate watches this
+    // count and asks for a review right after it rises, if one is due.
     registerRatingEvent(state) {
-      // Older installs rehydrate without `rating`; heal it in place.
-      if (!state.rating) {
-        state.rating = { eventCount: 0, lastAskedAt: 0, hasRated: false, dontAskAgain: false }
-      }
+      // Older installs rehydrate without `rating`, or without the newer
+      // fields; heal it in place.
+      state.rating = { ...defaultRatingState, ...state.rating }
       state.rating.eventCount += 1
     },
-    // The pre-prompt was shown; stamp the time so we don't ask again too soon.
-    markRatingAsked(state) {
-      if (!state.rating) return
-      state.rating.lastAskedAt = Date.now()
+    // The app was opened (cold start or back to the foreground). Counts each
+    // calendar day once. `now` comes in so the reducer stays pure.
+    markRatingActiveDay(state, action: PayloadAction<number>) {
+      const now = action.payload
+      state.rating = { ...defaultRatingState, ...state.rating }
+      if (state.rating.firstSeenAt === 0) state.rating.firstSeenAt = now
+      const day = localDayKey(now)
+      if (state.rating.lastActiveDay !== day) {
+        state.rating.lastActiveDay = day
+        state.rating.activeDays += 1
+      }
     },
-    // The person was sent to the store. Never ask again.
-    markRated(state) {
-      if (!state.rating) return
-      state.rating.hasRated = true
-    },
-    // The person opted out. The automatic prompt never appears again.
-    setRatingDontAskAgain(state) {
-      if (!state.rating) return
-      state.rating.dontAskAgain = true
+    // The review card was requested; stamp the time so we do not ask too soon.
+    markRatingAsked(state, action: PayloadAction<number>) {
+      state.rating = { ...defaultRatingState, ...state.rating }
+      state.rating.lastAskedAt = action.payload
     },
     // null hands the choice back to the project default.
     setAppModeOverride(state, action: PayloadAction<AppMode | null>) {
@@ -145,6 +142,6 @@ const appStateSlice = createSlice({
   },
 })
 
-export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingAsked, markRated, setRatingDontAskAgain, setAppModeOverride } = appStateSlice.actions
+export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride } = appStateSlice.actions
 
 export default appStateSlice.reducer
