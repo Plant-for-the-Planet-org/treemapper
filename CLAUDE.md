@@ -527,6 +527,15 @@ requires restarting the dev server, not just a reload. **The default is the
 local server**, so check whether your `.env` actually sets this before assuming
 a preview can reach data.
 
+**Grey photo tiles in a local preview are usually not a bug.** `cdnUrl`
+builds `<NEXT_PUBLIC_CDN_BASE>/<NEXT_PUBLIC_MODE>/<folder>/<file>`, and the
+upload path uses the *uploading* server's `MODE`. Records created through a
+deployed app live under `production/`, while a local `.env` usually says
+`development`, so their photos 404 and `BlockImage` leaves the placeholder.
+Check by requesting the same file under both folders. Switching the local mode
+fixes those photos but breaks anything uploaded locally, which lands under
+`development/`.
+
 The TreeMatch screens load real data through the local server
 (`/api/treematch/projects/:uid/...`), so previewing them needs `apps/server`
 running on :3001 (the `mobile` app is never needed). The donations pane proxies
@@ -575,6 +584,205 @@ Two checklist items in the migration doc are still open, both needing a browser
 with real auth: confirming the 34 store readers against URL hydration, and the
 end-to-end runtime verify (deep links, invite join, not-found/no-access,
 impersonation exit).
+
+## Public project page
+
+A project can publish a one-page, unauthenticated summary of its work at
+`/p/:slug` (the project uid also resolves). Built on
+`feature/public-dashboard`.
+
+**Users call it the "Impact Page"; the code calls it the public page.** Every
+string a person reads (settings tab, editor, preview, product page, Swagger
+tags) says "Impact Page". Identifiers, file and folder names, URLs (`/p/`,
+`/embed/`, `/api/public-page/*`), response `code` strings and the stored
+`project.metadata.publicPage` key keep the old name on purpose: renaming them
+would break saved settings, shared links and API clients. Use "Impact Page" in
+any new copy.
+
+- **Opt in is explicit and off by default.** The switch is
+  `project.metadata.publicPage.enabled`, read through
+  `resolvePublicPageSettings` in
+  `apps/server/src/public-page/public-page.types.ts`. It is deliberately **not**
+  `project.isPublic`, which defaults to `true` on every row and would put every
+  project on the open internet on day one.
+- **Site polygons only.** `geoDetail` is pinned to `'site'` in the resolver,
+  so a stored value cannot widen what is published. Individual tree
+  coordinates are never served, and every theme prints that rule in a visible
+  caption rather than only in code.
+- **A biodiversity claim needs a source.** `scientific_species.is_native`
+  defaults to `true` and `pollinator_friendly` to `false` on every row, and
+  the enrichment columns (`conservation_status`, `carbon_sequestration`,
+  `family`, `gbif_id`, `verified_at`) are empty across all ~60k rows. So
+  `loadSpecies` nulls every biodiversity field unless the row has provenance
+  (`verified_at`, `data_source` or `gbif_id`), and publishes
+  `totals.speciesAssessed`. Blocks drop the Native and Conservation columns,
+  the badges and the summary line when that count is zero, rather than
+  printing a column default as a finding. It is a gate, not a switch: enrich
+  the table with a source and the fields reappear on their own.
+- **Published records only**: the aggregate read goes through
+  `publishedInterventionFilter` / `publishedSiteFilter` and
+  `fieldInterventionsOnly`, so nothing pending or rejected and no monitoring
+  plot reaches the page.
+- A project whose page is off answers the same 404 as one that does not
+  exist, so the endpoint cannot be used to enumerate private projects.
+- Contributor names and faces are withheld unless `showContributorNames` is
+  on **and** the user is not `isPrivate`. The server sends initials otherwise,
+  so the client cannot leak a name it was never given.
+- **The hero cover is picked in this order** (`loadCover`): the page's own
+  `publicPage.coverImage` (uploaded in Settings > Public page), then
+  `project.image`, then the "Project images" gallery (`image` table,
+  primary-marked first, then newest, never `isPrivate` rows). The middle step
+  rarely fires: nothing in the app writes `project.image`, only migrated
+  projects carry one. Gallery add/delete drops the public-page cache
+  (`dropPublicPageCache` in `projects.service.ts`, keys from
+  `publicPageCacheKeys`) and pings `/api/public-page/revalidate`, so a new
+  cover shows immediately. The photo wall is separate: tree, then
+  intervention, then site photos, never the gallery.
+- **Custom images are filenames, never URLs.** The cover and the `image`
+  block (repeatable, uploaded from the layout editor) store only the bare
+  filename the presign upload returns, in the `project` folder, and it must
+  match `PUBLIC_PAGE_IMAGE_FILENAME` (`<ms timestamp>-<random>.<ext>`, raster
+  types a browser can show; HEIC is refused). This is a security boundary:
+  `cdnUrl` passes any `http(s)://` value straight through, so a free string
+  would let a stored layout point a public page at any image on the internet.
+  The rule is enforced three times - the DTO on save, the sanitizer and
+  resolver on read, and `ImageBlock` on render - and
+  `apps/server/scripts/public-page-image-check.ts` covers the first two.
+  Keep the regex mirrored in `apps/web/src/components/public-page/types.ts`.
+  An upload is not a publish: the file goes to storage when chosen, but only a
+  layout or settings save puts its name on the page.
+- **The photos block can be given a chosen set** ("Choose photos" in the
+  editor): up to 12 `{ folder, image, caption? }` picks in the block's
+  `content.photos`, from `GET /api/projects/:id/public-page/photos` (owner or
+  admin; published tree, intervention and site photos plus non-private gallery
+  images, paged) or uploaded on the spot. A stored pick is only a claim:
+  `resolvePhotoPicks` re-checks every field-photo pick against the project's
+  own published, not-deleted records each time the page is built and returns
+  the survivors as `photoPicks`, so a photo from another project, or one whose
+  record was later deleted or rejected, simply does not show. With no
+  surviving picks the block falls back to the newest photos. Field-photo
+  names follow the looser `PUBLIC_PAGE_FIELD_PHOTO_FILENAME` (migrated
+  records use older naming); `project` uploads keep the strict rule. The
+  folder decides the rule, so the DTO uses one custom validator over the pick:
+  `@ValidateIf` would switch off *every* validator on the property, not just
+  one.
+- **Do not run a bounded-repeat regex over a large table in Postgres.**
+  `image ~* '...{0,200}...'` on the ~45k-row `tree` table cost ~2s per call
+  (the planner filtered before the project join); `*` plus a
+  `length(...) <= n` check matched the same rows in ~30ms. The photo list uses
+  the coarse SQL form and then applies the exact JS rule to what comes back.
+
+**Server**: `apps/server/src/public-page/`. `GET /api/public-page/:slugOrUid`
+is `@Public()`, IP-rate-limited to 60/min, envelope-wrapped, cached 5 minutes.
+Misses are negative-cached for 60s (most traffic to a public endpoint is for
+pages that do not exist, and each miss would otherwise cost a project lookup),
+and this is the one enveloped route that answers a real HTTP 404 with the 404
+envelope rather than HTTP 200: a CDN must not cache "not found" as a success.
+Hits carry `Cache-Control: public, max-age=60, s-maxage=300,
+stale-while-revalidate=600`; misses `max-age=15, s-maxage=60`, so a page that
+was just switched on appears through a CDN within a minute.
+`GET`/`PATCH /api/projects/:id/public-page/settings` is owner-or-admin and
+merges into `metadata` rather than replacing it. The settings controller is
+separate from the public one on purpose: that class carries a class-level
+`@Public()`. `apps/server/scripts/public-page-smoke.ts` builds the full
+payload for any project read-only (no flag flip, no cache) and prints a
+summary per section - the quickest way to see what a project's page would
+hold. `scripts/` is excluded in `tsconfig.build.json`; keep it that way or
+`nest build` shifts its dist layout and `node dist/main` breaks.
+
+The three cache layers tier up: Nest in-memory (5 min) -> CDN via the headers
+above -> Next ISR, which statically regenerates `/p/[slug]` and its three file
+routes every 5 minutes. A settings save also POSTs
+`/api/public-page/revalidate` (unauthenticated on purpose: it can only ask
+Next to rebuild a `/p` path, and the backend cache absorbs the rebuild), so
+enable/disable/theme changes show immediately instead of on the next timer.
+
+**Web**: `apps/web/src/components/public-page/` plus `app/p/[slug]/`. The
+architecture is one data payload and four skins:
+
+- `themes.ts` is the whole theme system. A theme is a token set, an ordered
+  block list and a copy tone, nothing else. Adding a fifth theme is an entry
+  in `THEMES`, with no new markup.
+- `blocks/` holds the shared components. Every theme uses the same ones and
+  they branch only on `spec.variant` where the layout, not the styling,
+  genuinely differs. `blocks/index.ts` is the registry; themes name blocks by
+  id and never import one.
+- `copy.ts` holds the wording per tone (`formal` / `warm` / `simple`).
+  `resolveCopy` flattens it to plain strings before rendering: blocks do not
+  call functions, and functions cannot cross the server/client boundary
+  anyway.
+- Styling is `--pp-*` custom properties set on the page wrapper. The page must
+  not inherit the app's `--radius: 0` or its fonts, so it declares its own
+  scale and loads its own faces (`fonts.ts`), attaching only the variables the
+  chosen theme lists.
+- Only two client components: the map and the share buttons. The share buttons
+  take four plain strings, not the payload. An earlier version passed the
+  whole copy object and serialised every heading on the page into the HTML,
+  including ones its theme never rendered.
+- **Previews are protected and live outside `/p/`.** `/preview/:projectUid/:theme`
+  renders any of the four themes, including for a page that is not published,
+  which is exactly why it must not be served by the open endpoint. It is a
+  client component so it can send the bearer token, and its data comes from
+  `GET /api/projects/:id/public-page/preview`, owner or admin behind
+  `ProjectPermissionsGuard`. It takes a project **uid**, not a slug, because
+  the guard resolves membership by uid. Unauthenticated, the server renders
+  only a spinner: no project name and no figures reach the HTML. `robots.ts`
+  disallows `/preview/` in production and the route sets its own `noindex`.
+  Do not move it back under `/p/`: that namespace is public and the preview
+  ignores the `enabled` flag.
+- `sites.geojson` and `data.json` route handlers re-serve exactly what the
+  page was rendered from.
+
+**Arranging the page.** A theme's block list is the default, not the ceiling. A
+project can save its own order per theme in
+`project.metadata.publicPage.layouts[theme]`; `resolveLayout` in
+`components/public-page/layout.ts` picks the saved list or falls back to the
+theme's own. Three rules hold it together:
+
+- **An override, never a copy.** A project that has arranged nothing stores
+  nothing and keeps following its theme as the theme improves. Saving an
+  arrangement that happens to match the theme *clears* the override rather than
+  pinning today's version of it (`matchesDefault` in `layout.ts`).
+- **Per theme.** A block's variant is a theme decision (`numbers` is `display`
+  in Story and `rules` in Report) and Full splits its blocks across two
+  surfaces, so one shared order could carry neither.
+- **Bad data falls back, it never blanks.** Both sides clean a stored layout
+  instead of trusting it: `sanitizePublicPageBlocks` on the server,
+  `resolveLayout` on the web. An unknown block id is dropped, a repeated key
+  reassigned, text trimmed to length, and a layout left with nothing in it is
+  discarded so the theme default renders.
+
+The editor **is** the preview (`components/public-page/editor/`), reached from
+`/preview/:projectUid/:theme`. `PublicProjectPageView` takes an optional
+`blocks` list and a `wrapBlock` callback, and that pair is the entire seam: the
+editor puts a toolbar around each real block rather than drawing a stand-in, so
+what is arranged is the page a visitor gets. Two things in there are
+deliberate and will look like omissions. Nothing moves during a drag -- these
+blocks are hundreds of pixels tall, so a drop line marks the landing place and
+the page reflows once, on drop -- and a block's own content takes no pointer
+events while editing, or the map pans under the cursor and links navigate
+away mid-drag. Saving `layouts: { <theme>: null }` resets that theme.
+
+Two blocks exist for arranging rather than for any theme default: `timeline`
+(the quarterly chart, which the Work block still shows inline in its `split`
+variant through a shared `TimelineChart`, so there is one copy of it) and
+`text`, the only block whose words a person types. That text is plain, rendered
+as text nodes, length-capped by the server, and travels *inside* the layout, so
+there is no second place page copy can live.
+
+**Previewing without the backend**: set `PUBLIC_PAGE_SAMPLE=true` with
+`NODE_ENV=development` and `fetchPublicPage` returns the fixture in
+`components/public-page/sample.ts` instead of calling the API. Double gated so
+it cannot reach a deployed build. Every figure in it is invented; do not put it
+in front of a partner.
+
+**Turning it on**: project settings, "Public page" tab
+(`settings/component/PublicPageSection.tsx`, owner or admin). The enable
+switch asks for confirmation and lists what becomes visible; theme and
+contributor names save immediately because neither publishes anything new.
+Each theme card links to its preview at `/preview/:projectUid/:theme`, which
+works whether or not the page is live and is also where the blocks are
+arranged.
 
 ## Mobile app architecture
 
@@ -664,33 +872,26 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   The metadata card lists every public entry plus the private ones the user
   typed here (`elementType: 'metaData'`); private form answers stay with the
   form that collected them rather than being repeated on every preview.
-- **Guided tours: add one in two files.** `@wrack/react-native-tour-guide`
-  drives eight walkthroughs -- Single Tree, Multiple Trees, Manage Species,
-  Monitoring Plot, Create Site, Remeasure a Tree, Upload/Fix Required and
-  Offline Maps -- all listed on the "Show me how" screen (`GuidedToursView`),
-  which the side drawer opens. That screen knows about no individual tour: it renders
-  `hooks/useTourCatalog.ts` and calls each entry's own `begin`, which navigates
-  to the screen the first spotlight sits on. An entry can also set
-  `blockedReason` and the row greys out, which is how the plot and site tours
-  refuse to start with no project rather than stalling halfway. A new tour is its
-  steps under `utils/tour/` plus one catalogue entry; the screen and the drawer
-  stay untouched. The machinery they all
-  share is `hooks/useTourController.ts`. Five rules the library and the layout
-  enforce the hard way: an `interactive` step needs
-  `overlayMode: 'inline'` or the overlay swallows the tap; a `<TourTarget>` id
-  must be unique on screen, so only the first row of a list ever registers one;
-  a step that hides Next *and* gates on `completed` leaves Skip as the only
-  exit if its target never mounts; a `<TourTarget>` renders a plain `View`, so
-  wrapping a child with a percentage width inside a centred column needs the
-  width put on the wrapper (`tourFill` in `ManageSpeciesView`,
-  `TreeRemeasurementView`, `InterventionCard`); and only one tour is active at
-  a time, which is why the one-step hint in `InterventionFormView` is guarded
-  on `useTourGuide().isActive` -- starting it during a walkthrough would
-  replace it with no way back. A tour that teaches existing data rather than
-  creating some (upload, remeasurement) sets `blockedReason` from a Realm count
-  instead of starting and stalling. A tour spanning screens cannot count
-  `nextStep()` calls, because the user can always press back -- each screen
-  declares the steps it owns and the tour re-syncs forward on focus.
+- **Guided tours are a card, not an overlay.** "Show me how" (`GuidedToursView`,
+  from the side drawer) lists eight walkthroughs from `hooks/useTourCatalog.ts`;
+  each entry's `begin` navigates and calls `startGuide`. The steps are data in
+  `src/guide/guides.ts`, the state is `src/guide/guideStore.ts`, and the only UI
+  is `components/guide/GuideCard.tsx` (mounted once in `App.tsx`, above the
+  navigator) plus `GuideTarget`, which draws a ring around its own children.
+  Nothing blocks a touch, so the user does the real thing and the card follows.
+  **The step shown is derived, never counted**: the first step whose `screens`
+  holds the focused route (fed by `NavigationContainer.onStateChange`), whose
+  `showWhen` holds and whose `doneWhen` does not. Screens report conditions with
+  `useGuideSignal` (live state, cleared on unmount: "a pin is placed") or
+  `guideEvent` (one-shot: "the intervention was saved"). So back, abandoning
+  halfway and detours all land on the right instruction, and `stopGuide`
+  leaves nothing behind, because screens hold no walkthrough state. Action
+  steps have no Next button on purpose; only explain-only steps
+  (`acknowledge`) get "Got it". A step that should advance needs a condition
+  from the screen, not a button. `@wrack/react-native-tour-guide` replaced this
+  before: it put a press-blocking overlay over everything but a spotlight hole
+  and kept its own step counter, which is what made actions fail and the text
+  drift from the screen. It is no longer imported.
 - **Garmin GPS: the JS half is built, the native half is not.** A Garmin
   device tile sits on every map that captures a coordinate (`PointMarkerMap`,
   `PolygonMarkerMap`, `SiteCreationMap`, `CreatePlotMapDetail`,
@@ -736,9 +937,94 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   the SDK cannot see Garmin Connect on Android 11+ and fails as "service
   unavailable"); iOS needs a framework downloaded by hand from Garmin's
   developer portal plus the Garmin Connect URL-scheme handoff, so it is not a
-  package install. Nothing is persisted today: the quality and the fact that a
-  point came from a watch are shown and then dropped, so after the fact a
-  Garmin coordinate looks exactly like a phone one.
+  package install. Provenance is kept: `garminMetaData.ts` writes private
+  "GPS Source" / "GPS Quality" entries on the intervention (on confirm for a
+  tree point, as each corner is taken for a boundary); see the GPS entry below.
+- **GPS: one watch, one set of limits, and a record of how each point was
+  taken.** `useLocationPermission` owns the only expo-location watch
+  (refcounted through `track: true`). The store keeps a converged "best
+  recent" fix; `subscribeToLiveFixes` hands every raw reading to averaging and
+  to the walked boundary. `src/gps/constants.ts` holds the limits the tile, the
+  warnings, the track filter and averaging all read (green under 10 m, poor at
+  30 m). Things that are easy to get wrong:
+  - The store's `last_fix_at` is the phone's *receive* time, not the fix time.
+    Android's fix time comes from the satellites, and a drifted clock (or the
+    GNSS week-rollover bug) made every reading look stale.
+  - On the tree screen a GPS pin follows the best recent reading until the user
+    taps, averages or takes a Garmin fix, and the poor-accuracy check judges
+    the pin, not the header. A pin dropped once on the first fix used to be
+    saved under a later, better header figure.
+  - Provenance is written on confirm into `meta_data.app.location`
+    (structured) plus private "GPS Source" / "GPS Accuracy" entries. Sites
+    (`metadata.app.location`, through CreateSiteDto's existing `metadata`) and
+    plots (`meta_data.app.location`, synced as the plot's metadata) use the
+    same place, so one reader covers all three.
+    `InterventionPreviewView.setupMetaData` must merge `app`, never replace it.
+    Per-tree accuracy is the tree's `location_accuracy` and syncs as
+    `metadata.app.locationAccuracy`, which the server copies into
+    `tree.accuracy` (`apps/server/src/mobile/location-accuracy.ts`). Do not
+    make it a top-level field: the planned-tree endpoint validates with
+    `forbidNonWhitelisted`, any server older than the field would answer 400,
+    and the app quarantines a record on any 4xx.
+  - Use `components/map/AccurateUserLocation`, not `<UserLocation accuracy />`.
+    The library draws the circle at a fixed 100 points per metre at zoom 22,
+    ignoring latitude; the true figure is about 54 at the equator, so the
+    circle was roughly twice too large in the tropics.
+  - On Android, Maplibre runs on the `google` location engine (an option of
+    its config plugin in `app.json`), so the blue dot and expo-location both
+    come from the fused provider. Changing it needs a native rebuild.
+  - Crosshair screens (intervention boundary, site, plot) follow the user
+    through `hooks/useFollowUser.ts`: Maplibre's native camera tracking, which
+    both platforms end on a pan and report through
+    `onTrackUserLocationChange` (null = stopped); the locate button resumes it.
+    While following, a point is the latest live reading, not the map centre.
+    Stop following before any imperative camera move (fitBounds, a Garmin
+    fix, the walk's own `course` mode), or tracking pulls the camera back.
+  - "Am I at this tree?" (remeasurement) is `src/gps/proximity.ts`: 20 m plus
+    the phone's and the tree's errors combined, capped at 30 m, and "unsure"
+    rather than "far" when the reading is too weak or old to say.
+  - Walked boundaries drop weak readings, jitter and jumps
+    (`src/gps/trackFilter.ts`) and keep the screen on while recording
+    (`KeepScreenOn`). They record in the foreground only; patrols are the
+    background-capable tracker.
+- **Offline maps download from a server-built style, never a local file.**
+  MapLibre downloads an area from a style *URL*, and on Android it fetches
+  that URL through OkHttp, which drops a `file://` URL without an error: the
+  pack sits "active" at 0% forever (iOS happens to read `file://`, so this
+  looks Android-only). Inline style JSON is not supported either. So
+  `src/offlineMap/offlineStyle.ts` sends the tile and glyph templates from the
+  two live styles to `GET /api/external/offline-map-style`
+  (`apps/server/src/offline-map-style/`), which echoes them into a minimal
+  style. Things that are easy to get wrong:
+  - **Tiles are found offline by exact URL template**, plus `tileSize` and
+    `scheme`. That is why the app sends its templates rather than the server
+    keeping a copy. Changing `EXPO_PUBLIC_OFFLINE_LINK`, the Esri URLs in
+    `mapStyleOutput.json`, or the satellite `tileSize` orphans every area
+    already saved. A new tile host must also be added to
+    `OFFLINE_STYLE_ALLOWED_HOSTS` on the server, or the style request is a 400.
+  - The server endpoint must deploy before an app build that uses it. The app
+    fetches the style once before creating a pack (`checkOfflineStyle`),
+    because a pack whose style fails to load never errors; it just waits.
+  - **One pack per area holds everything**: satellite photos, the vector
+    basemap and its label fonts. The fonts matter: without glyphs a vector tile
+    cannot finish layout, so the Map view would stay blank offline. The water
+    check (`utils/map/waterCheck.ts`) reads the same vector tiles.
+  - 256 px raster tiles are fetched one zoom deeper than the pack's zoom
+    (MapLibre rounds `z + 1`), which `tiles.ts` mirrors for its size estimate.
+    The Mapbox 6000-tile limit does not apply to `https` templates; the app
+    caps an area itself (`MAX_RASTER_TILES`).
+  - **The pack database is the catalogue**, not Realm: each area's name,
+    date and detail level ride in pack metadata (`offlineAreaStore.ts`). The
+    Realm `OfflineMap` table is legacy, read only to list and clean up what
+    the previous screen saved. That screen passed the satellite *tile*
+    template as the style URL; Esri answered with a JPEG, the "style" parsed
+    as empty, and every area it saved completed instantly with no tiles. Its
+    delete called `invalidatePack`, which re-validates and frees nothing.
+  - Progress events are lossy (iOS throttles all packs on one timer; Android
+    can drop the final "complete" if it lands within 300 ms of the last
+    event), so the store also polls status while a screen is watching.
+    Downloads do not survive an app restart on either platform; an unfinished
+    area reads "Stopped" with a Continue button rather than resuming unasked.
 - 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
   unlike web, which is English-only.
 - Crash reporting is Bugsnag; analytics is PostHog; push is OneSignal.

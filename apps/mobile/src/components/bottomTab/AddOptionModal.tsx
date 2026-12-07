@@ -26,21 +26,18 @@ import MultipleTreeIcon from 'assets/images/svg/MultipleTreeIcon.svg'
 import Intervention from 'assets/images/svg/InterventionIcon.svg'
 import ChartIcon from 'assets/images/svg/ChartIcon.svg'
 import CrossArrow from 'assets/images/svg/CrossArrowIcon.svg'
+import PatrolIcon from 'assets/images/svg/PatrolIcon.svg'
 import { useToast } from 'react-native-toast-notifications'
 import { useDispatch, useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import EyeIcon from 'assets/images/svg/EyeIcon.svg'
 import { updateProjectModal } from 'src/store/slice/displayMapSlice'
 import useLocationPermission from 'src/hooks/useLocationPermission'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useInterventionTour, { useTourAction } from 'src/hooks/useInterventionTour'
-import { TOUR_TARGETS, TOUR_STEPS } from 'src/utils/tour/interventionTour'
-import useMonitoringPlotTour from 'src/hooks/useMonitoringPlotTour'
-import { PLOT_TOUR_STEPS, PLOT_TOUR_TARGETS } from 'src/utils/tour/monitoringPlotTour'
-import useCreateSiteTour from 'src/hooks/useCreateSiteTour'
-import { SITE_TOUR_STEPS, SITE_TOUR_TARGETS } from 'src/utils/tour/createSiteTour'
-import useMultiTreeTour from 'src/hooks/useMultiTreeTour'
-import { MULTI_TOUR_STEPS, MULTI_TOUR_TARGETS } from 'src/utils/tour/multiTreeTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
+import useAppMode from 'src/hooks/useAppMode'
+import { useQuery } from '@realm/react'
+import { RealmSchema } from 'src/types/enum/db.enum'
 
 
 interface Props {
@@ -57,10 +54,24 @@ const AddOptionModal = (props: Props) => {
   const userType = useSelector((state: RootState) => state.userState.type)
   const GPSLocation = useSelector((state: RootState) => state.gpsState.user_location)
   const showPlotFeature = useSelector((state: RootState) => state.userState.showPlotFeature)
-  const { advanceIfOn } = useInterventionTour()
-  const { advanceIfOn: advancePlotTour } = useMonitoringPlotTour()
-  const { advanceIfOn: advanceSiteTour } = useCreateSiteTour()
-  const { advanceIfOn: advanceMultiTreeTour } = useMultiTreeTour()
+  const { isSimple } = useAppMode()
+  // One patrol can be recording at a time. While it is, this row leads back to
+  // it instead of to the start screen.
+  const activePatrols = useQuery(RealmSchema.Patrol, (rows) => rows.filtered('status == "ACTIVE"'))
+  const activePatrolId: string | undefined = (activePatrols[0] as any)?.patrol_id
+
+  const handlePatrol = () => {
+    if (activePatrolId) {
+      navigation.navigate('ActivePatrol', { patrolId: activePatrolId })
+      props.setVisible(false)
+      return
+    }
+    if (!checkWhetherProjectIsSelected()) {
+      return
+    }
+    navigation.navigate('Patrols')
+    props.setVisible(false)
+  }
 
   const handleSingleTree = () => {
     if (!checkWhetherProjectIsSelected()) {
@@ -73,33 +84,19 @@ const AddOptionModal = (props: Props) => {
       id: 'single-tree-registration',
     })
     props.setVisible(false)
-    advanceIfOn(TOUR_STEPS.SINGLE_TREE)
   }
-
-  // The tour cannot reach this row by touch (it renders outside the "+"
-  // button's bounds), so it calls this handler directly instead.
-  useTourAction(TOUR_STEPS.SINGLE_TREE, handleSingleTree)
 
   const handleMonitoringPlot = () => {
     toast.hideAll()
     navigation.navigate('CreatePlot')
     props.setVisible(false)
-    advancePlotTour(PLOT_TOUR_STEPS.OPTION)
   }
-
-  // Same reason as the single tree row above: unreachable by touch from the
-  // overlay, so the plot tour presses it through this handler.
-  useTourAction(PLOT_TOUR_STEPS.OPTION, handleMonitoringPlot)
 
   const handleProjectSites = () => {
     provideLocation()
     navigation.navigate('ProjectSites')
     props.setVisible(false)
-    advanceSiteTour(SITE_TOUR_STEPS.OPTION)
   }
-
-  // Same reason as the rows above: unreachable by touch from the overlay.
-  useTourAction(SITE_TOUR_STEPS.OPTION, handleProjectSites)
 
   const handleMultipleTrees = () => {
     if (!checkWhetherProjectIsSelected()) {
@@ -111,11 +108,8 @@ const AddOptionModal = (props: Props) => {
       id: 'multi-tree-registration',
     })
     props.setVisible(false)
-    advanceMultiTreeTour(MULTI_TOUR_STEPS.OPTION)
   }
 
-  // Same reason as the rows above: unreachable by touch from the overlay.
-  useTourAction(MULTI_TOUR_STEPS.OPTION, handleMultipleTrees)
 
 
 
@@ -154,25 +148,36 @@ const AddOptionModal = (props: Props) => {
     }
   };
 
-  const addOptions = [
+  const allOptions = [
+    {
+      svgIcon: <PatrolIcon width={SCALE_24} height={SCALE_24} />,
+      key: 'patrol',
+      title: activePatrolId ? i18next.t('label.patrol_active_short') : i18next.t('label.patrol'),
+      coming_soon: false,
+      onPress: handlePatrol,
+      disabled: false,
+    },
     {
       svgIcon: <ChartIcon width={SCALE_24} height={SCALE_24} />,
+      key: 'monitoring_plot',
       title: i18next.t('label.monitoring_plot'),
       coming_soon: false,
-      tourTargetId: PLOT_TOUR_TARGETS.ADD_OPTION,
+      tourTargetId: GUIDE_TARGETS.ADD_PLOT,
       onPress: handleMonitoringPlot,
       disabled: false,
     },
     {
       svgIcon: <CrossArrow width={SCALE_24} height={SCALE_24} />,
+      key: 'project_sites',
       title: i18next.t('label.project_sites'),
       coming_soon: false,
-      tourTargetId: SITE_TOUR_TARGETS.ADD_OPTION,
+      tourTargetId: GUIDE_TARGETS.ADD_SITE,
       onPress: handleProjectSites,
       disabled: false,
     },
     {
       svgIcon: <Intervention width={SCALE_24} height={SCALE_24} />,
+      key: 'intervention',
       title: i18next.t('label.intervention'),
       coming_soon: false,
       onPress: () => {
@@ -186,21 +191,30 @@ const AddOptionModal = (props: Props) => {
     },
     {
       svgIcon: <SingleTreeIcon width={SCALE_24} height={SCALE_24} />,
-      title: i18next.t('label.single_tree'),
+      key: 'single_tree',
+      title: isSimple ? i18next.t('label.plant_one_tree') : i18next.t('label.single_tree'),
       coming_soon: false,
-      tourTargetId: TOUR_TARGETS.ADD_SINGLE_TREE,
+      tourTargetId: GUIDE_TARGETS.ADD_SINGLE_TREE,
       onPress: handleSingleTree,
       disabled: false,
     },
     {
       svgIcon: <MultipleTreeIcon width={SCALE_24} height={SCALE_24} />,
-      title: i18next.t('label.multiple_trees'),
+      key: 'multiple_trees',
+      title: isSimple ? i18next.t('label.plant_many_trees') : i18next.t('label.multiple_trees'),
       coming_soon: false,
-      tourTargetId: MULTI_TOUR_TARGETS.ADD_OPTION,
+      tourTargetId: GUIDE_TARGETS.ADD_MULTI_TREE,
       onPress: handleMultipleTrees,
       disabled: false,
     },
   ]
+
+  // Simple view keeps only the two planting flows. The flows themselves are
+  // unchanged; this only hides the other ways in.
+  const SIMPLE_OPTIONS = ['single_tree', 'multiple_trees']
+  const addOptions = isSimple
+    ? allOptions.filter((option) => SIMPLE_OPTIONS.includes(option.key))
+    : allOptions
 
   const toggleModal = () => {
     dispatch(updateProjectModal(true))
@@ -210,7 +224,7 @@ const AddOptionModal = (props: Props) => {
     return addOptions.map((option) => {
       const row = (
         <TouchableOpacity
-          key={String(option.title)}
+          key={option.key}
           style={styles.addButtonOptionWrap}
           disabled={option.disabled}
           onPress={option.onPress}>
@@ -229,9 +243,9 @@ const AddOptionModal = (props: Props) => {
         return row
       }
       return (
-        <TourTarget key={String(option.title)} id={option.tourTargetId}>
+        <GuideTarget key={option.key} id={option.tourTargetId}>
           {row}
-        </TourTarget>
+        </GuideTarget>
       )
     })
   }, [addOptions])

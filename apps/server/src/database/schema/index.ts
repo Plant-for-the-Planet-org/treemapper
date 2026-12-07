@@ -285,13 +285,15 @@ export const formInterventionAssignmentEnum = pgEnum('form_intervention_assignme
 
 
 
-const geometryWithGeoJSON = (srid?: number) =>
+// `geometryType` narrows the column (e.g. 'Point') so Postgres refuses any
+// other shape. Defaults to the generic 'Geometry' the older columns use.
+const geometryWithGeoJSON = (srid?: number, geometryType: 'Geometry' | 'Point' = 'Geometry') =>
   customType<{
     data: GeoJSONGeometry
     driverData: string;
   }>({
     dataType() {
-      return srid ? `geometry(Geometry,${srid})` : 'geometry';
+      return srid ? `geometry(${geometryType},${srid})` : 'geometry';
     },
     toDriver(value: any): string {
       if (typeof value === 'object') {
@@ -979,6 +981,54 @@ export const site = pgTable('site', {
     .where(sql`deleted_at IS NULL`),
   locationIdx: index('site_location_gist_idx').using('gist', table.location),
   createdByIdx: index('site_created_by_idx').on(table.createdById)
+}));
+
+export const landmarkTypeEnum = pgEnum('landmark_type', [
+  'nursery',
+  'meeting_point',
+  'school',
+  'office',
+  'storage',
+  'water_source',
+  'other',
+]);
+
+// A named place in or near a site: a nursery, a meeting point, a school.
+// Either a single point or an area drawn as a polygon (a nursery's fenced
+// plot, a storage yard). Created from the web dashboard, shown on the web
+// and mobile maps. Not an intervention: no capture flow, no approval gating,
+// and editable at any time.
+export const siteLandmark = pgTable('site_landmark', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  projectId: integer('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+  // Derived: the site whose polygon contains the landmark (for an area, its
+  // ST_PointOnSurface), null when it sits outside every site polygon (e.g. a
+  // nursery beside the site).
+  siteId: integer('site_id').references(() => site.id, { onDelete: 'set null' }),
+  type: landmarkTypeEnum('type').notNull(),
+  name: text('name').notNull(),
+  description: text('description'),
+  // Free-text label shown when `type` is 'other'.
+  otherLabel: text('other_label'),
+  // Point or Polygon only; the CHECK below holds that at the database.
+  location: geometryWithGeoJSON(4326)('location').notNull(),
+  image: text('image'),
+  // Private landmarks must never be served by a public (unauthenticated)
+  // endpoint. Default private so nothing leaks by omission.
+  isPrivate: boolean('is_private').default(true).notNull(),
+  createdById: integer('created_by_id').notNull().references(() => user.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  projectIdx: index('site_landmark_project_active_idx')
+    .on(table.projectId)
+    .where(sql`deleted_at IS NULL`),
+  siteIdx: index('site_landmark_site_idx').on(table.siteId),
+  locationIdx: index('site_landmark_location_gist_idx').using('gist', table.location),
+  locationKind: check('site_landmark_location_kind',
+    sql`GeometryType(location) IN ('POINT', 'POLYGON')`),
 }));
 
 
@@ -1695,6 +1745,8 @@ export interface TreematchAutomatchProgress {
   // decides whether the run can do anything at all.
   usableDonations: number;
   stopped?: boolean;
+  // ISO time of the last sign of life (each sweep page, and the apply claim).
+  heartbeatAt?: string;
 }
 
 export type TreematchAutomatchEmptyReason =
@@ -2192,6 +2244,21 @@ export const siteRelations = relations(site, ({ one, many }) => ({
   }),
 }));
 
+export const siteLandmarkRelations = relations(siteLandmark, ({ one }) => ({
+  project: one(project, {
+    fields: [siteLandmark.projectId],
+    references: [project.id],
+  }),
+  site: one(site, {
+    fields: [siteLandmark.siteId],
+    references: [site.id],
+  }),
+  createdBy: one(user, {
+    fields: [siteLandmark.createdById],
+    references: [user.id],
+  }),
+}));
+
 export const treeRecordRelations = relations(treeRecord, ({ one }) => ({
   tree: one(tree, {
     fields: [treeRecord.treeId],
@@ -2249,4 +2316,146 @@ export const treematchAutomatchRunRelations = relations(treematchAutomatchRun, (
     fields: [treematchAutomatchRun.createdById],
     references: [user.id],
   }),
+}));
+// ---------------------------------------------------------------------------
+// Patrols (phase 1)
+//
+// A patrol is a walk recorded on the phone: a GPS track, its start and end, and
+// photos taken on the way. It is recorded fully offline and uploaded once, as a
+// whole, after it ends, so the row is written in one go and never streamed.
+// Deliberately absent in this phase: integrity checks (mock location, clock
+// tampering, hash chains), plans, checkpoints and team members. See the
+// concept doc before adding columns for those.
+// ---------------------------------------------------------------------------
+
+export const patrol = pgTable('patrol', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  // The Realm patrol_id. Upload is idempotent on (project, clientId), so a
+  // retried sync after a dropped response updates the row instead of
+  // duplicating the patrol.
+  clientId: text('client_id').notNull(),
+  projectId: integer('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+  siteId: integer('site_id').references(() => site.id, { onDelete: 'set null' }),
+  createdById: integer('created_by_id').notNull().references(() => user.id, { onDelete: 'restrict' }),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }).notNull(),
+  // Seconds between start and end. Stored, not derived, so lists can sort and
+  // sum without date maths.
+  durationSeconds: integer('duration_seconds').notNull().default(0),
+  // Distance along the cleaned track, in metres, as the phone measured it.
+  distanceMeters: doublePrecision('distance_meters').notNull().default(0),
+  pointCount: integer('point_count').notNull().default(0),
+  // The walked line, for maps and later spatial queries. Null when the patrol
+  // recorded fewer than two points.
+  track: geometryWithGeoJSON(4326)('track'),
+  // The raw points with their time and accuracy, compact:
+  // [[lng, lat, epochMs, accuracyM], ...]. The geometry above cannot hold
+  // timestamps, and a report needs them.
+  trackPoints: jsonb('track_points'),
+  notes: text('notes'),
+  // Device and app version at the time of recording, for support.
+  metadata: jsonb('metadata'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  projectStartedIdx: index('patrol_project_started_idx').on(table.projectId, table.startedAt),
+  createdByIdx: index('patrol_created_by_idx').on(table.createdById),
+  projectClientUnique: uniqueIndex('patrol_project_client_unique').on(table.projectId, table.clientId),
+  trackIdx: index('patrol_track_gist_idx').using('gist', table.track),
+  timesOrdered: check('patrol_times_ordered', sql`ended_at >= started_at`),
+}));
+
+export const patrolPhoto = pgTable('patrol_photo', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  patrolId: integer('patrol_id').notNull().references(() => patrol.id, { onDelete: 'cascade' }),
+  // The Realm photo id, unique within its patrol, for the same idempotent
+  // upload as the patrol itself.
+  clientId: text('client_id').notNull(),
+  // Bare filename in the `patrol` storage folder, from the presigned upload.
+  image: text('image').notNull(),
+  note: text('note'),
+  location: geometryWithGeoJSON(4326)('location'),
+  takenAt: timestamp('taken_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  patrolIdx: index('patrol_photo_patrol_idx').on(table.patrolId, table.takenAt),
+  patrolClientUnique: uniqueIndex('patrol_photo_patrol_client_unique').on(table.patrolId, table.clientId),
+}));
+
+export const patrolRelations = relations(patrol, ({ one, many }) => ({
+  project: one(project, { fields: [patrol.projectId], references: [project.id] }),
+  site: one(site, { fields: [patrol.siteId], references: [site.id] }),
+  createdBy: one(user, { fields: [patrol.createdById], references: [user.id] }),
+  photos: many(patrolPhoto),
+}));
+
+export const patrolPhotoRelations = relations(patrolPhoto, ({ one }) => ({
+  patrol: one(patrol, { fields: [patrolPhoto.patrolId], references: [patrol.id] }),
+}));
+
+// A human-reviewed tree count from satellite imagery (web "Satellite Count").
+// The analysis service (treemapper-analysis) proposes points; a person rejects
+// wrong ones and adds missed ones, and saving writes one row here.
+//
+// History, not a single value: every save is a new row and the newest live row
+// is the current count, so counts from different imagery dates can be compared
+// over time. It deliberately does NOT touch intervention.total_tree_count:
+// that is the field count, TreeMatch's matching capacity and what reports sum,
+// and an AI-assisted estimate must not silently replace it.
+//
+// The four counts are derived on the server from `points`, never taken from
+// the client.
+export const interventionSatelliteCount = pgTable('intervention_satellite_count', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  interventionId: integer('intervention_id').notNull().references(() => intervention.id, { onDelete: 'cascade' }),
+  createdById: integer('created_by_id').notNull().references(() => user.id, { onDelete: 'restrict' }),
+  // final = aiDetected - aiRejected + manualAdded
+  finalCount: integer('final_count').notNull(),
+  aiDetected: integer('ai_detected').notNull().default(0),
+  aiRejected: integer('ai_rejected').notNull().default(0),
+  manualAdded: integer('manual_added').notNull().default(0),
+  // "<model>@<version>" as the analysis service reports it, and the confidence
+  // threshold the user ran it with. Both change the count, so both are kept.
+  model: text('model').notNull(),
+  minScore: doublePrecision('min_score').notNull(),
+  analysisJobId: text('analysis_job_id'),
+  // When the satellite imagery was taken (from the Esri metadata), which is
+  // what the count describes, as opposed to when it was reviewed.
+  imageryDate: timestamp('imagery_date', { withTimezone: true }),
+  imageryRelease: text('imagery_release'),
+  groundResolutionM: doublePrecision('ground_resolution_m'),
+  aoiAreaHa: doublePrecision('aoi_area_ha'),
+  // Reviewed points, compact: [{ lon, lat, source: 'ai'|'manual',
+  // status: 'confirmed'|'rejected', score, crownDiameterM, aiId }].
+  // Rejected AI points are kept so a later edit can restore them.
+  points: jsonb('points').notNull(),
+  // The analysis service's summary and warnings, and the imagery capture
+  // details (zoom, bounds, release), kept as sent for audit and re-review.
+  analysis: jsonb('analysis').notNull(),
+  imagery: jsonb('imagery').notNull(),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  interventionCreatedIdx: index('intervention_satellite_count_intervention_idx')
+    .on(table.interventionId, table.createdAt)
+    .where(sql`deleted_at IS NULL`),
+  countsNonNegative: check('intervention_satellite_count_counts_non_negative',
+    sql`final_count >= 0 AND ai_detected >= 0 AND ai_rejected >= 0 AND manual_added >= 0`),
+  countsConsistent: check('intervention_satellite_count_counts_consistent',
+    sql`ai_rejected <= ai_detected AND final_count = ai_detected - ai_rejected + manual_added`),
+  minScoreRange: check('intervention_satellite_count_min_score_range',
+    sql`min_score > 0 AND min_score < 1`),
+}));
+
+export const interventionSatelliteCountRelations = relations(interventionSatelliteCount, ({ one }) => ({
+  intervention: one(intervention, { fields: [interventionSatelliteCount.interventionId], references: [intervention.id] }),
+  createdBy: one(user, { fields: [interventionSatelliteCount.createdById], references: [user.id] }),
 }));

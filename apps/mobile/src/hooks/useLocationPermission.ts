@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { InteractionManager, Platform } from 'react-native'
+import { AppState, InteractionManager, Linking, Platform } from 'react-native'
 import * as Location from 'expo-location'
 import { useDispatch } from 'react-redux'
 import store from 'src/store'
@@ -55,6 +55,36 @@ let watchStarting: Promise<void> | null = null
 let watchRefCount = 0
 let bestFix: { coords: number[]; accuracy: number; timestamp: number } | null = null
 
+// A live reading as the watch delivered it, before the convergence filter
+// below decides whether the store should take it. Averaging and walked
+// boundaries need every reading, including the ones the store passes over.
+export interface LiveGpsFix {
+  // GeoJSON order: [longitude, latitude].
+  coords: [number, number]
+  accuracy: number | null
+  // Fix time as the OS reported it. Only ever compared with other fix times.
+  timestamp: number
+  mocked: boolean
+}
+
+const liveFixListeners = new Set<(fix: LiveGpsFix) => void>()
+
+// Subscribe to every live reading from the shared watch. Does not start the
+// watch: the caller must also hold it, with useLocationPermission({ track }).
+export const subscribeToLiveFixes = (listener: (fix: LiveGpsFix) => void) => {
+  liveFixListeners.add(listener)
+  return () => {
+    liveFixListeners.delete(listener)
+  }
+}
+
+// When the watch last delivered anything, by this phone's clock. Kept apart
+// from the store's fix time because the store can hold on to a better, older
+// fix for up to FIX_STALE_MS while weaker readings keep arriving, and those
+// still prove the GPS is alive.
+let lastLiveFixAt = 0
+export const getLastLiveFixAt = () => lastLiveFixAt
+
 // Asking on mount put the native dialog up while Realm was still opening, the
 // store was still rehydrating and navigation was still mounting. A request made
 // in that window can be dropped before it ever reaches the user, and
@@ -109,11 +139,23 @@ const isBetterFix = (next: Location.LocationObject): boolean => {
   return nextAccuracy <= bestFix.accuracy + ACCURACY_REGRESSION_TOLERANCE_M
 }
 
-const commitFix = (location: Location.LocationObject | null) => {
-  if (!location?.coords) return
+const isUsableLocation = (location: Location.LocationObject | null): location is Location.LocationObject => {
+  if (!location?.coords) return false
+  const { latitude, longitude } = location.coords
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return false
+  return !(latitude === 0 && longitude === 0)
+}
+
+// `receivedAt` is what the store records as the fix time, so every staleness
+// check compares this phone's clock with itself. The OS fix time cannot be
+// trusted for that on Android, where it comes from the satellites: a phone
+// whose clock has drifted with no network to correct it, or one with the GNSS
+// week-rollover bug, made every fix look minutes or years old (or in the
+// future), and every save then warned about a stale reading. Pass null for a
+// cached position, whose own time is the honest one.
+const commitFix = (location: Location.LocationObject | null, receivedAt: number | null) => {
+  if (!isUsableLocation(location)) return
   const { latitude, longitude, accuracy } = location.coords
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return
-  if (latitude === 0 && longitude === 0) return
   if (!isBetterFix(location)) return
   bestFix = {
     coords: [longitude, latitude],
@@ -123,7 +165,37 @@ const commitFix = (location: Location.LocationObject | null) => {
   // Android reports when a fix came from a mock provider. Recorded rather than
   // rejected: a developer build legitimately mocks, but a field record built on
   // a mocked fix should be identifiable afterwards.
-  store.dispatch(updateUserFix({ ...bestFix, mocked: location.mocked === true }))
+  store.dispatch(updateUserFix({
+    ...bestFix,
+    timestamp: receivedAt ?? location.timestamp,
+    mocked: location.mocked === true,
+  }))
+}
+
+// Every reading from the shared watch lands here.
+const onWatchFix = (location: Location.LocationObject) => {
+  if (!isUsableLocation(location)) return
+  lastLiveFixAt = Date.now()
+  // A live reading proves location services are on. Without this the tile
+  // kept saying "Off" after the user switched them on from the control
+  // centre, until some screen happened to re-check.
+  if (!store.getState().gpsState.services_enabled) {
+    store.dispatch(updateServicesEnabled(true))
+  }
+  const fix: LiveGpsFix = {
+    coords: [location.coords.longitude, location.coords.latitude],
+    accuracy: location.coords.accuracy ?? null,
+    timestamp: location.timestamp,
+    mocked: location.mocked === true,
+  }
+  liveFixListeners.forEach(listener => {
+    try {
+      listener(fix)
+    } catch {
+      // One broken listener must not stop the store from tracking.
+    }
+  })
+  commitFix(location, lastLiveFixAt)
 }
 
 const acquireWatch = async () => {
@@ -131,7 +203,7 @@ const acquireWatch = async () => {
   if (watchSubscription) return
   if (!watchStarting) {
     watchStarting = (async () => {
-      const subscription = await Location.watchPositionAsync(WATCH_OPTIONS, commitFix)
+      const subscription = await Location.watchPositionAsync(WATCH_OPTIONS, onWatchFix)
       // Every consumer may have unmounted while the native call was in flight.
       if (watchRefCount === 0) {
         subscription.remove()
@@ -155,6 +227,77 @@ const releaseWatch = () => {
   bestFix = null
 }
 
+// Re-read what the user may have changed outside the app. Precise location and
+// the device location switch are both changed in Settings, and nothing else
+// tells a running app: the tile kept saying "Approx." after precise location
+// was turned back on, until the next screen mounted.
+const recheckLocationState = async () => {
+  try {
+    const permission = await Location.getForegroundPermissionsAsync()
+    if (permission.status === Location.PermissionStatus.GRANTED) {
+      store.dispatch(updatePermissionStatus('granted'))
+      store.dispatch(updateAccuracyAuthorization(readAccuracyAuthorization(permission)))
+    }
+    store.dispatch(updateServicesEnabled(await Location.hasServicesEnabledAsync()))
+  } catch {
+    // Best effort. The next screen to mount checks again.
+  }
+}
+
+let appStateSubscription: { remove: () => void } | null = null
+const ensureForegroundRecheck = () => {
+  if (appStateSubscription) return
+  appStateSubscription = AppState.addEventListener('change', state => {
+    if (state === 'active') void recheckLocationState()
+  })
+}
+
+/**
+ * Ask for precise location again, for a user who granted only approximate.
+ *
+ * Android 12+ shows its own "use precise location" dialog when the app asks
+ * again, unless the user has blocked further asks. Whenever precise location
+ * is still off afterwards (the dialog was blocked, or never shown) the app's
+ * page in Settings opens, because a button that visibly does nothing is the
+ * worst outcome here. iOS has no such dialog that expo-location can show, so it
+ * always goes to Settings. The foreground re-check above picks up the answer
+ * when the user comes back.
+ */
+export const requestPreciseLocation = async (): Promise<void> => {
+  if (Platform.OS === 'android') {
+    try {
+      const result = await Location.requestForegroundPermissionsAsync()
+      sessionRequestSettled = true
+      if (result.status === Location.PermissionStatus.GRANTED) {
+        const authorization = readAccuracyAuthorization(result)
+        store.dispatch(updateAccuracyAuthorization(authorization))
+        if (authorization === 'full') return
+      }
+    } catch {
+      // Fall through to Settings.
+    }
+  }
+  await Linking.openSettings().catch(() => null)
+}
+
+/**
+ * Help the user switch device location on. Android has a system dialog for it;
+ * iOS does not let an app open the location switch itself, so the app's own
+ * Settings page is the nearest place.
+ */
+export const turnOnLocationServices = async (): Promise<void> => {
+  if (Platform.OS === 'android') {
+    try {
+      await Location.enableNetworkProviderAsync()
+      await recheckLocationState()
+      return
+    } catch {
+      // Declined, or the dialog is unavailable: Settings is the way left.
+    }
+  }
+  await Linking.openSettings().catch(() => null)
+}
+
 interface Options {
   // Opt in to the shared live watch. Screens that capture or display the user's
   // position want this; transient sheets that only read the last value do not.
@@ -163,7 +306,7 @@ interface Options {
 
 const useLocationPermission = (options: Options = {}) => {
   const { track = false } = options
-  const [status, requestForegroundPermissionsAsync] = Location.useForegroundPermissions()
+  const [status, requestForegroundPermissionsAsync, getForegroundPermissionsAsync] = Location.useForegroundPermissions()
   // Bumped when an asker hands its attempt back, to re-run the effect below in
   // a consumer that had stood down for it.
   const [askEpoch, setAskEpoch] = useState(0)
@@ -234,7 +377,7 @@ const useLocationPermission = (options: Options = {}) => {
         maxAge: LAST_KNOWN_MAX_AGE_MS,
         requiredAccuracy: LAST_KNOWN_MAX_ACCURACY_M,
       })
-      commitFix(lastLocation)
+      commitFix(lastLocation, null)
     } catch (error) {
       logLocationError('Last Known location', error)
     }
@@ -244,7 +387,7 @@ const useLocationPermission = (options: Options = {}) => {
     await seedFromLastKnown()
     try {
       const fix = await Location.getCurrentPositionAsync({ accuracy: TRACKING_ACCURACY })
-      commitFix(fix)
+      commitFix(fix, Date.now())
     } catch (error) {
       logLocationError('Current location', error)
     }
@@ -363,6 +506,24 @@ const useLocationPermission = (options: Options = {}) => {
     acquireWatch().catch(error => logLocationErrorRef.current('Location watch', error))
     return releaseWatch
   }, [track, status?.status])
+
+  useEffect(() => {
+    ensureForegroundRecheck()
+  }, [])
+
+  // expo reads this hook's `status` once, on mount. A user who was refused,
+  // went to Settings and granted access came back to a screen that still held
+  // the refusal, so the watch above never started. Refresh it on return, but
+  // only while it is not granted: a granted status changing identity would
+  // re-run the grant path in every mounted consumer on every foreground.
+  const statusGranted = status?.status === Location.PermissionStatus.GRANTED
+  useEffect(() => {
+    if (statusGranted) return
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void getForegroundPermissionsAsync()
+    })
+    return () => subscription.remove()
+  }, [statusGranted, getForegroundPermissionsAsync])
 
   // Re-check permission at call time instead of trusting the (possibly stale)
   // `status` closure. This is what the recenter button / auto-focus relies on,

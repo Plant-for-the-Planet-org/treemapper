@@ -38,7 +38,7 @@ export class DevicesController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async getDevices(@Membership() membership: ProjectGuardResponse) {
-    return this.devicesService.getProjectDevices(membership.projectId);
+    return this.devicesService.getProjectDevices(membership.projectId, membership.userId);
   }
 
   // Each call puts a notification on every team phone, so the ceiling is per

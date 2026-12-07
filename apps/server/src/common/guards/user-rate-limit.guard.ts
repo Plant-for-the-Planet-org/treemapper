@@ -65,7 +65,10 @@ export class UserRateLimitGuard implements CanActivate {
       return true;
     }
 
-    const scope = options.name || `${request.method}:${request.routerPath || request.url}`;
+    // routeOptions.url is the route pattern (/api/x/:id). Fastify 5 removed
+    // routerPath, so this used to fall back to the raw url, query string and
+    // all, and a caller could reset the limit by changing ?anything=.
+    const scope = options.name || `${request.method}:${request.routeOptions?.url ?? request.url}`;
     const key = `userrl:${scope}:${userId}`;
     const now = Date.now();
     const existing = await this.cacheService.get<RateLimitEntry>(key);

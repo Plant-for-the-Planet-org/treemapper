@@ -1,3 +1,4 @@
+import type { LngLatBounds } from '@maplibre/maplibre-react-native'
 import { AFTER_CAPTURE, FORM_TYPE, INTERVENTION_TYPE } from './app.type'
 
 export type BottomTabParamList = {
@@ -9,6 +10,7 @@ export type BottomTabParamList = {
 
 export type RootStackParamList = {
   Home: undefined
+  Onboarding: undefined
   TakePicture: TakePictureView
   PolygonMarker: PolygonMarkerView
   HomeSideDrawer: undefined
@@ -28,7 +30,11 @@ export type RootStackParamList = {
   // to one now fails at runtime. Use Forms instead.
   AdditionalData: undefined
   OfflineMap: undefined
-  OfflineMapSelection: undefined
+  // With no params: frame a new area. `bounds` and `name` prefill it (saving
+  // an old-version area again); `legacyId` is that old area, removed once the
+  // new download starts.
+  OfflineMapSelection: { bounds?: LngLatBounds; name?: string; legacyId?: string } | undefined
+  OfflineArea: { areaId: string }
   ReviewTreeDetails: ReviewTreeDetailsView
   ActivityLog: undefined
   // Retired with Additional Data, see the note above.
@@ -74,6 +80,15 @@ export type RootStackParamList = {
   // screen that pushes one into a project's Forms.
   LegacyForms: undefined
   LegacyFormSync: LegacyFormSyncView
+  // Patrols (phase 1): start, record, add photos, review and upload.
+  Patrols: undefined
+  ActivePatrol: PatrolRouteParams
+  PatrolPhoto: PatrolRouteParams
+  PatrolDetail: PatrolRouteParams
+}
+
+type PatrolRouteParams = {
+  patrolId: string
 }
 
 type LegacyFormSyncView = {

@@ -1,6 +1,8 @@
 import 'src/utils/initializeServices'
+// Defines the background location task. Must load before the app renders.
+import 'src/patrol/patrolTracking'
 import React, { useEffect } from 'react'
-import { NavigationContainer } from '@react-navigation/native'
+import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native'
 import { PostHogProvider } from 'posthog-react-native'
 import { applyStoredLanguage } from 'src/locales'
 import RootNavigator from './src/navigation/RootNavigator'
@@ -17,7 +19,8 @@ import { ToastProvider } from 'react-native-toast-notifications'
 import { StatusBar } from 'expo-status-bar'
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet'
 import { useKeepAwake } from 'expo-keep-awake'
-import { TourGuideProvider, TourGuideOverlay } from '@wrack/react-native-tour-guide'
+import GuideCard from 'src/components/guide/GuideCard'
+import { setGuideRoute } from 'src/guide/guideStore'
 import AnalyticsConsentGate from 'src/components/analytics/AnalyticsConsentGate'
 import AppRatingGate from 'src/components/rating/AppRatingGate'
 
@@ -46,6 +49,14 @@ export default function App() {
   // long field session (mapping, recording trees) is never cut short by
   // auto-lock. The OS drops the lock on its own when the app backgrounds.
   useKeepAwake()
+  // The walkthrough card picks its step from the focused screen, so it is told
+  // about every navigation change.
+  const navigationRef = useNavigationContainerRef()
+  // The deepest focused route: a tab such as `Map` rather than its `Home` parent.
+  const reportRoute = () => {
+    const route = navigationRef.getCurrentRoute() as { name?: string } | undefined
+    setGuideRoute(route?.name ?? null)
+  }
   // useEffect(() => {
   //   applyStoredLanguage()
   // }, [])
@@ -61,29 +72,32 @@ export default function App() {
             <ToastProvider>
               <PersistGate loading={null} persistor={persister}>
                 <GestureHandlerRootView style={{ flex: 1 }}>
-                  <TourGuideProvider>
-                    <BottomSheetModalProvider>
-                      <NavigationContainer>
-                        <PostHogProvider
-                          apiKey={process.env.EXPO_PUBLIC_POSTHOG_API_KEY}
-                          debug={analyticsDebug}
-                          options={{
-                            host: process.env.EXPO_PUBLIC_POSTHOG_HOST,
-                            disabled: analyticsDisabled,
-                          }}
-                          autocapture={{
-                            captureScreens: false,
-                            captureTouches: true,
-                          }}>
-                          <RootNavigator />
-                          {/* Needs PostHog and the rehydrated store, so it sits here. */}
-                          <AnalyticsConsentGate />
-                          <AppRatingGate />
-                        </PostHogProvider>
-                      </NavigationContainer>
-                    </BottomSheetModalProvider>
-                    <TourGuideOverlay />
-                  </TourGuideProvider>
+                  <BottomSheetModalProvider>
+                    <NavigationContainer
+                      ref={navigationRef}
+                      onReady={reportRoute}
+                      onStateChange={reportRoute}>
+                      <PostHogProvider
+                        apiKey={process.env.EXPO_PUBLIC_POSTHOG_API_KEY}
+                        debug={analyticsDebug}
+                        options={{
+                          host: process.env.EXPO_PUBLIC_POSTHOG_HOST,
+                          disabled: analyticsDisabled,
+                        }}
+                        autocapture={{
+                          captureScreens: false,
+                          captureTouches: true,
+                        }}>
+                        <RootNavigator />
+                        {/* Needs PostHog and the rehydrated store, so it sits here. */}
+                        <AnalyticsConsentGate />
+                        <AppRatingGate />
+                      </PostHogProvider>
+                    </NavigationContainer>
+                  </BottomSheetModalProvider>
+                  {/* After the bottom sheets, so the card stays visible above
+                      the project picker it may be asking the user to use. */}
+                  <GuideCard />
                 </GestureHandlerRootView>
               </PersistGate>
             </ToastProvider>

@@ -14,9 +14,8 @@ import { getUserAllSpeceis, getUserProjectSpecies, getUserSpecies } from 'src/ap
 import useManageScientificSpecies from 'src/hooks/realm/useManageScientificSpecies'
 import { RootState } from 'src/store'
 import { RefreshControl } from 'react-native'
-import useManageSpeciesTour from 'src/hooks/useManageSpeciesTour'
-import { SPECIES_TOUR_STEPS } from 'src/utils/tour/manageSpeciesTour'
-import { useTourAction } from 'src/hooks/useTourController'
+import { GUIDE_FACTS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 
 
 const cardSize = scaleSize(60)
@@ -44,8 +43,9 @@ const ManageSpeciesHome = (props: Props) => {
   const { addUserSpecies } = useManageScientificSpecies()
   const { isLoggedIn, userProjectSpecies } = useSelector((state: RootState) => state.appState)
   const { currentProject } = useSelector((state: RootState) => state.projectState)
-  const { advanceIfOn } = useManageSpeciesTour()
   const showProjectFilter = isLoggedIn && !!currentProject.projectId
+  // The species walkthrough explains this switch only where it is drawn.
+  useGuideSignal(GUIDE_FACTS.SPECIES_FILTER_SHOWN, showProjectFilter)
 
   useEffect(() => {
     if (isLoggedIn) {
@@ -57,18 +57,14 @@ const ManageSpeciesHome = (props: Props) => {
     navigation.navigate('SpeciesSearch', { manageSpecies: isManageSpecies })
   }
 
-  // The walkthrough's first step lets the tap fall through to the search bar,
-  // but a near-miss on the backdrop should open it too: one control, one
-  // decision. Lending the real handler keeps the route params in one place.
-  useTourAction(SPECIES_TOUR_STEPS.SEARCH, handleNav)
-
 
   const syncUserSpecies = async () => {
     setLoading(true)
     try {
       const { responseData, responseError } = await getUserAllSpeceis(currentProjectUid)
-      console.log('Fetched user species from server:', responseData, 'error:', responseError)
       if (responseError) {
+        // Keep the species already saved on the phone.
+        setLoading(false)
         return
       }
       const normalizedSpecies: IScientificSpecies[] = (responseData ?? []).map((specie) => ({
@@ -82,7 +78,6 @@ const ManageSpeciesHome = (props: Props) => {
         isUploaded: true,
         isUpdated: true,
       }))
-      console.log('Updating user project species in state with',normalizedSpecies, 'species')
       dispatch(updateUserPojectSpecies(normalizedSpecies))
       setLoading(false)
     } catch (error) {
@@ -107,15 +102,15 @@ const ManageSpeciesHome = (props: Props) => {
         // The walkthrough points at the top card, so only that one registers as
         // a tour target. Target ids are unique per screen.
         isTourTarget={index === 0}
+        // Mirrors the rule in ManageSpeciesView.handleSpeciesPress: only there
+        // does a press open the species for editing.
+        editable={isManageSpecies && !onlyProjectSpecies && item.guid !== 'unknown'}
         handleRemoveFavorite={handleRemoveFav} isSelectSpecies={false} />
     )
   }
 
-  // Flipping the switch is what the walkthrough's filter step asks for, so the
-  // act itself moves the tour on. Outside the tour this is a no-op.
   const handleToggleProjectSpecies = (value: boolean) => {
     setOnlyProjectSpecies(value)
-    advanceIfOn(SPECIES_TOUR_STEPS.FILTER)
   }
 
   const displayedSpecies = showProjectFilter && onlyProjectSpecies

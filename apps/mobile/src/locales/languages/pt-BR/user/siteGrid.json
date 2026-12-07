@@ -1,0 +1,6 @@
+{
+  "site_grid_you_are_in": "Você está em {{cell}}",
+  "site_grid_show": "Mostrar grade",
+  "site_grid_hide": "Ocultar grade",
+  "site_grid_cell": "Célula"
+}

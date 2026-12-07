@@ -95,9 +95,10 @@ export class NotificationController {
   @ApiResponse({ status: HttpStatus.OK, description: 'Notification retrieved successfully' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Notification not found' })
   async getNotificationById(
-    @Param('id', ParseIntPipe) id: number
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() userData: User,
   ): Promise<Notification> {
-    return this.notificationService.getNotificationById(id);
+    return this.notificationService.getNotificationById(id, userData.id);
   }
 
   @Patch('mark-all-read')

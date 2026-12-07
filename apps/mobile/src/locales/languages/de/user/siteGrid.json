@@ -1,0 +1,6 @@
+{
+  "site_grid_you_are_in": "Du bist in {{cell}}",
+  "site_grid_show": "Flächenraster zeigen",
+  "site_grid_hide": "Flächenraster ausblenden",
+  "site_grid_cell": "Rasterfeld"
+}

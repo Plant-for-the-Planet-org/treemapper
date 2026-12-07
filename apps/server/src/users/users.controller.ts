@@ -62,6 +62,10 @@ export class UsersController {
 
 
   @Post('presign-url')
+  // Web uploads. The mobile app uses /mobile/signedurl, left unlimited so a
+  // large field sync is never throttled.
+  @UseGuards(UserRateLimitGuard)
+  @UserRateLimit({ limit: 300, windowMs: 60 * 60 * 1000, name: 'presign-web' })
   async getSignedUrl(
     @Body() dto: CreatePresignedUrlDto,
     @CurrentUser() user: User) {

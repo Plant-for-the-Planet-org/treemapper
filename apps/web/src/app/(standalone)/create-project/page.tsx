@@ -531,7 +531,8 @@ export function CreateProjectUI() {
         try {
             setLoading(true);
             const response = await createNewProject(accessToken, payLoad);
-            if (response && response.statusCode === 200 || response.statusCode === 201) {
+            // Grouped: `a && b || c` read response.statusCode with a null response.
+            if (response && (response.statusCode === 200 || response.statusCode === 201)) {
                 toast.success('Project created successfully!');
                 // Full load so the projects list refetches and includes the new
                 // one; creation also sets it as the server-side primary project.

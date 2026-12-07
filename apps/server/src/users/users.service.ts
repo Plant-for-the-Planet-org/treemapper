@@ -261,6 +261,27 @@ export class UsersService {
     async onBoardUser(surveyDetails: CreateSurvey, userData: User): Promise<boolean> {
         try {
             this.validateOnboardingData(surveyDetails, userData);
+            // Onboarding creates a project on every call, and nothing stopped
+            // it running again. Once is enough: someone who already owns a
+            // project adds more from "Create project". An invited member who
+            // owns nothing can still onboard to start their own.
+            const [owned] = await this.drizzleService.db
+                .select({ id: projectMember.id })
+                .from(projectMember)
+                .innerJoin(project, eq(project.id, projectMember.projectId))
+                .where(and(
+                    eq(projectMember.userId, userData.id),
+                    eq(projectMember.projectRole, 'owner'),
+                    isNull(projectMember.deletedAt),
+                    isNull(project.deletedAt),
+                ))
+                .limit(1);
+            if (owned) {
+                throw new ConflictException({
+                    message: 'You have already set up your account. Use "Create project" to add another project.',
+                    code: 'already_onboarded',
+                });
+            }
             const workspaceSlug = this.determineWorkspaceId(surveyDetails);
             const workspaceData = await this.drizzleService.db.select({ id: workspace.id, settings: workspace.settings }).from(workspace).where(eq(workspace.slug, workspaceSlug)).limit(1)
             if (!workspaceData || workspaceData.length === 0) {
@@ -382,6 +403,7 @@ export class UsersService {
         } catch (error) {
             await this.userCacheService.invalidateUser(userData);
             if (error instanceof BadRequestException ||
+                error instanceof ConflictException ||
                 error instanceof InternalServerErrorException) {
                 throw error;
             }

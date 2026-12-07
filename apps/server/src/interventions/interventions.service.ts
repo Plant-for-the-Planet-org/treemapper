@@ -1,4 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, HttpException, HttpStatus, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
+import { IsBoolean, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException, HttpException, HttpStatus, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
+import { safeErrorText } from '../common/utils/safe-error';
 import { and, eq, desc, asc, like, gte, lte, inArray, sql, count, isNull, or, ilike } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
@@ -40,12 +42,13 @@ import {
   AddTreeRemeasurementDto,
 } from './dto/interventions.dto';
 import { generateUid } from 'src/util/uidGenerator';
-import { generateParentHID } from 'src/util/hidGenerator';
+import { generateUniqueHids } from 'src/util/hidGenerator';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
 import { interventionConfigurationSeedData } from 'src/database/schema/interventionConfig';
 import { error } from 'console';
 import { AuditService } from '../audit/audit.service';
 import { interventionRequiresApproval, publishedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
+import { SiteAccessMembership, hasFullSiteAccess, interventionSiteReadFilter } from '../common/site-access';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 import { InferInsertModel, InferSelectModel } from 'drizzle-orm';
@@ -60,11 +63,23 @@ function stripPrivateMetadata(metadata: unknown): unknown {
 
 
 // DTO for ownership transfer request
+// Every field carries a validator: with the global whitelist pipe, a property
+// without one is refused, which made every transfer a 400.
 export class TransferInterventionOwnershipDto {
+  @IsInt()
+  @Min(1)
   newOwnerId: number;
+
+  @IsOptional() @IsString() @MaxLength(500)
   reason?: string;
+
+  @IsOptional() @IsString() @MaxLength(1000)
   transferMessage?: string;
+
+  @IsOptional() @IsBoolean()
   notifyNewOwner?: boolean = true;
+
+  @IsOptional() @IsBoolean()
   notifyOldOwner?: boolean = true;
 }
 
@@ -164,8 +179,21 @@ export enum CaptureStatus {
   INCOMPLETE = 'incomplete',
 }
 
+function chunkRows<T>(rows: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+  return out;
+}
+
 @Injectable()
 export class InterventionsService {
+  private readonly logger = new Logger(InterventionsService.name);
+
+  /** Rows one bulk upload may hold. */
+  static readonly MAX_BULK_ROWS = 5000;
+  /** Rows per INSERT; ~25 columns each keeps well under 65,535 parameters. */
+  static readonly BULK_CHUNK = 500;
+
   constructor(
     private drizzleService: DrizzleService,
     private readonly auditService: AuditService,
@@ -273,13 +301,16 @@ export class InterventionsService {
           );
       }
 
-      // 9. Update intervention timestamp
+      // 9. Update intervention timestamp, and the total if the count moved
       await tx
         .update(intervention)
         .set({
           updatedAt: new Date(),
         })
         .where(eq(intervention.id, getInterventionId[0].id));
+      if (updateDto.speciesCount !== undefined) {
+        await this.syncTotalTreeCount(tx, [getInterventionId[0].id]);
+      }
 
       // 10. Create audit log
       const newValues = {
@@ -543,6 +574,9 @@ export class InterventionsService {
         .update(interventionSpecies)
         .set(updateSet)
         .where(inArray(interventionSpecies.id, speciesIdsToUpdate));
+      if (dto.targetSpeciesCount !== undefined) {
+        await this.syncTotalTreeCount(tx, interventionIds);
+      }
 
       let updatedTreeCount = 0;
       if (nameChanged) {
@@ -767,6 +801,28 @@ export class InterventionsService {
     throw new BadRequestException('Invalid GeoJSON format');
   }
 
+  /**
+   * Make `total_tree_count` the sum of the live species counts again, the
+   * same rule creation and the full edit use. Every screen and KPI reads the
+   * total, so a species count edit that skips this leaves them disagreeing
+   * with the species list. Single-tree registrations are always 1 and are
+   * left alone.
+   */
+  private async syncTotalTreeCount(tx: any, interventionIds: number[]): Promise<void> {
+    if (!interventionIds.length) return;
+    await tx.execute(sql`
+      UPDATE ${intervention} i
+      SET total_tree_count = COALESCE((
+            SELECT SUM(s.species_count)::int
+            FROM ${interventionSpecies} s
+            WHERE s.intervention_id = i.id AND s.deleted_at IS NULL
+          ), 0),
+          updated_at = now()
+      WHERE i.id = ANY(${sql.param(interventionIds)}::int[])
+        AND i.type <> 'single-tree-registration'
+    `);
+  }
+
   private treeAndSpeciesCount(createInterventionDto) {
     if (createInterventionDto.type === 'single-tree-registration') {
       return { treeCount: 1, error: null }
@@ -831,10 +887,17 @@ export class InterventionsService {
 
   async createNewInterventionWeb(createInterventionDto: any, membership: ProjectGuardResponse): Promise<any> {
     try {
-      let newHID = generateParentHID();
+      let [newHID] = await generateUniqueHids(this.drizzleService.db, 'intervention', 1);
       let projectSiteId: null | number = null;
       const uid = generateUid('inv');
-      const idempotencyKey = generateUid('idem')
+      // A client key makes a retry safe: the same submit sent twice (a timeout,
+      // a Retry click) finds the first record instead of writing a second.
+      // Namespaced per user, because the column is unique across the table.
+      const clientKey: string | undefined = createInterventionDto.idempotencyKey;
+      const idempotencyKey = clientKey ? `web:${membership.userId}:${clientKey}` : generateUid('idem');
+      if (clientKey && await this.findByIdempotencyKey(idempotencyKey, membership.projectId)) {
+        return {} as InterventionResponseDto;
+      }
       const cleanGeometry = this.getGeoJSONForPostGIS(createInterventionDto.geometry);
       const locationSQL = sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(cleanGeometry)}), 4326)`;
       const { treeCount, error } = this.treeAndSpeciesCount(createInterventionDto)
@@ -880,7 +943,9 @@ export class InterventionsService {
         const siteData = await this.drizzleService.db
           .select({ id: site.id })
           .from(site)
-          .where(eq(site.uid, createInterventionDto.plantProjectSite))
+          // Scoped to the project: a site uid from another project must not
+          // attach this intervention to that project's site.
+          .where(and(eq(site.uid, createInterventionDto.plantProjectSite), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
           .limit(1);
 
         if (siteData.length === 0) {
@@ -924,13 +989,79 @@ export class InterventionsService {
           submittedAt: now,
         }),
       }
-      const result = await this.drizzleService.db
-        .insert(intervention)
-        .values(interventionData)
-        .returning();
-      if (!result) {
-        throw new Error('Failed to create intervention');
-      }
+      const treeHid = createInterventionDto.type === 'single-tree-registration'
+        ? (await generateUniqueHids(this.drizzleService.db, 'tree', 1))[0]
+        : null;
+
+      // One transaction for the intervention and everything hanging off it,
+      // so a failure part way never leaves a record a retry would duplicate.
+      const { result, singleTreeId } = await this.drizzleService.db.transaction(async (tx) => {
+        const result = await tx
+          .insert(intervention)
+          .values(interventionData)
+          .returning();
+        if (!result) {
+          throw new Error('Failed to create intervention');
+        }
+
+        let interventionSpecieData: (typeof interventionSpecies.$inferSelect)[] = [];
+        if (transformedSpecies.length > 0) {
+          const finalInterventionSpecies: InterventionSpeciesSelect[] = transformedSpecies.map(el => ({
+            ...el,
+            interventionId: result[0].id,
+          }))
+          interventionSpecieData = await tx
+            .insert(interventionSpecies)
+            .values(finalInterventionSpecies)
+            .returning()
+          if (interventionSpecieData.length === 0) {
+            throw 'Species creation failed'
+          }
+        }
+        if (createInterventionDto.type === 'single-tree-registration') {
+          const latlongDetails = this.extractCoordinatesFromPoint(createInterventionDto.geometry)
+          if (!latlongDetails.latitude || !latlongDetails.longitude) {
+            throw 'Location issue'
+          }
+          const payload = {
+            hid: treeHid as string,
+            uid: generateUid('tree'),
+            interventionId: result[0].id,
+            interventionSpeciesId: interventionSpecieData[0].id,
+            speciesName: interventionSpecieData[0].speciesName,
+            createdById: membership.userId,
+            tag: createInterventionDto.tag,
+            treeType: 'single' as const,
+            image: createInterventionDto.image || null,
+            location: locationSQL,
+            originalGeometry: createInterventionDto.geometry,
+            latitude: latlongDetails.latitude,
+            longitude: latlongDetails.longitude,
+            height: createInterventionDto.height,
+            width: createInterventionDto.width,
+            plantingDate: new Date(createInterventionDto.interventionStartDate),
+            metadata: createInterventionDto.metadata || null,
+          }
+          const singleResult = await tx
+            .insert(tree)
+            .values(payload)
+            .returning();
+          if (!singleResult) {
+            throw new Error('Failed to create singleResult intervention');
+          }
+          await tx.insert(treeRecord).values({
+            uid: generateUid('treerec'),
+            treeId: singleResult[0].id,
+            recordedById: membership.userId,
+            recordType: 'planting',
+            recordedAt: (() => { const d = new Date(createInterventionDto.interventionStartDate); return d > new Date() ? new Date() : d; })(),
+            height: createInterventionDto.height || null,
+            width: createInterventionDto.width || null,
+          });
+          return { result, singleTreeId: singleResult[0].id as number };
+        }
+        return { result, singleTreeId: null as number | null };
+      });
 
       this.auditService.log('intervention', {
         action: 'create',
@@ -949,66 +1080,45 @@ export class InterventionsService {
         source: 'web',
       });
 
-      let interventionSpecieData: (typeof interventionSpecies.$inferSelect)[] = [];
-      if (transformedSpecies.length > 0) {
-        const finalInterventionSpecies: InterventionSpeciesSelect[] = transformedSpecies.map(el => ({
-          ...el,
-          interventionId: result[0].id,
-        }))
-        interventionSpecieData = await this.drizzleService.db
-          .insert(interventionSpecies)
-          .values(finalInterventionSpecies)
-          .returning()
-        if (interventionSpecieData.length === 0) {
-          throw 'Species creation failed'
-        }
-      }
-      if (createInterventionDto.type === 'single-tree-registration') {
-        const latlongDetails = this.extractCoordinatesFromPoint(createInterventionDto.geometry)
-        if (!latlongDetails.latitude || !latlongDetails.longitude) {
-          throw 'Location issue'
-        }
-        const payload = {
-          hid: generateParentHID(),
-          uid: generateUid('tree'),
-          interventionId: result[0].id,
-          interventionSpeciesId: interventionSpecieData[0].id,
-          speciesName: interventionSpecieData[0].speciesName,
-          createdById: membership.userId,
-          tag: createInterventionDto.tag,
-          treeType: 'single' as const,
-          image: createInterventionDto.image || null,
-          location: locationSQL,
-          originalGeometry: createInterventionDto.geometry,
-          latitude: latlongDetails.latitude,
-          longitude: latlongDetails.longitude,
-          height: createInterventionDto.height,
-          width: createInterventionDto.width,
-          plantingDate: new Date(createInterventionDto.interventionStartDate),
-          metadata: createInterventionDto.metadata || null,
-        }
-        const singleResult = await this.drizzleService.db
-          .insert(tree)
-          .values(payload)
-          .returning();
-        if (!singleResult) {
-          throw new Error('Failed to create singleResult intervention');
-        }
-        await this.drizzleService.db.insert(treeRecord).values({
-          uid: generateUid('treerec'),
-          treeId: singleResult[0].id,
-          recordedById: membership.userId,
-          recordType: 'planting',
-          recordedAt: (() => { const d = new Date(createInterventionDto.interventionStartDate); return d > new Date() ? new Date() : d; })(),
-          height: createInterventionDto.height || null,
-          width: createInterventionDto.width || null,
-        });
-        this.imageUpload('during', singleResult[0].id, 'tree', 'web', createInterventionDto.image, membership.userId)
+      if (singleTreeId && createInterventionDto.image) {
+        await this.imageUpload('during', singleTreeId, 'tree', 'web', createInterventionDto.image, membership.userId)
       }
       return {} as InterventionResponseDto;
     } catch (error) {
+      // Two copies of the same submit racing: the second hits the unique key
+      // after the first committed, which is the outcome the client wanted.
+      const pgCode = error?.code ?? error?.cause?.code;
+      const constraint = String(error?.constraint ?? error?.cause?.constraint ?? '');
+      if (pgCode === '23505' && constraint.includes('idempotency') && createInterventionDto?.idempotencyKey) {
+        return {} as InterventionResponseDto;
+      }
       throw new BadRequestException(`Failed to create intervention: ${error.message}`);
     }
+  }
+
+  private async findByIdempotencyKey(idempotencyKey: string, projectId: number): Promise<boolean> {
+    const [row] = await this.drizzleService.db
+      .select({ id: intervention.id })
+      .from(intervention)
+      .where(and(eq(intervention.idempotencyKey, idempotencyKey), eq(intervention.projectId, projectId)))
+      .limit(1);
+    return Boolean(row);
+  }
+
+  // Review fields for a new web plan: pending when the project gates web
+  // records, nothing otherwise.
+  private async planReviewFields(projectId: number, now: Date): Promise<Record<string, unknown>> {
+    const [projectData] = await this.drizzleService.db
+      .select({
+        approvalBoardEnabled: project.approvalBoardEnabled,
+        approvalSettings: project.approvalSettings,
+      })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .limit(1);
+    return interventionRequiresApproval(projectData as any, 'web')
+      ? { reviewStatus: 'pending', submittedAt: now }
+      : {};
   }
 
   async createPlannedInterventionWeb(dto: any, membership: ProjectGuardResponse): Promise<any> {
@@ -1024,7 +1134,7 @@ export class InterventionsService {
         throw new BadRequestException('At least one species is required');
       }
 
-      const newHID = generateParentHID();
+      const [newHID] = await generateUniqueHids(this.drizzleService.db, 'intervention', 1);
       let projectSiteId: null | number = null;
       const uid = generateUid('inv');
       const idempotencyKey = generateUid('idem');
@@ -1062,7 +1172,7 @@ export class InterventionsService {
         const siteData = await this.drizzleService.db
           .select({ id: site.id })
           .from(site)
-          .where(eq(site.uid, dto.plantProjectSite))
+          .where(and(eq(site.uid, dto.plantProjectSite), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
           .limit(1);
         if (siteData.length === 0) {
           throw new NotFoundException('Site not found');
@@ -1077,6 +1187,10 @@ export class InterventionsService {
       const totalTreeCount = dto.type === 'single-tree-registration'
         ? 1
         : transformedSpecies.reduce((sum, s) => sum + (s.speciesCount || 0), 0);
+
+      // Plans go through the approval board like any other web record. They
+      // are also left out of every total (countedInterventionFilter).
+      const reviewFields = await this.planReviewFields(membership.projectId, now);
 
       const interventionData: any = {
         uid,
@@ -1099,6 +1213,7 @@ export class InterventionsService {
         description: dto.description || null,
         totalTreeCount,
         source: 'web',
+        ...reviewFields,
       };
 
       const result = await this.drizzleService.db
@@ -1206,7 +1321,7 @@ export class InterventionsService {
         const siteData = await this.drizzleService.db
           .select({ id: site.id })
           .from(site)
-          .where(eq(site.uid, dto.plantProjectSite))
+          .where(and(eq(site.uid, dto.plantProjectSite), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
           .limit(1);
         if (siteData.length === 0) {
           throw new NotFoundException('Site not found');
@@ -1217,6 +1332,9 @@ export class InterventionsService {
       const now = new Date();
       const endDate = new Date(now);
       endDate.setFullYear(endDate.getFullYear() + 1);
+      const reviewFields = await this.planReviewFields(membership.projectId, now);
+
+      const plannedHids = await generateUniqueHids(this.drizzleService.db, 'intervention', dto.points.length);
 
       const created = await this.drizzleService.db.transaction(async (tx) => {
         const out: Array<{ id: number; uid: string; hid: string; tag: string | null }> = [];
@@ -1232,7 +1350,7 @@ export class InterventionsService {
 
           const interventionData: any = {
             uid: generateUid('inv'),
-            hid: generateParentHID(),
+            hid: plannedHids.pop() as string,
             userId: membership.userId,
             projectId: membership.projectId,
             siteId: projectSiteId,
@@ -1251,6 +1369,7 @@ export class InterventionsService {
             description: dto.description || null,
             totalTreeCount: 1,
             source: 'web',
+            ...reviewFields,
           };
 
           const inserted = await tx.insert(intervention).values(interventionData).returning();
@@ -1309,16 +1428,23 @@ export class InterventionsService {
     }
   }
 
+  // The image row is a side record: the tree is already saved, so a failure
+  // here is logged rather than failing the request. It used to be called
+  // without await, which made any insert error an unhandled rejection.
   async imageUpload(type, id, entity, device, filename, userId) {
-    await this.drizzleService.db.insert(image).values({
-      uid: generateUid('img'),
-      type: type,
-      entityId: id,
-      entityType: entity,
-      deviceType: device,
-      filename: filename,
-      uploadedById: userId
-    })
+    try {
+      await this.drizzleService.db.insert(image).values({
+        uid: generateUid('img'),
+        type: type,
+        entityId: id,
+        entityType: entity,
+        deviceType: device,
+        filename: filename,
+        uploadedById: userId
+      })
+    } catch (error) {
+      this.logger.error(`Failed to save ${entity} image row for ${entity} ${id}: ${error?.message}`);
+    }
   }
 
   /**
@@ -1353,6 +1479,8 @@ export class InterventionsService {
     queryDto: GetProjectInterventionsQueryDto,
     callerRole?: string,
     callerUserId?: number,
+    // Site limits of the caller; omitted means no limit (internal callers).
+    siteScope?: SiteAccessMembership,
   ): Promise<GetProjectInterventionsResponseDto> {
     const {
       limit = 20,
@@ -1382,6 +1510,8 @@ export class InterventionsService {
       // their own page, so they never belong in the intervention list.
       fieldInterventionsOnly(),
     ];
+    const siteFilter = siteScope ? interventionSiteReadFilter(siteScope) : undefined;
+    if (siteFilter) whereConditions.push(siteFilter);
 
     // Approval board visibility: non-admins only see approved + their own pending/in_review
     const isAdmin = callerRole === 'owner' || callerRole === 'admin';
@@ -1457,20 +1587,34 @@ export class InterventionsService {
     // Handle species filter - need to join with intervention species
     let speciesFilteredInterventionIds: number[] | null = null;
     if (species && species.length > 0) {
-      const speciesSubquery = await this.drizzleService.db
+      // Limited to this project's interventions. It used to scan
+      // intervention_species across every project on the platform, so one
+      // `?species=a` cost a full-table read. Terms are capped and their
+      // LIKE wildcards escaped so a value cannot widen the match.
+      const terms = (Array.isArray(species) ? species : [species])
+        .map((term) => String(term).trim().slice(0, 100))
+        .filter(Boolean)
+        .slice(0, 20)
+        .map((term) => `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+      const speciesSubquery = terms.length === 0 ? [] : await this.drizzleService.db
         .selectDistinct({ interventionId: interventionSpecies.interventionId })
         .from(interventionSpecies)
+        .innerJoin(intervention, eq(interventionSpecies.interventionId, intervention.id))
         .leftJoin(scientificSpecies, eq(interventionSpecies.scientificSpeciesId, scientificSpecies.id))
         .where(
-          or(
-            ...species.map(speciesName =>
-              or(
-                like(interventionSpecies.speciesName, `%${speciesName}%`),
-                like(scientificSpecies.scientificName, `%${speciesName}%`),
-                like(scientificSpecies.commonName, `%${speciesName}%`)
+          and(
+            eq(intervention.projectId, projectId),
+            isNull(intervention.deletedAt),
+            or(
+              ...terms.map(pattern =>
+                or(
+                  like(interventionSpecies.speciesName, pattern),
+                  like(scientificSpecies.scientificName, pattern),
+                  like(scientificSpecies.commonName, pattern)
+                )
               )
-            )
-          )
+            ),
+          ),
         );
 
       speciesFilteredInterventionIds = speciesSubquery.map(row => row.interventionId);
@@ -1833,6 +1977,16 @@ export class InterventionsService {
 
 
   async bulkInterventionUpload(createInterventionDto: CreateInterventionBulkDto[], membership: ProjectGuardResponse): Promise<any> {
+    // The body is a bare array, which the global ValidationPipe does not
+    // check, and nothing capped its length.
+    if (!Array.isArray(createInterventionDto) || createInterventionDto.length === 0) {
+      throw new BadRequestException('Send at least one intervention.');
+    }
+    if (createInterventionDto.length > InterventionsService.MAX_BULK_ROWS) {
+      throw new BadRequestException(
+        `A bulk upload can hold up to ${InterventionsService.MAX_BULK_ROWS} interventions. Split the file and upload the parts.`,
+      );
+    }
     try {
       let projectSiteId: null | number = null;
 
@@ -1841,10 +1995,16 @@ export class InterventionsService {
       }
 
       if (createInterventionDto[0].plantProjectSite) {
+        // Scoped to this project: a site uid from another project, or a
+        // deleted site, used to be accepted.
         const siteData = await this.drizzleService.db
-          .select()
+          .select({ id: site.id })
           .from(site)
-          .where(eq(site.uid, createInterventionDto[0].plantProjectSite ?? ''))
+          .where(and(
+            eq(site.uid, createInterventionDto[0].plantProjectSite ?? ''),
+            eq(site.projectId, membership.projectId),
+            isNull(site.deletedAt),
+          ))
           .limit(1);
         if (siteData.length === 0) {
           throw new NotFoundException('Site not found');
@@ -1868,8 +2028,16 @@ export class InterventionsService {
       const interventionSpeciesData: any[] = [];
       const singleTreeData: any[] = [];
 
+      // Up to MAX_BULK_ROWS ids at once: draw them already checked against the
+      // table, or one clash in thousands fails the whole upload.
+      const singleTreeCount = createInterventionDto.filter((el: any) => el?.type === 'single-tree-registration').length;
+      const [bulkInterventionHids, bulkTreeHids] = await Promise.all([
+        generateUniqueHids(this.drizzleService.db, 'intervention', createInterventionDto.length),
+        generateUniqueHids(this.drizzleService.db, 'tree', singleTreeCount),
+      ]);
+
       for (const el of createInterventionDto) {
-        const newHID = generateParentHID();
+        const newHID = bulkInterventionHids.pop() as string;
         const interventionUid = el.clientId || generateUid('inv');
 
         const interventionConfig = interventionConfigurationSeedData.find(p => p.interventionType === el.type);
@@ -1930,7 +2098,7 @@ export class InterventionsService {
           singleTreeData.push({
             interventionUid: interventionUid, // Temporary reference
             speciesIndex: 0, // Will use first species
-            hid: generateParentHID(),
+            hid: bulkTreeHids.pop() as string,
             uid: generateUid('tree'),
             speciesName: el.species[0]?.speciesName || 'Unknown Species',
             createdById: membership.userId,
@@ -1947,26 +2115,28 @@ export class InterventionsService {
         }
       }
 
-      let finalInterventionIDMapping: any[] = [];
-      try {
-        const interventionResults = await this.drizzleService.db
-          .insert(intervention)
-          .values(transformedInterventions)
-          .returning({ id: intervention.id, uid: intervention.uid });
-
-        finalInterventionIDMapping = interventionResults.map(el => ({
-          id: el.id,
-          uid: el.uid,
-          success: true,
-          error: null
-        }));
-      } catch (error) {
-        console.log('Bulk intervention insert failed, trying individual inserts:', error);
-        const chunkResults = await this.insertInterventionChunkIndividually(transformedInterventions);
-        finalInterventionIDMapping = chunkResults;
+      // In chunks: one INSERT for thousands of rows passes Postgres's 65,535
+      // parameter limit, which used to send every upload over ~3,000 rows to
+      // the one-row-at-a-time fallback. Now only a failing chunk does.
+      const finalInterventionIDMapping: any[] = [];
+      for (const part of chunkRows(transformedInterventions, InterventionsService.BULK_CHUNK)) {
+        try {
+          const interventionResults = await this.drizzleService.db
+            .insert(intervention)
+            .values(part)
+            .returning({ id: intervention.id, uid: intervention.uid });
+          for (const el of interventionResults) {
+            finalInterventionIDMapping.push({ id: el.id, uid: el.uid, success: true, error: null });
+          }
+        } catch (error) {
+          this.logger.warn(`Bulk intervention chunk failed, inserting one by one: ${error?.message}`);
+          finalInterventionIDMapping.push(...(await this.insertInterventionChunkIndividually(part)));
+        }
       }
 
       const successfulInterventions = finalInterventionIDMapping.filter(item => item.success && item.id);
+      // Lookups by uid; `.find` inside these loops was O(n²).
+      const createdByUid = new Map<string, any>(successfulInterventions.map((row) => [row.uid, row]));
 
       if (successfulInterventions.length === 0) {
         throw new BadRequestException('No interventions were successfully created');
@@ -1974,9 +2144,7 @@ export class InterventionsService {
 
       const finalInterventionSpecies: any[] = [];
       interventionSpeciesData.forEach(speciesItem => {
-        const matchingIntervention = successfulInterventions.find(
-          intervention => intervention.uid === speciesItem.interventionUid
-        );
+        const matchingIntervention = createdByUid.get(speciesItem.interventionUid);
 
         if (matchingIntervention) {
           finalInterventionSpecies.push({
@@ -1990,29 +2158,32 @@ export class InterventionsService {
         }
       });
 
-      let interventionSpeciesResults: any[] = [];
-      if (finalInterventionSpecies.length > 0) {
+      const interventionSpeciesResults: any[] = [];
+      for (const part of chunkRows(finalInterventionSpecies, InterventionsService.BULK_CHUNK)) {
         try {
-          interventionSpeciesResults = await this.drizzleService.db
+          interventionSpeciesResults.push(...(await this.drizzleService.db
             .insert(interventionSpecies)
-            .values(finalInterventionSpecies)
-            .returning({ id: interventionSpecies.id, uid: interventionSpecies.uid, interventionId: interventionSpecies.interventionId });
+            .values(part)
+            .returning({ id: interventionSpecies.id, uid: interventionSpecies.uid, interventionId: interventionSpecies.interventionId })));
         } catch (error) {
-          console.log('Bulk species insert failed, trying individual inserts:', error);
-          interventionSpeciesResults = await this.insertSpeciesChunkIndividually(finalInterventionSpecies);
+          this.logger.warn(`Bulk species chunk failed, inserting one by one: ${error?.message}`);
+          interventionSpeciesResults.push(...(await this.insertSpeciesChunkIndividually(part)));
+        }
+      }
+      // First species row per intervention, as before.
+      const firstSpeciesByIntervention = new Map<number, any>();
+      for (const row of interventionSpeciesResults) {
+        if (row?.id && row.interventionId != null && !firstSpeciesByIntervention.has(row.interventionId)) {
+          firstSpeciesByIntervention.set(row.interventionId, row);
         }
       }
 
       const finalSingleTrees: any[] = [];
       singleTreeData.forEach(treeItem => {
-        const matchingIntervention = successfulInterventions.find(
-          intervention => intervention.uid === treeItem.interventionUid
-        );
+        const matchingIntervention = createdByUid.get(treeItem.interventionUid);
 
         if (matchingIntervention) {
-          const matchingSpecies = interventionSpeciesResults.find(
-            species => species.interventionId === matchingIntervention.id
-          );
+          const matchingSpecies = firstSpeciesByIntervention.get(matchingIntervention.id);
 
           if (matchingSpecies) {
             finalSingleTrees.push({
@@ -2038,31 +2209,40 @@ export class InterventionsService {
 
       // Insert single trees
       if (finalSingleTrees.length > 0) {
-        let insertedTrees: { id: number; uid: string }[] = [];
-        try {
-          insertedTrees = await this.drizzleService.db
-            .insert(tree)
-            .values(finalSingleTrees)
-            .returning({ id: tree.id, uid: tree.uid });
-        } catch (error) {
-          console.log('Bulk tree insert failed, trying individual inserts:', error);
-          insertedTrees = await this.insertTreeChunkIndividually(finalSingleTrees);
+        const insertedTrees: { id: number; uid: string }[] = [];
+        for (const part of chunkRows(finalSingleTrees, InterventionsService.BULK_CHUNK)) {
+          try {
+            insertedTrees.push(...(await this.drizzleService.db
+              .insert(tree)
+              .values(part)
+              .returning({ id: tree.id, uid: tree.uid })));
+          } catch (error) {
+            this.logger.warn(`Bulk tree chunk failed, inserting one by one: ${error?.message}`);
+            insertedTrees.push(...(await this.insertTreeChunkIndividually(part)));
+          }
         }
 
-        // Create planting treeRecord for each inserted tree
+        // Create planting treeRecord for each inserted tree. Matched by uid:
+        // matching by position went wrong as soon as one tree failed and the
+        // list was filtered, giving later trees their neighbour's height.
+        const treeByUid = new Map<string, any>(finalSingleTrees.map((t) => [t.uid, t]));
         const treeRecordsToInsert = insertedTrees
-          .filter(t => t.id != null)
-          .map((t, i) => ({
-            uid: generateUid('treerec'),
-            treeId: t.id,
-            recordedById: membership.userId,
-            recordType: 'planting' as const,
-            recordedAt: (() => { const d = finalSingleTrees[i]?.plantingDate ?? new Date(); return d > new Date() ? new Date() : d; })(),
-            height: finalSingleTrees[i]?.height ?? null,
-            width: finalSingleTrees[i]?.width ?? null,
-          }));
-        if (treeRecordsToInsert.length > 0) {
-          await this.drizzleService.db.insert(treeRecord).values(treeRecordsToInsert);
+          .filter(t => t?.id != null)
+          .map((t) => {
+            const source = treeByUid.get(t.uid);
+            const planted = source?.plantingDate ?? new Date();
+            return {
+              uid: generateUid('treerec'),
+              treeId: t.id,
+              recordedById: membership.userId,
+              recordType: 'planting' as const,
+              recordedAt: planted > new Date() ? new Date() : planted,
+              height: source?.height ?? null,
+              width: source?.width ?? null,
+            };
+          });
+        for (const part of chunkRows(treeRecordsToInsert, InterventionsService.BULK_CHUNK)) {
+          await this.drizzleService.db.insert(treeRecord).values(part);
         }
       }
 
@@ -2152,12 +2332,19 @@ export class InterventionsService {
           error: null
         });
       } catch (error) {
-        console.error(`Failed to insert intervention ${item.uid}:`, error);
+        this.logger.warn(`Failed to insert intervention ${item.uid}: ${error?.message}`);
+        // The row's uid is the client's id, so a retried upload of a row that
+        // already saved collides here. Say so plainly, and never hand raw
+        // Postgres text back to the client.
+        const pgCode = error?.code ?? error?.cause?.code;
+        const constraint = String(error?.constraint ?? error?.cause?.constraint ?? '');
         results.push({
           id: null,
           uid: item.uid,
           success: false,
-          error: error.message || 'Unknown error'
+          error: pgCode === '23505' && constraint.includes('uid')
+            ? 'already_uploaded'
+            : safeErrorText(error?.message, 'Could not save this row'),
         });
       }
     }
@@ -2375,7 +2562,7 @@ export class InterventionsService {
 async interventionEdit(
   interventionUid: string,
   invData: {
-    prjid: string;
+    prjid?: string;
     field: 'interventionStartDate' | 'interventionEndDate' | 'description';
     value: string;
   },
@@ -2915,7 +3102,79 @@ async interventionEdit(
     return { interventions, totalInterventions: interventions.length };
   }
 
-  async getProjectMapInterventions(projectId: number): Promise<any> {
+  /**
+   * Site uid of one intervention or tree in the project, for site access
+   * checks. `undefined` when the record does not exist here (the caller then
+   * lets the normal not-found path answer), `null` when it has no site.
+   */
+  /** Numeric id for an intervention given by uid or id, only within the project. */
+  async interventionIdFromRef(ref: string, projectId: number): Promise<number | null> {
+    const byId = /^\d+$/.test(ref) ? Number(ref) : null;
+    const [row] = await this.drizzleService.db
+      .select({ id: intervention.id })
+      .from(intervention)
+      .where(and(
+        byId !== null && byId <= 2_147_483_647 ? eq(intervention.id, byId) : eq(intervention.uid, ref),
+        eq(intervention.projectId, projectId),
+        isNull(intervention.deletedAt),
+      ))
+      .limit(1);
+    return row?.id ?? null;
+  }
+
+  async siteUidOfIntervention(interventionId: number, projectId: number): Promise<string | null | undefined> {
+    const [row] = await this.drizzleService.db
+      .select({ siteUid: site.uid })
+      .from(intervention)
+      .leftJoin(site, eq(intervention.siteId, site.id))
+      .where(and(eq(intervention.id, interventionId), eq(intervention.projectId, projectId)))
+      .limit(1);
+    return row ? row.siteUid ?? null : undefined;
+  }
+
+  /**
+   * Who may edit a tree's recorded details (tag, size, place, species).
+   * Owners and admins: any tree. A contributor: only trees in interventions
+   * they recorded, and not once review has approved that intervention, since
+   * an edit after approval would change data nobody reviewed. Contributors
+   * could edit every tree in the project before. Remeasuring is separate and
+   * stays open to contributors: it adds a record rather than rewriting one.
+   */
+  async assertCanEditTree(membership: ProjectGuardResponse, treeHid: string): Promise<void> {
+    if (hasFullSiteAccess(membership as SiteAccessMembership)) return;
+    const [row] = await this.drizzleService.db
+      .select({ userId: intervention.userId, reviewStatus: intervention.reviewStatus })
+      .from(tree)
+      .innerJoin(intervention, eq(tree.interventionId, intervention.id))
+      .where(and(eq(tree.hid, treeHid), eq(intervention.projectId, membership.projectId), isNull(tree.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundException(`Tree ${treeHid} not found`);
+    if (row.userId !== membership.userId) {
+      throw new ForbiddenException({
+        message: 'Only the person who recorded this tree, or a project admin, can edit it.',
+        code: 'tree_not_owner',
+      });
+    }
+    if (row.reviewStatus === 'approved') {
+      throw new ForbiddenException({
+        message: 'This record has been approved. Ask a project admin to change it.',
+        code: 'tree_approved_locked',
+      });
+    }
+  }
+
+  async siteUidOfTree(treeHid: string, projectId: number): Promise<string | null | undefined> {
+    const [row] = await this.drizzleService.db
+      .select({ siteUid: site.uid })
+      .from(tree)
+      .innerJoin(intervention, eq(tree.interventionId, intervention.id))
+      .leftJoin(site, eq(intervention.siteId, site.id))
+      .where(and(eq(tree.hid, treeHid), eq(intervention.projectId, projectId), isNull(tree.deletedAt)))
+      .limit(1);
+    return row ? row.siteUid ?? null : undefined;
+  }
+
+  async getProjectMapInterventions(projectId: number, siteScope?: SiteAccessMembership): Promise<any> {
     try {
       // Validate projectId
       if (!projectId || projectId <= 0) {
@@ -2954,6 +3213,9 @@ async interventionEdit(
             totalSampleTreeCount: intervention.totalSampleTreeCount,
             description: intervention.description,
             image: intervention.image,
+            // Lets the web map show one site's interventions (Sites page, full
+            // screen) without a second endpoint.
+            siteUid: sql<string | null>`(SELECT s.uid FROM site s WHERE s.id = ${intervention.siteId})`,
           })
           .from(intervention)
           .where(
@@ -2962,6 +3224,8 @@ async interventionEdit(
               isNull(intervention.deletedAt),
               // Only show approved (or never-gated) interventions on the map
               publishedInterventionFilter(),
+              // ...and only on sites the caller may see
+              siteScope ? interventionSiteReadFilter(siteScope) : undefined,
               // Monitoring plots are drawn by the plots page, not this map
               fieldInterventionsOnly(),
               // Enhanced location validation
@@ -3449,9 +3713,13 @@ async interventionEdit(
   async validateEditPermission(
     interventionData: any,
     requesterId: number,
-    projectId: number
+    projectId: number,
+    // Pass the transaction when called from inside one: reading through the
+    // pool while a transaction already holds a connection needs a second
+    // connection, and enough concurrent edits then starve the pool.
+    executor: any = this.drizzleService.db,
   ): Promise<{ allowed: boolean; reason?: string }> {
-    const db = this.drizzleService.db;
+    const db = executor;
 
     // Check project membership and role
     const membership = await db
@@ -3669,9 +3937,10 @@ async interventionEdit(
     interventionUid: string,
     editDto: any,
     requesterId: number,
-    projectId: number
+    projectId: number,
+    executor: any = this.drizzleService.db,
   ): Promise<any> {
-    const db = this.drizzleService.db;
+    const db = executor;
     const errors: any[] = [];
 
     // Get intervention data scoped to caller's project
@@ -3698,7 +3967,8 @@ async interventionEdit(
     const permissionResult = await this.validateEditPermission(
       interventionData[0],
       requesterId,
-      projectId
+      projectId,
+      db,
     );
 
     if (!permissionResult.allowed) {
@@ -3821,7 +4091,8 @@ async interventionEdit(
       const permissionResult = await this.validateEditPermission(
         currentIntervention,
         requesterId,
-        projectId
+        projectId,
+        tx,
       );
 
       if (!permissionResult.allowed) {
@@ -3833,7 +4104,8 @@ async interventionEdit(
         interventionUid,
         editDto,
         requesterId,
-        projectId
+        projectId,
+        tx,
       );
 
       if (!validationResult.valid) {

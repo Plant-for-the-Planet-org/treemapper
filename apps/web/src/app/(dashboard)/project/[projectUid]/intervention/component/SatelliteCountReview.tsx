@@ -11,7 +11,7 @@ import {
 import { toast } from 'react-toastify';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { AnalysisSummary, overlayUrl } from '@/lib/satellite-count/api';
+import { AnalysisSummary, getAnalysisOverlay } from '@/lib/satellite-count/api';
 import { imageryStyle, pointInPolygon, polygonFeature } from '@/lib/satellite-count/mapStyle';
 import { PolygonGeometry, areaHectares, groundResolution } from '@/lib/satellite-count/mercator';
 import {
@@ -67,6 +67,27 @@ export default function SatelliteCountReview({
   const [dirty, setDirty] = useState(!saved);
   const [saving, setSaving] = useState(false);
   const [overlayOk, setOverlayOk] = useState(jobOnServer);
+  // The overlay needs the bearer token, so it is fetched and shown from a
+  // blob URL instead of pointing <img> at the server.
+  const [overlaySrc, setOverlaySrc] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jobOnServer || !projectUid) { setOverlayOk(false); return; }
+    let url: string | null = null;
+    let cancelled = false;
+    getAnalysisOverlay(projectUid, job.jobId)
+      .then(blob => {
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setOverlaySrc(url);
+        setOverlayOk(true);
+      })
+      .catch(() => { if (!cancelled) setOverlayOk(false); });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+      setOverlaySrc(null);
+    };
+  }, [jobOnServer, projectUid, job.jobId]);
 
   useEffect(() => { setEdit({ points: initialPoints, history: [] }); }, [initialPoints]);
 
@@ -156,9 +177,13 @@ export default function SatelliteCountReview({
   });
 
   const save = async () => {
+    if (!projectUid) {
+      toast.error('Could not save: the project is not known.');
+      return;
+    }
     setSaving(true);
     try {
-      await persistReview(interventionUid, buildCollection());
+      await persistReview(projectUid, interventionUid, buildCollection());
       clearPendingJob(interventionUid);
       setDirty(false);
       setEditing(false);
@@ -327,14 +352,14 @@ export default function SatelliteCountReview({
         </section>
 
         {/* Processed image from the backend */}
-        {jobOnServer && overlayOk && (
+        {jobOnServer && overlayOk && overlaySrc && (
           <section>
             <h4 className="text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1.5">
               <ImageIcon className="h-3.5 w-3.5" /> Processed image
             </h4>
-            <a href={overlayUrl(job.jobId)} target="_blank" rel="noreferrer" className="block rounded-md border border-border overflow-hidden bg-muted">
+            <a href={overlaySrc} target="_blank" rel="noreferrer" className="block rounded-md border border-border overflow-hidden bg-muted">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={overlayUrl(job.jobId)} alt="Processed image with detected trees" className="w-full max-h-48 object-contain" onError={() => setOverlayOk(false)} />
+              <img src={overlaySrc} alt="Processed image with detected trees" className="w-full max-h-48 object-contain" onError={() => setOverlayOk(false)} />
             </a>
             <p className="mt-1 text-[11px] text-muted-foreground">As returned by the model, before review. Kept on the server for 72 hours.</p>
           </section>

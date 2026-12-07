@@ -22,6 +22,7 @@ import {
 import UnifiedMapComponent from '@/component/MapSelect';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import { cdnUrl } from '@/lib/cdn';
+import { dateInputToISO, dateInputValue } from '@/lib/localDate';
 
 const TABS = [
   { id: 'basic', label: 'Basic Info', icon: Info },
@@ -95,10 +96,10 @@ export default function EditInterventionModal({
   useEffect(() => {
     if (isOpen && intervention) {
       const startDate = intervention.interventionStartDate
-        ? new Date(intervention.interventionStartDate).toISOString().split('T')[0]
+        ? dateInputValue(intervention.interventionStartDate)
         : '';
       const endDate = intervention.interventionEndDate
-        ? new Date(intervention.interventionEndDate).toISOString().split('T')[0]
+        ? dateInputValue(intervention.interventionEndDate)
         : '';
 
       setFormData({
@@ -212,8 +213,8 @@ export default function EditInterventionModal({
 
     try {
       const editData: any = {};
-      if (changedFields.has('interventionStartDate')) editData.interventionStartDate = formData.interventionStartDate;
-      if (changedFields.has('interventionEndDate')) editData.interventionEndDate = formData.interventionEndDate;
+      if (changedFields.has('interventionStartDate')) editData.interventionStartDate = dateInputToISO(formData.interventionStartDate);
+      if (changedFields.has('interventionEndDate')) editData.interventionEndDate = dateInputToISO(formData.interventionEndDate);
       if (changedFields.has('description')) editData.description = formData.description;
       if (changedFields.has('siteUid')) editData.siteUid = formData.siteUid;
       if (changedFields.has('geometry')) editData.geometry = formData.geometry;
@@ -270,8 +271,8 @@ export default function EditInterventionModal({
       }
 
       const editData: any = {};
-      if (changedFields.has('interventionStartDate')) editData.interventionStartDate = formData.interventionStartDate;
-      if (changedFields.has('interventionEndDate')) editData.interventionEndDate = formData.interventionEndDate;
+      if (changedFields.has('interventionStartDate')) editData.interventionStartDate = dateInputToISO(formData.interventionStartDate);
+      if (changedFields.has('interventionEndDate')) editData.interventionEndDate = dateInputToISO(formData.interventionEndDate);
       if (changedFields.has('description')) editData.description = formData.description;
       if (changedFields.has('siteUid')) editData.siteUid = formData.siteUid;
       if (changedFields.has('geometry')) editData.geometry = formData.geometry;

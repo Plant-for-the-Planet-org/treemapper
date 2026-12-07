@@ -54,14 +54,19 @@ const fetchCall = async (method: string, uri: string, params: any = null, authRe
       }
     }
 
-    const responseJson = await response.json();
+    if (response.status === 204) {
+      return { response: { signUpRequire: false }, success: true, status: response.status, extra: {} }
+    }
+
+    // A 204 (or any empty body) has nothing to parse, and response.json()
+    // threw on it, so a successful empty answer was reported as a 500 and the
+    // 204 branch above could never run. A non-JSON body still throws here and
+    // is reported as a 500, as before.
+    const text = await response.text();
+    const responseJson = text ? JSON.parse(text) : null;
 
     if (response.status === 303) {
       return { response: { signUpRequire: true }, success: true, status: response.status, extra: {} }
-    }
-
-    if (response.status === 204) {
-      return { response: { signUpRequire: false }, success: true, status: response.status, extra: {} }
     }
     if (!response.ok) {
       // Keep the parsed error body (message/code) so callers can show the

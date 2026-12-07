@@ -6,8 +6,8 @@ import InterventionTabIcon from 'assets/images/svg/InterventionTabIcon.svg'
 import PlotTabIcon from 'assets/images/svg/PlotTabIcon.svg'
 import * as Colors from 'src/utils/constants/colors'
 import { Typography } from 'src/utils/constants'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { SYNC_TOUR_TARGETS } from 'src/utils/tour/syncTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
   label: string
@@ -73,7 +73,7 @@ const BottomTabIcon = (props: Props) => {
   // inside the tab's own button, so an interactive step lets the tap fall
   // straight through to it -- nothing is navigated on the user's behalf.
   if (index === 1) {
-    return <TourTarget id={SYNC_TOUR_TARGETS.TAB}>{content}</TourTarget>
+    return <GuideTarget id={GUIDE_TARGETS.SYNC_TAB}>{content}</GuideTarget>
   }
 
   return content

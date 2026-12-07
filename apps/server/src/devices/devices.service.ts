@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -10,9 +11,11 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
   notifications,
+  project,
   projectMember,
   user,
   userDevice,
+  workspaceMember,
 } from '../database/schema/index';
 import { generateUid } from '../util/uidGenerator';
 import { AuditService } from '../audit/audit.service';
@@ -168,7 +171,87 @@ export class DevicesService {
     };
   }
 
-  async getProjectDevices(projectId: number): Promise<ProjectDevicesResponse> {
+  /**
+   * The members whose whole device this viewer may see into and act on.
+   *
+   * A device belongs to a person, not to a project: its error log, its
+   * unsynced-work counts and the device itself cover every project that person
+   * works in. So an admin of one project used to read errors raised while
+   * the member worked on another project, and could remove the phone from
+   * every fleet at once. Now that needs the viewer to administer every project
+   * the member is in (directly, or as owner or admin of its workspace). A
+   * superadmin and the member themself always qualify.
+   */
+  private async fullyAdministered(viewerId: number, memberIds: number[]): Promise<Set<number>> {
+    const result = new Set<number>(memberIds.filter((id) => id === viewerId));
+    const others = memberIds.filter((id) => id !== viewerId);
+    if (others.length === 0) return result;
+
+    const [viewer] = await this.drizzle.db
+      .select({ type: user.type })
+      .from(user)
+      .where(eq(user.id, viewerId))
+      .limit(1);
+    if (viewer?.type === 'superadmin') {
+      others.forEach((id) => result.add(id));
+      return result;
+    }
+
+    const [direct, viaWorkspace, memberships] = await Promise.all([
+      this.drizzle.db
+        .select({ projectId: projectMember.projectId })
+        .from(projectMember)
+        .where(and(
+          eq(projectMember.userId, viewerId),
+          inArray(projectMember.projectRole, ['owner', 'admin']),
+          isNull(projectMember.deletedAt),
+        )),
+      this.drizzle.db
+        .select({ projectId: project.id })
+        .from(project)
+        .innerJoin(workspaceMember, eq(workspaceMember.workspaceId, project.workspaceId))
+        .where(and(
+          eq(workspaceMember.userId, viewerId),
+          inArray(workspaceMember.role, ['owner', 'admin']),
+          isNull(project.deletedAt),
+        )),
+      this.drizzle.db
+        .select({ userId: projectMember.userId, projectId: projectMember.projectId })
+        .from(projectMember)
+        .innerJoin(project, eq(project.id, projectMember.projectId))
+        .where(and(
+          inArray(projectMember.userId, others),
+          isNull(projectMember.deletedAt),
+          isNull(project.deletedAt),
+        )),
+    ]);
+
+    const administered = new Set<number>([...direct, ...viaWorkspace].map((r) => r.projectId));
+    const outside = new Set<number>();
+    for (const row of memberships) {
+      if (!administered.has(row.projectId)) outside.add(row.userId);
+    }
+    others.forEach((id) => { if (!outside.has(id)) result.add(id); });
+    return result;
+  }
+
+  private async assertMayActOnDevice(projectId: number, deviceUid: string, actorUserId: number) {
+    const [device] = await this.drizzle.db
+      .select({ userId: userDevice.userId })
+      .from(userDevice)
+      .where(and(eq(userDevice.uid, deviceUid), isNull(userDevice.deletedAt)))
+      .limit(1);
+    if (!device) return; // the scoped update below answers not-found
+    const allowed = await this.fullyAdministered(actorUserId, [device.userId]);
+    if (!allowed.has(device.userId)) {
+      throw new ForbiddenException({
+        message: 'This person also works in projects you do not manage, so only they or an admin of all of them can change this device.',
+        code: 'device_outside_your_projects',
+      });
+    }
+  }
+
+  async getProjectDevices(projectId: number, viewerId: number): Promise<ProjectDevicesResponse> {
     const members = await this.getProjectMembers(projectId);
     if (members.length === 0) {
       return {
@@ -229,9 +312,11 @@ export class DevicesService {
     ]);
 
     const onlineThreshold = Date.now() - ONLINE_WINDOW_MINUTES * 60 * 1000;
+    const seeInto = await this.fullyAdministered(viewerId, [...new Set(rows.map((r) => r.userId))]);
 
     const devices: ProjectDevice[] = rows.map((r) => {
       const lastActive = r.lastActiveAt ? new Date(r.lastActiveAt).getTime() : 0;
+      const detail = seeInto.has(r.userId);
       return {
         uid: r.uid,
         deviceName: r.deviceName,
@@ -254,8 +339,10 @@ export class DevicesService {
         networkType: r.networkType,
         pendingInterventions: r.pendingInterventions,
         pendingTrees: r.pendingTrees,
-        syncSnapshot: r.syncSnapshot ?? null,
-        recentErrors: r.recentErrors ?? null,
+        // Device-wide, so only for a viewer who manages all of the member's
+        // projects (see fullyAdministered). Null reads like an older app build.
+        syncSnapshot: detail ? r.syncSnapshot ?? null : null,
+        recentErrors: detail ? r.recentErrors ?? null : null,
         lastSyncAt: r.lastSyncAt,
         lastActiveAt: r.lastActiveAt,
         createdAt: r.createdAt,
@@ -327,6 +414,7 @@ export class DevicesService {
         code: 'device_not_found',
       });
     }
+    await this.assertMayActOnDevice(projectId, deviceUid, actorUserId);
 
     // Scoped to project members so an admin cannot touch a device outside the
     // project they have rights on.
@@ -384,6 +472,7 @@ export class DevicesService {
         code: 'device_not_found',
       });
     }
+    await this.assertMayActOnDevice(projectId, deviceUid, actorUserId);
 
     const removed = await this.drizzle.db
       .update(userDevice)

@@ -1,4 +1,5 @@
 // src/projects/projects.module.ts
+import { UserRateLimitGuard } from '../common/guards/user-rate-limit.guard';
 import { Module } from '@nestjs/common';
 import { ProjectsService } from './projects.service';
 import { ProjectsController } from './projects.controller';
@@ -14,7 +15,7 @@ import { MemoryCacheMoudle } from 'src/cache/cache.module';
 @Module({
   imports: [DatabaseModule,EmailModule, NotificationModule, MemoryCacheMoudle],
   controllers: [ProjectsController, ProjectApiKeyController],
-  providers: [ProjectsService, ProjectApiKeyService, ProjectPermissionsGuard, SuperAdminGuard],
+  providers: [ProjectsService, ProjectApiKeyService, ProjectPermissionsGuard, SuperAdminGuard, UserRateLimitGuard],
   exports: [ProjectsService],
 })
 export class ProjectsModule {}

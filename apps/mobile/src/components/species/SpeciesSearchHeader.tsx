@@ -8,8 +8,8 @@ import SyncIcon from 'assets/images/svg/SyncIcon.svg'
 import { useRealm } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { SPECIES_TOUR_TARGETS } from 'src/utils/tour/manageSpeciesTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
   backPress: () => void
@@ -71,12 +71,12 @@ const SpeciesSearchHeader = (props: Props) => {
 
   return (
     <View style={styles.container}>
-      <TourTarget id={SPECIES_TOUR_TARGETS.SEARCH_BACK}>
+      <GuideTarget id={GUIDE_TARGETS.SPECIES_SEARCH_BACK}>
         <TouchableOpacity style={styles.backArrowCon} onPress={backPress}>
           <BackIcon onPress={backPress} />
         </TouchableOpacity>
-      </TourTarget>
-      <TourTarget id={SPECIES_TOUR_TARGETS.SEARCH_INPUT} style={styles.searchBarMain}>
+      </GuideTarget>
+      <GuideTarget id={GUIDE_TARGETS.SPECIES_SEARCH_INPUT} style={styles.searchBarMain}>
         <View
           style={{
             flexDirection: 'row',
@@ -109,7 +109,7 @@ const SpeciesSearchHeader = (props: Props) => {
             []
           )}
         </View>
-      </TourTarget>
+      </GuideTarget>
       <TouchableOpacity onPress={() => { toggleSyncModal(true) }}>
         <SyncIcon width={20} height={20} />
       </TouchableOpacity>

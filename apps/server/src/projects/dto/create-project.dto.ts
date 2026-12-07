@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { IsSlug, IsGeoJSON } from '../../common/decorator/validation.decorators';
+import { IsImageFilename } from '../../common/validators/image-ref';
 
 export class CreateProjectDto {
 
@@ -87,6 +88,7 @@ export class CreateProjectDto {
   @IsOptional()
   @IsString()
   @MaxLength(255)
+  @IsImageFilename()
   image?: string;
 
   @IsOptional()

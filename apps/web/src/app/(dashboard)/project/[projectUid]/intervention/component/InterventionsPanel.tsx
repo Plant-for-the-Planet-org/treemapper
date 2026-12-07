@@ -67,6 +67,8 @@ interface Props {
   onOpenBulkSpeciesEdit: () => void
   onOpenBulkStartDateEdit: () => void
   lockedType: string | null
+  // Grid cell name for an intervention, or null. See lib/siteGrid.ts.
+  cellOf?: (intervention: any) => string | null
 }
 
 const labelize = (s: string) => s.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())
@@ -85,7 +87,7 @@ export const InterventionsPanel = ({
   isBulkMode, selectedUids, onToggleSelect, onEnterBulkMode, onExitBulkMode,
   onSelectAll, onClearSelection,
   // onOpenBulkSpeciesEdit not destructured while bulk species edit is hidden
-  onOpenBulkUpdate, onOpenBulkStartDateEdit, lockedType,
+  onOpenBulkUpdate, onOpenBulkStartDateEdit, lockedType, cellOf,
 }: Props) => {
   const [filterOpen, setFilterOpen] = React.useState(false)
   const listRef = React.useRef<HTMLDivElement>(null)
@@ -359,6 +361,7 @@ export const InterventionsPanel = ({
                   onToggleSelect={(e) => { e.stopPropagation(); onToggleSelect(intervention.uid, e.shiftKey) }}
                   isDisabled={isBulkMode && lockedType !== null && intervention.type !== lockedType}
                   disabledTooltip="Bulk edit requires same intervention type"
+                  gridCell={cellOf?.(intervention)}
                 />
               </div>
             ))}

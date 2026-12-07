@@ -11,6 +11,16 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { StartupService } from './startup/startup.service';
 
+// Node 22 exits the process on an unhandled promise rejection. On a single
+// dyno that turns one forgotten `.catch` anywhere in the codebase into an
+// outage for everyone, so log it loudly and keep serving instead. Fix the
+// source of any rejection that shows up here; this is a safety net, not a
+// place to handle errors.
+process.on('unhandledRejection', (reason) => {
+  const detail = reason instanceof Error ? reason.stack ?? reason.message : String(reason);
+  new Logger('Process').error(`Unhandled promise rejection: ${detail}`);
+});
+
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
 
@@ -24,6 +34,45 @@ async function bootstrap() {
         ignoreTrailingSlash: true,
       })
     );
+
+    // Keep multipart bodies as raw bytes. The satellite-analysis proxy
+    // forwards the upload to treemapper-analysis untouched, so nothing here
+    // needs to parse it; before this, Fastify answered every multipart request
+    // with 415. The limit is the analysis service's 40 MB image cap plus form
+    // overhead; keep it in step with proxyClientMaxBodySize in
+    // apps/web/next.config.ts.
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addContentTypeParser(
+        'multipart/form-data',
+        { parseAs: 'buffer', bodyLimit: 45 * 1024 * 1024 },
+        (_req, body, done) => done(null, body),
+      );
+
+    // Body parsing runs before any guard, so the 45 MB multipart buffer above
+    // used to be filled for any request, signed in or not, on any route. Only
+    // one route takes multipart: refuse it everywhere else, and refuse it
+    // there without a bearer token, before a byte of the body is read. The
+    // token itself is still checked by the guards afterwards.
+    const MULTIPART_ROUTE = /^\/api\/satellite-analysis\/projects\/[^/?]+\/analyses\/?(?:\?|$)/i;
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook('onRequest', async (request, reply) => {
+        const type = String(request.headers['content-type'] ?? '').toLowerCase();
+        if (!type.startsWith('multipart/')) return;
+        if (request.method !== 'POST' || !MULTIPART_ROUTE.test(request.url)) {
+          return reply.code(415).send({
+            statusCode: 415, message: 'Unsupported content type', error: null, data: null, code: 'unsupported_media_type',
+          });
+        }
+        if (!/^Bearer\s+\S+/i.test(String(request.headers.authorization ?? ''))) {
+          return reply.code(401).send({
+            statusCode: 401, message: 'Unauthorized', error: null, data: null, code: 'unauthorized',
+          });
+        }
+      });
 
     const isProduction = process.env.NODE_ENV === 'production';
     const originVerifySecret = process.env.CLOUDFLARE_ORIGIN_SECRET;
@@ -70,6 +119,7 @@ async function bootstrap() {
           request.headers['access-control-request-headers'] || 'Content-Type, Accept',
         );
         reply.header('Access-Control-Max-Age', '86400');
+        reply.header('Access-Control-Expose-Headers', 'X-Total-Count, X-Page, X-Per-Page, X-Total-Pages');
         if (request.method === 'OPTIONS') {
           reply.code(204).send();
         }
@@ -100,6 +150,11 @@ async function bootstrap() {
     });
 
     app.setGlobalPrefix('api');
+
+    // Run onModuleDestroy hooks (closing the DB pool) on SIGTERM. Heroku sends
+    // SIGTERM on every deploy and daily restart; without this the process died
+    // immediately and in-flight requests were cut off mid-write.
+    app.enableShutdownHooks();
 
     app.useGlobalPipes(new ValidationPipe({
       whitelist: true,

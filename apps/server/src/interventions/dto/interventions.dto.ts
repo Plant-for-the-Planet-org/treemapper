@@ -1,8 +1,9 @@
 // src/modules/interventions/dto/create-intervention.dto.ts
-import { IsString, IsOptional, IsEnum, IsNumber, IsDateString, IsBoolean, IsArray, ValidateNested, IsObject, Min, Max, IsJSON, IsInt, IsPositive, ArrayMinSize, ArrayMaxSize, ArrayNotEmpty, MaxLength, IsIn } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsNumber, IsDateString, IsBoolean, IsArray, ValidateNested, IsObject, Min, Max, IsJSON, IsInt, IsPositive, ArrayMinSize, ArrayMaxSize, ArrayNotEmpty, MaxLength, IsIn, Matches } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsGeoJSON } from 'src/common/decorator/validation.decorators';
+import { IsImageFilename } from 'src/common/validators/image-ref';
 
 export enum InterventionType {
   ASSISTING_SEED_RAIN = 'assisting-seed-rain',
@@ -389,11 +390,13 @@ export class UpdateInterventionDto extends PartialType(CreateInterventionDto) {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
+  @IsImageFilename({ each: true })
   allImages?: string[];
 
   @ApiPropertyOptional({ example: 'primary-image.jpg' })
   @IsOptional()
   @IsString()
+  @IsImageFilename()
   image?: string;
 
   @ApiPropertyOptional({ example: 'https://cdn.example.com/image.jpg' })
@@ -988,6 +991,7 @@ export class EditTreeDto {
 
   @IsOptional()
   @IsString()
+  @IsImageFilename()
   image?: string;
 
   @IsOptional()
@@ -1018,6 +1022,7 @@ export class AddTreeRemeasurementDto {
 
   @IsOptional()
   @IsString()
+  @IsImageFilename()
   image?: string;
 
   @IsOptional()
@@ -1222,4 +1227,103 @@ export interface MapState {
 export interface TreeTooltipData {
   tree: MapTree;
   position: { x: number; y: number };
+}
+/**
+ * Body of POST /interventions/projects/:id/web, the dashboard's create.
+ *
+ * Mirrors what `buildApiPayload` in the web app sends. Species entries stay
+ * loose on purpose: the client attaches bookkeeping keys to each (uid,
+ * createdAt, otherSpeciesName, ...) and the service reads only the ones it
+ * needs, so a nested whitelist would refuse every real submit.
+ */
+export class CreateWebInterventionDto {
+  @IsEnum(InterventionType)
+  type: InterventionType;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  captureMode?: string;
+
+  @IsGeoJSON({ message: 'Invalid GeoJSON format' })
+  geometry: any;
+
+  @IsOptional()
+  @IsDateString()
+  registrationDate?: string;
+
+  @IsOptional()
+  @IsObject()
+  metadata?: any;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100_000_000)
+  treeCount?: number;
+
+  @IsDateString()
+  interventionStartDate: string;
+
+  @IsDateString()
+  interventionEndDate: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  plantProjectSite?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  description?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  species?: any[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  tag?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  height?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  width?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @IsImageFilename()
+  image?: string | null;
+
+  /** One per submit, reused on retry, so a retried create is not a duplicate. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'idempotencyKey may hold only letters, digits, - and _' })
+  idempotencyKey?: string;
+}
+
+/** Body of PUT /interventions/:interventionId/:id, the single-field edit. */
+export class InterventionFieldEditDto {
+  // The web client echoes these from the URL; they are ignored here.
+  @IsOptional() @IsString() @MaxLength(64)
+  interventionUid?: string;
+
+  @IsOptional() @IsString() @MaxLength(64)
+  prjid?: string;
+
+  @IsIn(['interventionStartDate', 'interventionEndDate', 'description'])
+  field: 'interventionStartDate' | 'interventionEndDate' | 'description';
+
+  @IsString()
+  @MaxLength(2048)
+  value: string;
 }

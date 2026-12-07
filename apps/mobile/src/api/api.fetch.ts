@@ -20,13 +20,13 @@ export const getMobileUserDetails = async () => {
 };
 
 export const getMobileInviteStatus = async (id: string) => {
-  const uri = `${getUrlMobileApi.getMobileEmailInviteStatus}/${id}/status/link`;
+  const uri = `${getUrlMobileApi.getMobileEmailInviteStatus}/${encodeURIComponent(id)}/status/link`;
   const result = await fetchGetCall(uri, true);
   return result;
 };
 
 export const getMobileInviteStatusEmail = async (id: string) => {
-  const uri = `${getUrlMobileApi.getMobileEmailInviteStatus}/${id}/status`;
+  const uri = `${getUrlMobileApi.getMobileEmailInviteStatus}/${encodeURIComponent(id)}/status`;
   const result = await fetchGetCall(uri, true);
   return result;
 };
@@ -376,7 +376,10 @@ export const getUserAllSpeceis = async (id?: string) => {
     if (success) {
       result = { responseData: response.data, responseError: false }
     } else {
-      result = { responseData: null, responseError: false }
+      // A failed or offline fetch is an error, not an empty list. Reporting it
+      // as success with no data made the caller replace the saved project
+      // species with nothing.
+      result = { responseData: null, responseError: true }
     }
     return result
   } else {
@@ -559,3 +562,10 @@ export const deletePlotGroupOnServer = async (projectUid: string, groupUid: stri
   return result;
 };
 
+// One whole patrol, after it ended. Idempotent on clientId (the Realm
+// patrol_id), so a retry after a lost response is safe.
+export const uploadPatrol = async (projectUid: string, params: any) => {
+  const uri = `${postUrlNewApi.patrols}/${projectUid}/upload`;
+  const result = await fetchPostCall(uri, params);
+  return result;
+};

@@ -54,11 +54,15 @@ function makeMocks() {
   const db = {
     select: jest.fn(() => ({
       from: jest.fn(() => ({
-        where: jest.fn(() => ({
-          limit: jest.fn(async () => [
-            { approvalBoardEnabled: false, approvalSettings: null },
-          ]),
-        })),
+        // Awaited directly, this is the HID clash lookup: no id is taken.
+        // With .limit() it is the project's approval settings.
+        where: jest.fn(() =>
+          Object.assign(Promise.resolve([]), {
+            limit: jest.fn(async () => [
+              { approvalBoardEnabled: false, approvalSettings: null },
+            ]),
+          }),
+        ),
       })),
     })),
     insert: jest.fn(() => ({
@@ -74,6 +78,9 @@ function makeMocks() {
       }),
     })),
   };
+  // The create now runs its inserts in one transaction; the mock hands the
+  // same db back as the transaction handle.
+  (db as any).transaction = jest.fn(async (fn: (tx: any) => any) => fn(db));
   const drizzleService = { db } as any;
   const auditService = { log: jest.fn() } as any;
   return { db, inserted, drizzleService, auditService };

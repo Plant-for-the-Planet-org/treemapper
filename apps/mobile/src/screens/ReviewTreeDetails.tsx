@@ -48,6 +48,10 @@ type EditLabels = 'height' | 'diameter' | 'treetag' | '' | 'species' | 'date'
 
 const ReviewTreeDetails = () => {
     const route = useRoute<RouteProp<RootStackParamList, 'ReviewTreeDetails'>>()
+    // After the species pick, the Single Tree walkthrough detours through this
+    // screen, the camera and the measurements, none of which it covers. Pause
+    // it here (before the mount effect below replaces this screen); the review
+    // screen resumes it on its save step.
     const interventionId = route.params?.id ?? '';
     const Intervention = useObject<InterventionData>(
         RealmSchema.Intervention, interventionId

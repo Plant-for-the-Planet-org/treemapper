@@ -1,6 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
 import { AnalyticsConsent, AppInitialState } from 'src/types/interface/slice.interface'
+import { AppMode } from 'src/types/type/app.type'
 
 const initialState: AppInitialState = {
   isLoggedIn: false,
@@ -28,6 +29,9 @@ const initialState: AppInitialState = {
     hasRated: false,
     dontAskAgain: false,
   },
+  appModeOverride: null,
+  onboardingSeen: false,
+  showSiteGrid: true,
 }
 
 const appStateSlice = createSlice({
@@ -48,8 +52,13 @@ const appStateSlice = createSlice({
     ) {
       state.accessToken = action.payload.accessToken
       state.expiringAt = action.payload.expiringAt
-      state.idToken = action.payload.idToken
-      state.refreshToken = action.payload.refreshToken
+      // The refresh token and id token stay in the Auth0 SDK's native secure
+      // store (Keychain / Keystore). Nothing here reads them, and this slice is
+      // persisted to AsyncStorage, which is plain text on the device and is
+      // included in Android backups. A refresh token there is a long-lived
+      // login anyone with the file can use.
+      state.idToken = ''
+      state.refreshToken = ''
     },
     updateSpeciesSyncStatus(state, action: PayloadAction<boolean>) {
       state.speciesSync = action.payload
@@ -67,7 +76,6 @@ const appStateSlice = createSlice({
       state.userSpecies = action.payload
     },
     updateUserPojectSpecies(state, action: PayloadAction<IScientificSpecies[]>) {
-      console.log('Updating user project species in state with', action.payload, 'species')
       state.userProjectSpecies = action.payload
     },
     updateLastSyncData(state, action: PayloadAction<number>) {
@@ -129,12 +137,23 @@ const appStateSlice = createSlice({
       if (!state.rating) return
       state.rating.dontAskAgain = true
     },
+    // null hands the choice back to the project default.
+    setAppModeOverride(state, action: PayloadAction<AppMode | null>) {
+      state.appModeOverride = action.payload
+    },
+    // Device-level like seenTours: someone who signs out has still seen it.
+    markOnboardingSeen(state) {
+      state.onboardingSeen = true
+    },
+    setShowSiteGrid(state, action: PayloadAction<boolean>) {
+      state.showSiteGrid = action.payload
+    },
     logoutAppUser(state) {
-      return { ...initialState, speciesSync: true, speciesLocalURL: state.speciesLocalURL, lastServerInterventionpage: '', seenTours: state.seenTours, analyticsConsent: state.analyticsConsent, rating: state.rating }
+      return { ...initialState, speciesSync: true, speciesLocalURL: state.speciesLocalURL, lastServerInterventionpage: '', seenTours: state.seenTours, analyticsConsent: state.analyticsConsent, rating: state.rating, appModeOverride: state.appModeOverride ?? null, onboardingSeen: state.onboardingSeen ?? false, showSiteGrid: state.showSiteGrid !== false }
     },
   },
 })
 
-export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingAsked, markRated, setRatingDontAskAgain } = appStateSlice.actions
+export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingAsked, markRated, setRatingDontAskAgain, setAppModeOverride, markOnboardingSeen, setShowSiteGrid } = appStateSlice.actions
 
 export default appStateSlice.reducer

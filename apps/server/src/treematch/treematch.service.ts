@@ -9,6 +9,7 @@ import { and, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from 'drizzle-
 import { DrizzleService } from '../database/drizzle.service';
 import { ProjectsService } from '../projects/projects.service';
 import { ProjectCacheService } from '../cache/project-cache.service';
+import { ServedContributionsRegistry } from './served-contributions.registry';
 import { intervention, project, site, treematchAllocation } from '../database/schema';
 import { generateUid } from '../util/uidGenerator';
 import {
@@ -42,6 +43,9 @@ export interface MatchableIntervention {
   availableCenti: number;
 }
 
+
+/** Largest value an int4 `units` column holds. */
+const MAX_STORED_CENTI = 2_147_483_647;
 @Injectable()
 export class TreeMatchService {
   constructor(
@@ -49,7 +53,25 @@ export class TreeMatchService {
     private readonly ttcClient: TtcContributionsClient,
     private readonly projectsService: ProjectsService,
     private readonly projectCacheService: ProjectCacheService,
+    private readonly servedContributions: ServedContributionsRegistry,
   ) {}
+
+  /**
+   * Refuse contribution ids TTC never listed for this project. TTC does not
+   * scope its writes by project, so without this any owner of any project
+   * could allocate or ignore any donation on the platform.
+   */
+  private assertContributionsServed(projectId: number, contributionIds: number[]): void {
+    const unknown = this.servedContributions.unknownIds(projectId, contributionIds);
+    if (unknown.length) {
+      throw new BadRequestException({
+        message:
+          'Some donations are not in this project, or the list is out of date. Reload the donations and try again.',
+        code: 'treematch_unknown_contribution',
+        contributionIds: unknown.slice(0, 20),
+      });
+    }
+  }
 
   // TTC identifies a project by the same uid TreeMapper uses.
   async getProjectUid(projectId: number): Promise<string> {
@@ -145,7 +167,7 @@ export class TreeMatchService {
 
     if (onlyAvailable) {
       whereConditions.push(
-        sql`coalesce(${intervention.totalTreeCount}, 0) * ${CENTI} > coalesce(${matched.matchedCenti}, 0)`,
+        sql`coalesce(${intervention.totalTreeCount}, 0)::bigint * ${CENTI} > coalesce(${matched.matchedCenti}, 0)`,
       );
     }
 
@@ -276,7 +298,7 @@ export class TreeMatchService {
         eq(intervention.discriminator, 'intervention' as const),
         eq(intervention.captureStatus, 'complete' as const),
         inArray(intervention.type, [...MATCHABLE_INTERVENTION_TYPES] as any),
-        sql`coalesce(${intervention.totalTreeCount}, 0) * ${CENTI} > coalesce(${matched.matchedCenti}, 0)`,
+        sql`coalesce(${intervention.totalTreeCount}, 0)::bigint * ${CENTI} > coalesce(${matched.matchedCenti}, 0)`,
       ))
       .orderBy(intervention.id);
 
@@ -309,6 +331,12 @@ export class TreeMatchService {
       ignored,
     });
 
+    // Every id the web may later match or ignore passes through here.
+    this.servedContributions.remember(
+      projectId,
+      (response.items || []).map((item) => item.id),
+    );
+
     return {
       // TTC sends centi-units; the web works in whole trees.
       items: (response.items || []).map((item) => ({
@@ -327,13 +355,14 @@ export class TreeMatchService {
   }
 
   // The flag lives in TTC, which also enforces its own rule (it refuses to
-  // change the flag of a fully allocated contribution). Note that the TTC
-  // endpoint is not project-scoped, so this cannot verify the contribution
-  // belongs to the project in the path.
+  // change the flag of a fully allocated contribution). The TTC endpoint is
+  // not project-scoped, so the id must be one TTC listed for this project.
   async setContributionIgnore(
+    projectId: number,
     ttcContributionId: number,
     dto: SetContributionIgnoreDto,
   ) {
+    this.assertContributionsServed(projectId, [ttcContributionId]);
     return this.ttcClient.setIgnore(ttcContributionId, {
       ignored: dto.ignored,
       ...(dto.ignored && dto.reason ? { reason: dto.reason } : {}),
@@ -432,8 +461,15 @@ export class TreeMatchService {
     projectId: number,
     userId: number,
     dto: CreateMatchesDto,
+    // Auto-match apply only: its plan was read from TTC for this project by
+    // the server itself, and may outlive the in-memory served-ids record.
+    options: { contributionsVerified?: boolean } = {},
   ): Promise<CreateMatchesResponseDto> {
     const { pairs, byIntervention, contributionIds } = aggregateMatches(dto.matches);
+
+    if (!options.contributionsVerified) {
+      this.assertContributionsServed(projectId, contributionIds);
+    }
 
     const roundsToZero = pairs.find((pair) => pair.centiUnits <= 0);
     if (roundsToZero) {
@@ -519,6 +555,15 @@ export class TreeMatchService {
       for (const location of locations) {
         const adding = byIntervention.get(location.uid) || 0;
         const claimed = claimedById.get(location.id) || 0;
+        // `treematch_allocation.units` is int4, so one pair can hold at most
+        // ~21.4M trees. Only a location bigger than that can get here; refuse
+        // clearly instead of letting Postgres fail the upsert on overflow.
+        if (claimed + adding > MAX_STORED_CENTI) {
+          throw new BadRequestException(
+            `${location.hid} would hold more than ${toTrees(MAX_STORED_CENTI)} matched trees, ` +
+              'which one location cannot store. Match fewer trees to it.',
+          );
+        }
         if (exceedsCapacity(claimed, adding, location.totalTreeCount)) {
           const free = toTrees(
             Math.max(0, (location.totalTreeCount || 0) * CENTI - claimed),

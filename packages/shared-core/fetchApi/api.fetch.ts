@@ -359,6 +359,14 @@ export const syncSiteToTtc = async (token: string, prjId: string, siteUid: strin
 };
 
 
+// Turn a site's grid on (the server builds it from the outline) or off.
+// Sending enabled: true again rebuilds it. Owner or admin.
+export const setSiteGrid = async (token: string, prjId: string, siteUid: string, enabled: boolean) => {
+  const uri = `${putUrlApi.updateSiteData}/${prjId}/sites/${siteUid}/grid`;
+  const result = await fetchPutCall(uri, { enabled }, token);
+  return result;
+};
+
 //intervention
 
 
@@ -464,8 +472,10 @@ export const bulkUpdateInterventionStartDate = async (
   return result
 }
 
-export const ownerrhsipTranferCall = async (token: string, params: any, project, intervention) => {
-  const uri = `${putUrlApi.ownershipTransfer}/${intervention}/${project}}/owner`
+// Argument order matches the one caller (OwnershipTransferModal). The URL had a
+// stray `}` and the two ids swapped, so this request never reached the route.
+export const ownerrhsipTranferCall = async (token: string, params: any, interventionUid: string, projectUid: string) => {
+  const uri = `${putUrlApi.ownershipTransfer}/${interventionUid}/${projectUid}/owner`
   const result = await fetchPutCall(uri, params, token)
   return result
 }
@@ -1293,6 +1303,71 @@ export const deleteMonitoringPlot = async (token: string, projectUid: string, pl
   return result
 }
 
+// Patrols recorded on the mobile app. Owners and admins see every patrol;
+// contributors get only their own (the server narrows it).
+export const getProjectPatrols = async (
+  token: string,
+  projectUid: string,
+  query: { page?: number; limit?: number; from?: string; to?: string } = {},
+) => {
+  const qs = Object.entries(query)
+    .filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+    .join('&')
+  const uri = `${getUrlApi.patrols}/projects/${projectUid}${qs ? `?${qs}` : ''}`
+  const result = await fetchGetCall(uri, token)
+  return result
+}
+
+export const getPatrolDetail = async (token: string, projectUid: string, patrolUid: string) => {
+  const uri = `${getUrlApi.patrols}/projects/${projectUid}/${patrolUid}`
+  const result = await fetchGetCall(uri, token)
+  return result
+}
+
+export const deletePatrol = async (token: string, projectUid: string, patrolUid: string) => {
+  const uri = `${getUrlApi.patrols}/projects/${projectUid}/${patrolUid}`
+  const result = await fetchDeleteCall(uri, token)
+  return result
+}
+
+// Human-reviewed satellite tree counts of an intervention. Every save adds a
+// new current count; earlier ones stay as history. Saving never changes the
+// intervention's own tree count.
+const satelliteCountsUri = (projectUid: string, interventionUid: string) =>
+  `${getUrlApi.satelliteCounts}/projects/${projectUid}/interventions/${interventionUid}`
+
+export const getSatelliteCounts = async (token: string, projectUid: string, interventionUid: string) => {
+  const result = await fetchGetCall(satelliteCountsUri(projectUid, interventionUid), token)
+  return result
+}
+
+/** The current count with its points; `data` is null when none is saved. */
+export const getLatestSatelliteCount = async (token: string, projectUid: string, interventionUid: string) => {
+  const result = await fetchGetCall(`${satelliteCountsUri(projectUid, interventionUid)}/latest`, token)
+  return result
+}
+
+export const saveSatelliteCount = async (
+  token: string,
+  projectUid: string,
+  interventionUid: string,
+  collection: unknown,
+) => {
+  const result = await fetchPostCall(satelliteCountsUri(projectUid, interventionUid), collection, token)
+  return result
+}
+
+export const deleteSatelliteCount = async (
+  token: string,
+  projectUid: string,
+  interventionUid: string,
+  countUid: string,
+) => {
+  const result = await fetchDeleteCall(`${satelliteCountsUri(projectUid, interventionUid)}/${countUid}`, token)
+  return result
+}
+
 // List a project's plot groups with their member plots.
 export const getMonitoringPlotGroups = async (token: string, projectUid: string) => {
   const uri = `${getUrlApi.monitoringPlots}/projects/${projectUid}/groups`
@@ -1612,3 +1687,83 @@ export const patchTreematchContributionIgnore = async (
   const result = await fetchPatchCall(uri, { ignored, ...(ignored && reason ? { reason } : {}) }, token)
   return result
 }
+
+/**
+ * Public project page settings.
+ *
+ * Owner or admin only on the server. `enabled` is off on every project until
+ * someone turns it on here, so these two calls are the only way a project's
+ * work reaches a public URL.
+ */
+/** One block in a saved public page arrangement. Mirrors the server DTO. */
+export interface PublicPageLayoutBlock {
+  id: string;
+  key: string;
+  variant?: string;
+  surface?: 'base' | 'detail';
+  content?: {
+    heading?: string;
+    body?: string;
+    image?: string;
+    caption?: string;
+    alt?: string;
+    photos?: { folder: string; image: string; caption?: string }[];
+  };
+}
+
+export const getPublicPageSettings = async (token: string, prid: string) => {
+  const uri = `${getUrlApi.publicPageSettings}/${prid}/public-page/settings`;
+  const result = await fetchGetCall(uri, token);
+  return result;
+};
+
+/**
+ * `layouts` is a partial, keyed by theme. A theme left out keeps what is
+ * stored; a theme sent as `null` drops the override and goes back to that
+ * theme's own block list.
+ */
+export const updatePublicPageSettings = async (
+  token: string,
+  prid: string,
+  payload: {
+    enabled?: boolean;
+    theme?: string;
+    showContributorNames?: boolean;
+    layouts?: Record<string, PublicPageLayoutBlock[] | null>;
+    /** Uploaded filename, or null to go back to the automatic cover. */
+    coverImage?: string | null;
+  },
+) => {
+  const uri = `${patchUrlApi.publicPageSettings}/${prid}/public-page/settings`;
+  const result = await fetchPatchCall(uri, payload, token);
+  return result;
+};
+
+/**
+ * Page payload for a preview, ignoring whether the page is published.
+ *
+ * Owner or admin only, enforced by the server. This is why the preview screen
+ * lives at `/preview/:projectUid/:theme` and not under the public `/p/` path:
+ * it has to go through an authenticated call rather than the open read.
+ */
+export const getPublicPagePreview = async (token: string, prid: string, theme?: string) => {
+  const query = theme ? `?theme=${encodeURIComponent(theme)}` : '';
+  const uri = `${getUrlApi.publicPagePreview}/${prid}/public-page/preview${query}`;
+  const result = await fetchGetCall(uri, token);
+  return result;
+};
+
+/**
+ * Photos that can be chosen for the public page's photos block, newest first.
+ * Owner or admin only. `data` is `{ items, hasMore }`.
+ */
+export const getPublicPagePhotos = async (
+  token: string,
+  prid: string,
+  offset = 0,
+  limit = 30,
+) => {
+  const uri = `${getUrlApi.publicPagePreview}/${prid}/public-page/photos?offset=${offset}&limit=${limit}`;
+  const result = await fetchGetCall(uri, token);
+  return result;
+};

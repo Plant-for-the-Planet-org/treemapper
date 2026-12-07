@@ -4,8 +4,8 @@ import PinkHeart from 'assets/images/svg/PinkHeart.svg'
 import GreyHeart from 'assets/images/svg/GreyHeart.svg'
 import { Typography, Colors } from 'src/utils/constants'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { SPECIES_TOUR_TARGETS } from 'src/utils/tour/manageSpeciesTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
   item: IScientificSpecies
@@ -33,11 +33,11 @@ const SpeciesSearchCard = (props: Props) => {
         <Text style={styles.scientificName}>{item.scientificName}</Text>
         <View style={styles.divider} />
         {!hideFav && (isTourTarget ? (
-          <TourTarget id={SPECIES_TOUR_TARGETS.SEARCH_FAVOURITE}>
+          <GuideTarget id={GUIDE_TARGETS.SPECIES_SEARCH_FAVOURITE}>
             <TouchableOpacity style={styles.iconWrapper} onPress={handleIconPress}>
               {item.isUserSpecies ? <PinkHeart /> : <GreyHeart />}
             </TouchableOpacity>
-          </TourTarget>
+          </GuideTarget>
         ) : (
           <TouchableOpacity style={styles.iconWrapper} onPress={handleIconPress}>
             {item.isUserSpecies ? <PinkHeart /> : <GreyHeart />}

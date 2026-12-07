@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as handlebars from 'handlebars';
 import axios from 'axios';
 import { selectedTempalte } from './templates';
+import { maskEmail } from '../common/utils/mask-email';
 
 @Injectable()
 export class EmailService {
@@ -246,13 +247,17 @@ export class EmailService {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${this.apiToken}`,
             },
+            // A hung provider used to hold the request open forever.
+            timeout: 15000,
+            // Never carry the bearer token to another host.
+            maxRedirects: 0,
           },
         );
       }
-      this.logger.log(`Email sent successfully to ${to}`);
+      this.logger.log(`Email sent successfully to ${maskEmail(to)}`);
       return true;
     } catch (error) {
-      this.logger.error(`Failed to send email to ${to}`, error.stack);
+      this.logger.error(`Failed to send email to ${maskEmail(to)}`, error.stack);
       return false;
     }
   }

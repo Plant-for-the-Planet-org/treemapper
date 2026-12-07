@@ -34,6 +34,7 @@ export class ApiKeyGuard implements CanActivate {
         projectUid: project.uid,
         apiEnabled: project.apiEnabled,
         projectDeletedAt: project.deletedAt,
+        projectStatus: project.status,
       })
       .from(projectApiKey)
       .innerJoin(project, eq(projectApiKey.projectId, project.id))
@@ -44,7 +45,8 @@ export class ApiKeyGuard implements CanActivate {
       throw new UnauthorizedException('Invalid API key');
     }
 
-    if (!row.apiEnabled || row.projectDeletedAt) {
+    // A suspended or disabled project stops serving data to integrations.
+    if (!row.apiEnabled || row.projectDeletedAt || row.projectStatus === 'suspended' || row.projectStatus === 'disabled') {
       throw new ForbiddenException('API access is disabled for this project');
     }
 

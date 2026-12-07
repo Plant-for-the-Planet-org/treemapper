@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import { eq, and, desc, count, sql, inArray, isNull } from 'drizzle-orm';
 import { site, project, user, projectMember } from '../database/schema'; // Adjust import path as needed
 import { CreateSiteDto, UpdateSiteDto, UpdateSiteImagesDto } from './dto/site.dto';
@@ -7,7 +7,18 @@ import { DrizzleService } from '../database/drizzle.service';
 import { ProjectGuardResponse, ProjectsService } from 'src/projects/projects.service';
 import { AuditService } from '../audit/audit.service';
 import { siteRequiresApproval, publishedSiteFilter } from '../approval-board/approval.util';
+import { ProjectCacheService } from '../cache/project-cache.service';
+import { SiteAccessMembership, siteReadFilter } from '../common/site-access';
 import { TtcSyncService } from './ttc-sync.service';
+import {
+  SITE_GRID_DEFAULT_CELL_SIZE,
+  SITE_GRID_MAX_CELLS,
+  SITE_GRID_VERSION,
+  SiteGridConfig,
+  buildMask,
+  gridStep,
+  parseSiteGrid,
+} from './site-grid';
 
 export interface SiteMemberResponse {
   id: number;
@@ -35,7 +46,19 @@ export class SiteService {
     private readonly auditService: AuditService,
     private readonly ttcSyncService: TtcSyncService,
     private readonly projectsService: ProjectsService,
+    private readonly projectCacheService: ProjectCacheService,
   ) { }
+
+  // The guard caches each membership (with its site limits) for ~50 minutes,
+  // so a grant or revoke must drop that entry or it changes nothing until then.
+  private async invalidateMemberSiteCache(projectId: number, userId: number): Promise<void> {
+    const [row] = await this.drizzleService.db
+      .select({ uid: project.uid })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .limit(1);
+    if (row) await this.projectCacheService.invalidateUserProject(row.uid, userId);
+  }
 
   /**
    * TTC sync is only allowed for projects in the Plant-for-the-Planet platform
@@ -209,8 +232,12 @@ export class SiteService {
       });
 
       // Best-effort: mirror the new site onto the TTC backend, but only for
-      // projects in the platform workspace.
-      const ttcResult = (await this.isTtcSyncAllowed(membership.projectId))
+      // projects in the platform workspace, and only once it is published. A
+      // site waiting for approval used to reach TTC (and so the public
+      // platform) before anyone reviewed it; after approval the web
+      // "Sync to Platform" action pushes it.
+      const awaitingReview = Boolean((newSite as any).reviewStatus) && (newSite as any).reviewStatus !== 'approved';
+      const ttcResult = !awaitingReview && (await this.isTtcSyncAllowed(membership.projectId))
         ? await this.syncSiteToTtcBackend(
             newSite.id,
             projectData?.uid,
@@ -269,7 +296,6 @@ export class SiteService {
     }
 
     // Handle site access restrictions for non-admin users
-    console.log('Membership siteAccess:', membership.siteAccess);
     switch (membership.siteAccess) {
       case 'deny_all':
         return [];
@@ -298,7 +324,6 @@ export class SiteService {
           .where(eq(site.projectId, membership.projectId))
           .leftJoin(project, eq(site.projectId, project.id))
           .leftJoin(user, eq(site.createdById, user.id));
-        console.log('Membership allSitesData:', allSitesData);
         // Add member information to each site
         const allSitesWithMembers = await this.addMemberInfoToSites(allSitesData);
         return allSitesWithMembers;
@@ -335,7 +360,6 @@ export class SiteService {
           )
           .leftJoin(project, eq(site.projectId, project.id))
           .leftJoin(user, eq(site.createdById, user.id));
-        console.log('Membership limitedSitesData:', limitedSitesData);
         // Add member information to each site
         const limitedSitesWithMembers = await this.addMemberInfoToSites(limitedSitesData);
         return limitedSitesWithMembers;
@@ -350,7 +374,7 @@ export class SiteService {
   // Unlike getAllSitesByProject (which returns raw originalGeometry jsonb),
   // this reads the real PostGIS location column and emits clean GeoJSON,
   // mirroring the intervention map endpoint.
-  async getProjectSitesMap(projectId: number): Promise<any> {
+  async getProjectSitesMap(projectId: number, siteScope?: SiteAccessMembership): Promise<any> {
     if (!projectId || projectId <= 0) {
       throw new BadRequestException('Invalid project ID provided');
     }
@@ -364,6 +388,7 @@ export class SiteService {
         area: site.area,
         location: sql<GeoJSON.Polygon | GeoJSON.MultiPolygon>`ST_AsGeoJSON(${site.location})::json`,
         centroid: sql<GeoJSON.Point>`ST_AsGeoJSON(ST_Centroid(${site.location}))::json`,
+        grid: sql<unknown>`${site.metadata} -> 'grid'`,
       })
       .from(site)
       .where(
@@ -372,6 +397,8 @@ export class SiteService {
           sql`${site.deletedAt} IS NULL`,
           // Only show approved (or never-gated) sites on the map
           publishedSiteFilter(),
+          // ...that the caller may see
+          siteScope ? siteReadFilter(siteScope) : undefined,
           sql`${site.location} IS NOT NULL`,
           sql`ST_IsValid(${site.location}) = true`,
           sql`ST_X(ST_Centroid(${site.location})) BETWEEN -180 AND 180`,
@@ -391,6 +418,8 @@ export class SiteService {
           status: row.status,
           area: row.area ? Number(row.area) : null,
           centroid: row.centroid,
+          // Only a grid that is on; see site-grid.ts.
+          grid: (() => { const g = parseSiteGrid(row.grid); return g?.enabled ? g : null; })(),
         },
         geometry: row.location,
       }));
@@ -470,21 +499,19 @@ export class SiteService {
     };
   }
 
-  async getSiteMembers(siteUid: string): Promise<SiteMemberResponse[]> {
+  async getSiteMembers(siteUid: string, projectId: number): Promise<SiteMemberResponse[]> {
     const siteData = await this.drizzleService.db
       .select({
         id: site.id,
         projectId: site.projectId,
       })
       .from(site)
-      .where(eq(site.uid, siteUid))
+      .where(and(eq(site.uid, siteUid), eq(site.projectId, projectId), isNull(site.deletedAt)))
       .limit(1);
 
     if (siteData.length === 0) {
       throw new NotFoundException('Site not found');
     }
-
-    const { projectId } = siteData[0];
 
     // Get all project members with user details
     const members = await this.drizzleService.db
@@ -501,7 +528,6 @@ export class SiteService {
       .from(projectMember)
       .innerJoin(user, eq(projectMember.userId, user.id))
       .where(and(eq(projectMember.projectId, projectId), isNull(projectMember.deletedAt)));
-    console.log('Members with members:', members);
 
     return members.map(member => ({
       id: member.id,
@@ -557,6 +583,7 @@ export class SiteService {
     const member = await this.drizzleService.db
       .select({
         id: projectMember.id,
+        userId: projectMember.userId,
         projectRole: projectMember.projectRole,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
@@ -612,6 +639,7 @@ export class SiteService {
       newValues: { siteAccess: 'limited_access', siteUid, grantedTo: dto.memberUid },
       source: 'web',
     });
+    await this.invalidateMemberSiteCache(siteData[0].projectId, memberData.userId);
 
     return { message: 'Site access granted successfully' };
   }
@@ -634,6 +662,7 @@ export class SiteService {
     const member = await this.drizzleService.db
       .select({
         id: projectMember.id,
+        userId: projectMember.userId,
         projectRole: projectMember.projectRole,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
@@ -670,7 +699,25 @@ export class SiteService {
       throw new BadRequestException('Member does not have access to this site');
     }
 
-    const currentRestrictedSites = memberData.restrictedSites || [];
+    // read_only means "see every site, change none". There is no way to say
+    // "see every site but one", so refuse rather than guess.
+    if (memberData.siteAccess === 'read_only') {
+      throw new BadRequestException(
+        'This member can view all sites. Switch them to chosen sites first, then remove this one.',
+      );
+    }
+
+    // From all_sites, removing one site means "every other site". It used to
+    // filter an empty list and leave the member with no site at all.
+    const currentRestrictedSites =
+      memberData.siteAccess === 'all_sites'
+        ? (
+            await this.drizzleService.db
+              .select({ uid: site.uid })
+              .from(site)
+              .where(and(eq(site.projectId, siteData[0].projectId), isNull(site.deletedAt)))
+          ).map((row) => row.uid)
+        : memberData.restrictedSites || [];
     const updatedRestrictedSites = currentRestrictedSites.filter(uid => uid !== siteUid);
 
     const newSiteAccess = updatedRestrictedSites.length > 0 ? 'limited_access' : 'deny_all';
@@ -690,6 +737,7 @@ export class SiteService {
       newValues: { siteAccess: newSiteAccess, siteUid, revokedFrom: dto.memberUid },
       source: 'web',
     });
+    await this.invalidateMemberSiteCache(siteData[0].projectId, memberData.userId);
 
     return { message: 'Site access revoked successfully' };
   }
@@ -919,14 +967,21 @@ export class SiteService {
         originalGeometry: site.originalGeometry,
         remoteId: site.remoteId,
         projectUid: project.uid,
+        reviewStatus: site.reviewStatus,
       })
       .from(site)
       .innerJoin(project, eq(site.projectId, project.id))
-      .where(and(eq(site.uid, siteUid), eq(site.projectId, membership.projectId)))
+      .where(and(eq(site.uid, siteUid), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
       .limit(1);
 
     if (!current) {
       throw new NotFoundException('Site not found');
+    }
+    if (current.reviewStatus && current.reviewStatus !== 'approved') {
+      throw new BadRequestException({
+        message: 'This site is waiting for approval. It can be synced once it is approved.',
+        code: 'site_not_published',
+      });
     }
 
     if (current.remoteId) {
@@ -959,6 +1014,25 @@ export class SiteService {
         console.error('TTC manual update sync failed:', error?.message || error);
         throw new BadRequestException('Failed to sync site to Platform');
       }
+    }
+
+    // Claim the create. TTC's create is not idempotent, so two clicks (or two
+    // admins) used to make two remote sites. A claim older than two minutes
+    // is treated as abandoned.
+    const [claimed] = await this.drizzleService.db
+      .update(site)
+      .set({ remoteSyncStatus: 'syncing' })
+      .where(and(
+        eq(site.id, current.id),
+        isNull(site.remoteId),
+        sql`(${site.remoteSyncStatus} IS DISTINCT FROM 'syncing' OR ${site.updatedAt} < now() - interval '2 minutes')`,
+      ))
+      .returning({ id: site.id });
+    if (!claimed) {
+      throw new ConflictException({
+        message: 'This site is already being synced. Refresh in a moment.',
+        code: 'site_sync_in_progress',
+      });
     }
 
     const result = await this.syncSiteToTtcBackend(
@@ -1076,4 +1150,117 @@ export class SiteService {
   //     }, {} as Record<string, number>),
   //   };
   // }
+
+  // ---------------------------------------------------------------------------
+  // Site grid. See site-grid.ts for what is stored and why.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Turn a site's grid on (building it from the current outline) or off.
+   * Turning it on again rebuilds it, which is also how an admin makes the grid
+   * fit an outline that has changed. Labels can move when that happens, so the
+   * web asks before a rebuild. Turning it off keeps the stored grid, so the
+   * labels come back unchanged if nothing else moved.
+   */
+  async setSiteGrid(projectId: number, siteUid: string, enabled: boolean, userId: number) {
+    const [row] = await this.drizzleService.db
+      .select({ id: site.id, metadata: site.metadata, hasLocation: sql<boolean>`${site.location} IS NOT NULL` })
+      .from(site)
+      .where(and(eq(site.uid, siteUid), eq(site.projectId, projectId), isNull(site.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundException('Site not found');
+
+    const existing = parseSiteGrid((row.metadata as any)?.grid);
+    let grid: SiteGridConfig;
+
+    if (!enabled) {
+      if (!existing) return null;
+      grid = { ...existing, enabled: false };
+    } else {
+      if (!row.hasLocation) {
+        throw new BadRequestException({ message: 'This site has no outline to build a grid on', code: 'site_grid_no_geometry' });
+      }
+      grid = await this.buildSiteGrid(row.id, SITE_GRID_DEFAULT_CELL_SIZE);
+    }
+
+    // Merge, never replace: metadata may hold other keys.
+    await this.drizzleService.db
+      .update(site)
+      .set({ metadata: sql`COALESCE(${site.metadata}, '{}'::jsonb) || jsonb_build_object('grid', ${JSON.stringify(grid)}::jsonb)` })
+      .where(eq(site.id, row.id));
+
+    this.auditService.log('site', {
+      action: 'update',
+      entityId: row.id,
+      entityUid: siteUid,
+      userId,
+      projectId,
+      newValues: { grid: { enabled: grid.enabled, cols: grid.cols, rows: grid.rows, cellSize: grid.cellSize } },
+      source: 'web',
+    });
+
+    return grid;
+  }
+
+  private async buildSiteGrid(siteId: number, cellSize: number): Promise<SiteGridConfig> {
+    const SITE_GRID_MAX_VERTICES = 50_000;
+    const extent = await this.drizzleService.db.execute(sql`
+      SELECT ST_XMin(location) AS xmin, ST_YMin(location) AS ymin,
+             ST_XMax(location) AS xmax, ST_YMax(location) AS ymax,
+             ST_NPoints(location) AS points
+      FROM ${site} WHERE ${site.id} = ${siteId}
+    `);
+    const e = (extent as any).rows?.[0];
+    // Every cell is tested against the outline, so cost is cells x vertices.
+    // Nothing capped the vertices, and a 400k-point outline under 20k cells
+    // held a database connection for minutes.
+    if (Number(e?.points) > SITE_GRID_MAX_VERTICES) {
+      throw new BadRequestException({
+        message: `This site outline is too detailed for a grid (${Number(e.points).toLocaleString('en')} points, the limit is ${SITE_GRID_MAX_VERTICES.toLocaleString('en')}). Simplify the outline and try again.`,
+        code: 'site_grid_too_detailed',
+      });
+    }
+    const xmin = Number(e?.xmin), ymin = Number(e?.ymin), xmax = Number(e?.xmax), ymax = Number(e?.ymax);
+    if (![xmin, ymin, xmax, ymax].every(Number.isFinite)) {
+      throw new BadRequestException({ message: 'This site has no outline to build a grid on', code: 'site_grid_no_geometry' });
+    }
+
+    const step = gridStep(cellSize, ymin);
+    const cols = Math.max(1, Math.ceil((xmax - xmin) / step[0]));
+    const rows = Math.max(1, Math.ceil((ymax - ymin) / step[1]));
+    if (cols * rows > SITE_GRID_MAX_CELLS) {
+      throw new BadRequestException({
+        message: `This site is too large for a ${cellSize} m grid (${cols} x ${rows} cells, the limit is ${SITE_GRID_MAX_CELLS})`,
+        code: 'site_grid_too_large',
+      });
+    }
+
+    // Keep a cell when the site covers part of its inside. A cell the outline
+    // only grazes along an edge or corner is left out.
+    const cells = await this.drizzleService.db.execute(sql`
+      SELECT r, c FROM ${site},
+        generate_series(0, ${rows - 1}::int) AS r,
+        generate_series(0, ${cols - 1}::int) AS c
+      WHERE ${site.id} = ${siteId}
+        AND ST_Intersects(location, ST_MakeEnvelope(
+              ${xmin}::float8 + c * ${step[0]}::float8, ${ymin}::float8 + r * ${step[1]}::float8,
+              ${xmin}::float8 + (c + 1) * ${step[0]}::float8, ${ymin}::float8 + (r + 1) * ${step[1]}::float8, 4326))
+        AND NOT ST_Touches(location, ST_MakeEnvelope(
+              ${xmin}::float8 + c * ${step[0]}::float8, ${ymin}::float8 + r * ${step[1]}::float8,
+              ${xmin}::float8 + (c + 1) * ${step[0]}::float8, ${ymin}::float8 + (r + 1) * ${step[1]}::float8, 4326))
+    `);
+    const pairs = ((cells as any).rows ?? []).map((x: any) => ({ r: Number(x.r), c: Number(x.c) }));
+
+    return {
+      version: SITE_GRID_VERSION,
+      enabled: true,
+      cellSize,
+      origin: [xmin, ymin],
+      step,
+      cols,
+      rows,
+      mask: buildMask(rows, pairs),
+      builtAt: new Date().toISOString(),
+    };
+  }
 }

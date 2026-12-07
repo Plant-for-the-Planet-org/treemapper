@@ -25,7 +25,7 @@ export class HttpCacheInterceptor implements NestInterceptor {
 
     return next.handle().pipe(
       tap(async (response) => {
-        await this.cacheService.set(cacheKey, response, 300); // 5 minutes
+        await this.cacheService.set(cacheKey, response, 5 * 60 * 1000); // 5 minutes: cache-manager 7 reads TTLs in ms
       }),
     );
   }

@@ -5,10 +5,30 @@ import { appRealm } from "src/db/RealmProvider";
 import { RealmSchema } from "src/types/enum/db.enum";
 import { FormElement } from "src/types/interface/form.interface";
 import { updateFilePath } from "./fileSystemHelper";
+import { parseAccuracy } from "src/gps/provenance";
 
 
 const postTimeConvertor = (t: number) => {
     return moment(t).format('YYYY-MM-DD')
+}
+
+// deviceLocation is stored as a JSON string on the history row. Send the
+// object, as the status event already did, not the string.
+const parseDeviceLocation = (value: string) => {
+    try {
+        return value ? JSON.parse(value) : undefined
+    } catch {
+        return undefined
+    }
+}
+
+// Remeasurements are filed against the tree's server id. Until the tree itself
+// has uploaded there is none, and the PUT would go to /intervention//remeasure
+// and be quarantined as a server rejection. Wait for a later pass instead.
+const treeNotUploaded = (d: SampleTree | null): BodyPayload | null => {
+    if (!d) return { pData: null, message: 'Tree record missing in local DB', fixRequired: 'UNKNOWN', error: '' }
+    if (!d.sloc_id) return { pData: null, message: 'Tree not uploaded yet', fixRequired: 'NO', error: '' }
+    return null
 }
 
 
@@ -30,6 +50,10 @@ export const postDataConvertor = (d: InterventionData[]) => {
             return
         }
         if (el.intervention_key === 'single-tree-registration') {
+            // A single tree record with no tree cannot be uploaded, and reading
+            // sample_trees[0] on it would throw inside the render that builds
+            // this queue, taking the home screen down with it.
+            if (el.sample_trees.length === 0) return
             if (el.hid === '') {
                 quae.push({
                     type: 'singleTree',
@@ -192,10 +216,14 @@ export const getPostBody = async (r: QuaeBody): Promise<BodyPayload> => {
 export const getRemeasurementBody = async (r: QuaeBody): Promise<BodyPayload> => {
     if (r.type === 'remeasurementData') {
         const TreeDetails = appRealm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, r.p2Id);
+        const pending = treeNotUploaded(TreeDetails)
+        if (pending) return pending
         return convertRemeasurementBody(TreeDetails)
     }
     if (r.type === 'remeasurementStatus') {
         const TreeDetails = appRealm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, r.p2Id);
+        const pending = treeNotUploaded(TreeDetails)
+        if (pending) return pending
         return convertRemeasurementStatus(TreeDetails)
     }
     return { pData: null, message: '', fixRequired: "NO", error: "" }
@@ -292,7 +320,7 @@ export const convertTreeToBody = (i: InterventionData, d: SampleTree): BodyPaylo
                 coordinates: [d.longitude, d.latitude]
             },
             registrationDate: postTimeConvertor(Date.now()),
-            metadata: finalMeta,
+            metadata: withTreeLocationAccuracy(finalMeta, d),
             measurements: {
                 height: d.specie_height,
                 width: d.specie_diameter
@@ -366,7 +394,7 @@ export const convertPlannedTreeToBody = (i: InterventionData, d: SampleTree): Bo
                 width: d.specie_diameter,
             },
             plantingDate: new Date(d.plantation_date || i.intervention_date || Date.now()).toISOString(),
-            metadata: finalMeta,
+            metadata: withTreeLocationAccuracy(finalMeta, d),
         }
         if (d.tag_id) {
             postData.tag = d.tag_id
@@ -383,6 +411,19 @@ export const convertPlannedTreeToBody = (i: InterventionData, d: SampleTree): Bo
     }
 }
 
+
+// The tree's own location accuracy, for the server's tree.accuracy column.
+//
+// Sent inside metadata.app rather than as a field of its own on purpose. The
+// planned-tree endpoint validates with forbidNonWhitelisted, so a new top-level
+// field would be a 400 from any server that predates it, and a 4xx quarantines
+// the record as Fix Required. Every server version accepts metadata, so an old
+// one stores this and a new one also copies it into the column.
+const withTreeLocationAccuracy = (finalMeta: any, d: SampleTree) => {
+    const accuracy = parseAccuracy(d.location_accuracy)
+    if (accuracy === null) return finalMeta
+    return { ...finalMeta, app: { ...finalMeta.app, locationAccuracy: accuracy } }
+}
 
 const handleAdditionalData = (aData: FormElement[]) => {
     const privateAdd = {}
@@ -418,9 +459,25 @@ const handleAdditionalData = (aData: FormElement[]) => {
     return { privateAdd, publicAdd }
 }
 
+// The proximity check stored with a remeasurement (verdict, distance, the
+// range allowed and the GPS accuracy), looked up by key because older records
+// do not have it. Rides in metadata.app, which every server version stores.
+const readProximity = (history: { additionalDetails: { key: string; value: string }[] }) => {
+    const entry = history.additionalDetails.find(el => el.key === 'proximity')
+    if (!entry) return {}
+    try {
+        return { proximity: JSON.parse(entry.value) }
+    } catch {
+        return {}
+    }
+}
+
 export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPayload> => {
     try {
         const getHistory = d.history.find(el => el.dataStatus === 'REMEASUREMENT_DATA_UPLOAD')
+        if (!getHistory) {
+            return { pData: null, message: 'Remeasurement entry missing on this tree', fixRequired: 'UNKNOWN', error: '' }
+        }
         const postData: any = {
             "type": "measurement",
             "eventDate": postTimeConvertor(getHistory.eventDate),
@@ -433,18 +490,19 @@ export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPaylo
                     comment: getHistory.additionalDetails[0].value,
                 },
                 "app": {
-                    deviceLocation: getHistory.additionalDetails[1].value,
+                    deviceLocation: parseDeviceLocation(getHistory.additionalDetails[1].value),
+                    ...readProximity(getHistory),
                 },
                 "private": {
                     withinRange: getHistory.additionalDetails[2].value,
                 }
             } : {}
         }
-        console.log('Remeasurement body metadata', JSON.stringify(postData, null, 2))
-
         // Image is uploaded by file path (presigned URL) to the new backend.
-        if (d.image_url) {
-            postData.imageFile = updateFilePath(d.image_url);
+        // Use the photo recorded on this history entry, not the tree's current
+        // image_url, which is shared state a later edit can change.
+        if (getHistory.imageUrl) {
+            postData.imageFile = updateFilePath(getHistory.imageUrl);
         }
 
         return { pData: postData, message: "", fixRequired: 'NO', error: "", historyID: getHistory.history_id, treeID: d.sloc_id }
@@ -457,6 +515,9 @@ export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPaylo
 export const convertRemeasurementStatus = async (d: SampleTree): Promise<BodyPayload> => {
     try {
         const getHistory = d.history.find(el => el.dataStatus === 'REMEASUREMENT_EVENT_UPDATE')
+        if (!getHistory) {
+            return { pData: null, message: 'Remeasurement entry missing on this tree', fixRequired: 'UNKNOWN', error: '' }
+        }
         const postData: any = {
             "type": "status",
             "eventDate": postTimeConvertor(getHistory.eventDate || Date.now()),
@@ -467,7 +528,8 @@ export const convertRemeasurementStatus = async (d: SampleTree): Promise<BodyPay
                     comment: getHistory.additionalDetails[0].value,
                 },
                 "app": {
-                    deviceLocation: JSON.parse(getHistory.additionalDetails[1].value),
+                    deviceLocation: parseDeviceLocation(getHistory.additionalDetails[1].value),
+                    ...readProximity(getHistory),
                 },
                 "private": {
                     withinRange: getHistory.additionalDetails[2].value,

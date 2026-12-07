@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { CacheService } from 'src/cache/cache.service';
+import { resolveClientIp } from '../utils/client-ip';
 
 // Reusable per-IP rate limiter for PUBLIC (unauthenticated) endpoints. Mirrors
 // the pattern in analytics/guards/analytics-rate-limit.guard.ts and reuses the
@@ -54,7 +55,10 @@ export class IpRateLimitGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const ip = this.resolveIp(request);
-    const scope = options.name || `${request.method}:${request.routerPath || request.url}`;
+    // routeOptions.url is the route pattern (/api/x/:id). Fastify 5 removed
+    // routerPath, so this used to fall back to the raw url, query string and
+    // all, and a caller could reset the limit by changing ?anything=.
+    const scope = options.name || `${request.method}:${request.routeOptions?.url ?? request.url}`;
     const key = `iprl:${scope}:${ip}`;
     const now = Date.now();
     const existing = await this.cacheService.get<RateLimitEntry>(key);
@@ -87,21 +91,10 @@ export class IpRateLimitGuard implements CanActivate {
     return true;
   }
 
-  // Resolve the real client IP. Behind Cloudflare, cf-connecting-ip is set by
-  // the edge and cannot be spoofed by the client. Behind Heroku (or any proxy),
-  // fall back to the first x-forwarded-for entry, then the socket address.
+  // See common/utils/client-ip.ts: never the client-written left end of
+  // x-forwarded-for, and cf-connecting-ip only when the request provably
+  // came through Cloudflare.
   private resolveIp(request: any): string {
-    const cf = request.headers?.['cf-connecting-ip'];
-    if (cf) {
-      return Array.isArray(cf) ? cf[0] : cf;
-    }
-    const xff = request.headers?.['x-forwarded-for'];
-    if (xff) {
-      const first = (Array.isArray(xff) ? xff[0] : xff).split(',')[0].trim();
-      if (first) {
-        return first;
-      }
-    }
-    return request.ip || 'unknown';
+    return resolveClientIp(request);
   }
 }

@@ -10,6 +10,8 @@ import { resetUserDetails } from 'src/store/slice/userStateSlice'
 import { appRealm } from 'src/db/RealmProvider'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import auth0 from './auth0Client'
+import NetInfo from '@react-native-community/netinfo'
+import { endActivePatrolOnLogout } from 'src/patrol/patrolTracking'
 
 // Wipe the local data a logout should clear. Mirrors the realm hooks
 // (deleteAllSyncedIntervention / deleteAllProjects / deleteAllUserSpecies) but
@@ -46,6 +48,7 @@ export const forceLogout = async () => {
   } catch (err) {
     console.error('Auth0 clearCredentials failed', err)
   }
+  await endActivePatrolOnLogout()
   clearLocalRealmData()
   store.dispatch(resetProjectState())
   store.dispatch(updateUserLogin(false))
@@ -63,6 +66,16 @@ export const forceLogout = async () => {
 // On a failed refresh while still logged in, the dead session is logged out.
 // Concurrent callers share one in-flight request so we only refresh once.
 let refreshInFlight: Promise<string | null> | null = null
+
+const isOfflineError = async (err: any): Promise<boolean> => {
+  if (err?.type === 'NO_NETWORK') return true
+  try {
+    const state = await NetInfo.fetch()
+    return state.isConnected === false || state.isInternetReachable === false
+  } catch {
+    return false
+  }
+}
 
 export const refreshSession = (
   opts: { minTtl?: number; forceRefresh?: boolean } = {},
@@ -87,12 +100,16 @@ export const refreshSession = (
           idToken: credentials.idToken,
           accessToken: credentials.accessToken,
           expiringAt: credentials.expiresAt,
-          refreshToken: credentials.refreshToken ?? '',
+          refreshToken: '',
         }),
       )
       return credentials.accessToken
-    } catch (err) {
-      if (store.getState().appState.isLoggedIn) {
+    } catch (err: any) {
+      // Only a session that is really dead gets logged out. A refresh that
+      // failed because the phone is offline says nothing about the session,
+      // and logging out there wipes the project list a field worker needs to
+      // keep capturing until they are back in coverage.
+      if (store.getState().appState.isLoggedIn && !(await isOfflineError(err))) {
         await forceLogout()
       }
       return null

@@ -103,7 +103,8 @@ export class R2Service {
         },
       });
 
-      const expiresIn = 1800; // 5 minutes
+      // Ten minutes to start the upload (it was 30, while the comment said 5).
+      const expiresIn = 600;
       const uploadUrl = await getSignedUrl(this.s3Client, command, {
         expiresIn,
       });

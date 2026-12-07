@@ -1,6 +1,7 @@
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import React, { useEffect, useRef, useState } from 'react'
-import { Map, Camera, CameraRef, MapRef, UserLocation, GeolocationPosition, useCurrentPosition } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, MapRef } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import { useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import CustomButton from '../common/CustomButton'
@@ -26,17 +27,32 @@ import SatelliteLayer from 'assets/mapStyle/satelliteView'
 import UserlocationMarker from './UserlocationMarker'
 import i18next from 'i18next'
 import AlertModal from '../common/AlertModal'
-import PolygonTracker from './PolygonTracker'
+import PolygonTracker, { TrackStats } from './PolygonTracker'
+import KeepScreenOn from '../common/KeepScreenOn'
+import getUserLocation from 'src/utils/helpers/getUserLocation'
+import useFollowUser from 'src/hooks/useFollowUser'
+import { POOR_ACCURACY_M } from 'src/gps/constants'
+import {
+  ALL_LOCATION_META_LABELS,
+  CornerFix,
+  GARMIN_META_LABELS,
+  LocationProvenance,
+  locationMetaEntries,
+  median,
+  PHONE_META_LABELS,
+  SOURCE_META_LABEL,
+  summarizeCornerFixes,
+} from 'src/gps/provenance'
 import bbox from '@turf/bbox'
 import MapZoomScale from './MapZoomScale'
 import SiteMapSource from './SiteMapSource'
 import useMapDraft from 'src/hooks/realm/useMapDraft'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useMultiTreeTour from 'src/hooks/useMultiTreeTour'
-import { useTourAction } from 'src/hooks/useTourController'
-import { MULTI_TOUR_STEPS, MULTI_TOUR_TARGETS } from 'src/utils/tour/multiTreeTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -90,19 +106,30 @@ const PolygonMarkerMap = (props: Props) => {
   const [coordinates, setCoordinates] = useState<[number, number][]>([])
   const [trackingState, setTrackingState] = useState('')
   const [trackingGeoJSON, setTrackingGeoJSON] = useState<number[][]>([])
-  const [latestCoords, setLatestCoords] = useState<GeolocationPosition>(null)
-  const currentPosition = useCurrentPosition({ minDisplacement: 1 })
   const [polygonComplete, setPolygonComplete] = useState(false)
   const currentUserLocation = useSelector(
     (state: RootState) => state.gpsState.user_location,
   )
+  const gpsAccuracy = useSelector((state: RootState) => state.gpsState.accuracy)
+  // How each marked corner was measured, index for index with `coordinates`.
+  // Null for corners restored from a draft, which kept only the position.
+  const cornerFixesRef = useRef<(CornerFix | null)[]>([])
+  // The fix for a corner held by the close-the-loop question.
+  const pendingFixRef = useRef<CornerFix | null>(null)
+  // A corner waiting on the poor-accuracy question, with its fix.
+  const [poorCorner, setPoorCorner] = useState<{ coordinate: number[]; fix: CornerFix } | null>(null)
+  // Set once the user has chosen to carry on with poor accuracy, so the
+  // question is not put again at every corner of the same weak stretch.
+  // Cleared as soon as the GPS is good again.
+  const poorAcceptedRef = useRef(false)
+  const [trackGpsWeak, setTrackGpsWeak] = useState(false)
+  const trackStatsRef = useRef<TrackStats | null>(null)
   const user = useSelector(
     (state: RootState) => state.userState.type,
   )
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
-  const { updateInterventionLocation, addInterventionMetadataEntry } =
+  const { updateInterventionLocation, addInterventionMetadataEntry, setInterventionLocationProvenance } =
     useInterventionManagement()
-  const { advanceIfOn: advanceMultiTreeTour } = useMultiTreeTour()
   const posthog = usePostHog()
   const { saveDraft, readDraft, clearOwnerDrafts } = useMapDraft()
   const toast = useToast();
@@ -123,6 +150,10 @@ const PolygonMarkerMap = (props: Props) => {
 
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
+  // The map follows the walker so each corner can be marked where they stand,
+  // without pressing locate first. A pan ends it; the locate button resumes it.
+  const followUser = useFollowUser(cameraRef)
   const [mapRender, setMapRender] = useState(false)
   // What the camera should frame after a recovery: the marked corners, or the
   // walked route when there is one. A ref, not state, because the map's load
@@ -149,6 +180,7 @@ const PolygonMarkerMap = (props: Props) => {
       return
     }
     setCoordinates(savedPoints)
+    cornerFixesRef.current = savedPoints.map(() => null)
     setCurrentCoordinate({
       id: String.fromCharCode(65 + savedPoints.length),
       index: savedPoints.length,
@@ -202,33 +234,40 @@ const PolygonMarkerMap = (props: Props) => {
     if (restoredCoordsRef.current.length > 0) return
     if (!currentUserLocation || currentUserLocation[0] === 0) return
     hasAutoCenteredRef.current = true
-    handleCamera2()
+    followUser.follow(currentUserLocation)
   }, [currentUserLocation, mapRender])
 
   // An explicit press of the locate button. Unlike the automatic centring it
   // overrides a restored boundary's framing, because the user asked for it.
+  //
+  // The press bumps recenterRequest before the fresh fix it asks for has
+  // landed. With no fix yet in the store, the press used to do nothing and the
+  // fix that arrived a moment later was ignored. Hold the request until a
+  // usable fix exists, then honour it once.
+  const pendingRecenterRef = useRef(false)
+
   useEffect(() => {
-    if (!recenterRequest) return
-    if (!currentUserLocation || currentUserLocation[0] === 0) return
-    hasAutoCenteredRef.current = true
-    handleCamera2()
+    if (recenterRequest) pendingRecenterRef.current = true
   }, [recenterRequest])
 
   useEffect(() => {
-    if (currentPosition) {
-      setLatestCoords(currentPosition)
-    }
-  }, [currentPosition])
+    if (!pendingRecenterRef.current) return
+    if (!currentUserLocation || currentUserLocation[0] === 0) return
+    pendingRecenterRef.current = false
+    hasAutoCenteredRef.current = true
+    followUser.follow(currentUserLocation)
+  }, [recenterRequest, currentUserLocation])
 
-  // The walkthrough's "mark the corners" step is released by the third corner,
-  // not the first: the Complete footer the next step points at only exists once
-  // a polygon is possible. A restored draft arrives already complete, which
-  // skips the step, and that is right.
   useEffect(() => {
-    if (polygonComplete) {
-      advanceMultiTreeTour(MULTI_TOUR_STEPS.MARK)
+    if (gpsAccuracy > 0 && gpsAccuracy < POOR_ACCURACY_M) {
+      poorAcceptedRef.current = false
     }
-  }, [polygonComplete, advanceMultiTreeTour])
+  }, [gpsAccuracy])
+
+  // The walkthrough says "mark the corners" until the third one, when the
+  // Complete footer appears and it switches to "close the shape". A restored
+  // draft arrives already complete, which skips straight there.
+  useGuideSignal(GUIDE_FACTS.POLYGON_READY, polygonComplete)
 
   const handleCameraView = () => {
     if (cameraRef?.current) {
@@ -239,11 +278,13 @@ const PolygonMarkerMap = (props: Props) => {
       if (restoredCoordsRef.current.length > 0) {
         frameRestoredPoints()
       } else if (key === 'POLYGON_MAP' && hasValidBounds) {
+        // Maplibre v11 takes one [west, south, east, north] array plus an
+        // options object. The old (ne, sw, padding, duration) call handed it a
+        // 2-number "bounds" and an array as options, which iOS drops silently,
+        // so the map stayed on the world view.
         cameraRef.current.fitBounds(
-          [bounds[0], bounds[1]],
-          [bounds[2], bounds[3]],
-          40,
-          1000,
+          [bounds[0], bounds[1], bounds[2], bounds[3]],
+          { padding: { top: 40, right: 40, bottom: 40, left: 40 }, duration: 1000 },
         )
       } else {
         handleCamera()
@@ -289,17 +330,6 @@ const PolygonMarkerMap = (props: Props) => {
     }
   }
 
-    const handleCamera2 = () => {
-    if (!currentUserLocation || currentUserLocation[0] === 0) {
-      return
-    }
-    if (cameraRef?.current) {
-      cameraRef.current.easeTo({
-        center: [...currentUserLocation],
-        duration: 1000,
-      })
-    }
-  }
 
 
   // The letter the last marked corner is currently wearing.
@@ -331,6 +361,7 @@ const PolygonMarkerMap = (props: Props) => {
   const removeLastCorner = () => {
     const updatedCoordinates = [...coordinates];
     const removed = updatedCoordinates.pop()
+    cornerFixesRef.current = cornerFixesRef.current.slice(0, updatedCoordinates.length)
     setCoordinates(updatedCoordinates)
     restoredCoordsRef.current = []
     saveDraft('POLYGON', form_id, updatedCoordinates)
@@ -358,7 +389,7 @@ const PolygonMarkerMap = (props: Props) => {
   // question or the 1 m rule.
   // Typed as number[] rather than a tuple because getCenter() can hand back a
   // short or empty array, and a tuple type would make the guard below dead.
-  const commitCoordinate = async (coordinate: number[]) => {
+  const commitCoordinate = async (coordinate: number[], fix: CornerFix | null) => {
     if (!coordinate || coordinate.length < 2 || coordinate[0] === 0) {
       showToast("Please click on location")
       return
@@ -369,18 +400,24 @@ const PolygonMarkerMap = (props: Props) => {
     // there is no ring to close yet, and the 1 m rule handles the near miss.
     if (coordinates.length >= 3 && isBackAtFirstCorner(corner)) {
       setPendingCoordinate(corner)
+      pendingFixRef.current = fix
       setCloseLoopModal(true)
       return
     }
-    await addCoordinate(corner)
+    // After the close-loop question on purpose: closing on corner A reuses a
+    // corner that was already checked.
+    await water.guard(corner, () => addCoordinate(corner, fix))
   }
+
 
   const onSelectLocation = async () => {
     if (submitting) return
     setSubmitting(true)
     try {
-      const centerCoordinates = await mapRef.current.getCenter()
-      if (!centerCoordinates) {
+      // While following, the corner is the latest live reading; otherwise the
+      // map centre under the crosshair.
+      const point = followUser.readPoint(await mapRef.current.getCenter())
+      if (!point) {
         return
       }
       // The crosshair records wherever the phone thinks it is, so a phone with
@@ -390,7 +427,11 @@ const PolygonMarkerMap = (props: Props) => {
         showToast("Please click on location")
         return
       }
-      await commitCoordinate(centerCoordinates)
+      if (point.poor && !poorAcceptedRef.current) {
+        setPoorCorner({ coordinate: point.coords, fix: point.fix })
+        return
+      }
+      await commitCoordinate(point.coords, point.fix)
     } finally {
       setSubmitting(false)
     }
@@ -407,8 +448,10 @@ const PolygonMarkerMap = (props: Props) => {
     point: GarminPoint,
     deviceName: string | null,
   ) => {
+    // Following would pull the camera straight back to the phone's position.
+    followUser.stopFollowing()
     cameraRef.current?.easeTo({ center: coords, zoom: 18, duration: 600 })
-    await commitCoordinate(coords)
+    await commitCoordinate(coords, { source: 'garmin', accuracy: null, mocked: false, garminDevice: deviceName })
     void recordGarminFixMetaData(
       form_id,
       point,
@@ -426,7 +469,7 @@ const PolygonMarkerMap = (props: Props) => {
     return distanceToStart <= CLOSE_LOOP_RADIUS
   }
 
-  const addCoordinate = async (centerCoordinates: [number, number]) => {
+  const addCoordinate = async (centerCoordinates: [number, number], fix: CornerFix | null) => {
     const checkValidDistance = await checkIsValidMarker(centerCoordinates, [...coordinates])
     setLineError(false)
     if (checkValidDistance !== 'ok') {
@@ -444,6 +487,7 @@ const PolygonMarkerMap = (props: Props) => {
       return
     }
     const updatedCoordinates = [...coordinates, centerCoordinates]
+    cornerFixesRef.current = [...cornerFixesRef.current.slice(0, coordinates.length), fix]
     setCoordinates(updatedCoordinates)
     restoredCoordsRef.current = []
     saveDraft('POLYGON', form_id, updatedCoordinates)
@@ -484,6 +528,23 @@ const PolygonMarkerMap = (props: Props) => {
     }
   };
 
+  // The record for a boundary built from corners. Corners restored from a
+  // draft carry no fix and are left out; with none known nothing is written.
+  // A Garmin corner keeps the quality entry its own writer left, because that
+  // entry is the only place the quality is recorded.
+  const saveCornerProvenance = async () => {
+    const summary = summarizeCornerFixes(cornerFixesRef.current, getUserLocation().precise, Date.now())
+    if (!summary) return
+    await setInterventionLocationProvenance(
+      form_id,
+      summary.provenance,
+      locationMetaEntries(summary.provenance, summary.sourceName),
+      summary.usedGarmin
+        ? [SOURCE_META_LABEL, ...PHONE_META_LABELS]
+        : [SOURCE_META_LABEL, ...PHONE_META_LABELS, ...GARMIN_META_LABELS],
+    )
+  }
+
   const makeComplete = async () => {
     const finalCoordinates = [...coordinates, coordinates[0]];
     // setCoordinates([...finalCoordinates])
@@ -497,6 +558,7 @@ const PolygonMarkerMap = (props: Props) => {
     // The intervention owns the boundary now, so the recovery copy can go.
     committedRef.current = true
     clearOwnerDrafts(form_id)
+    await saveCornerProvenance()
     // Polygon saved successfully — record point count and type so we can see
     // whether more complex polygons (more corners) have lower completion rates.
     captureAnalyticsEvent(posthog, AnalyticsEvents.MAP_POLYGON_COMPLETED, {
@@ -504,18 +566,12 @@ const PolygonMarkerMap = (props: Props) => {
       intervention_key,
       capture_mode: 'manual',
     })
-    advanceMultiTreeTour(MULTI_TOUR_STEPS.COMPLETE)
     if (species_required) {
       navigation.navigate('ManageSpecies', { manageSpecies: false, id: form_id })
     } else {
       navigation.navigate('DynamicForm', { id: form_id })
     }
   }
-
-  // Continue (another corner) sits in the same spotlight as Complete, so the
-  // only ambiguous press on that step is the backdrop. Closing the shape is
-  // what the step asks for.
-  useTourAction(MULTI_TOUR_STEPS.COMPLETE, makeComplete)
 
   const proceedTrackComplete = async () => {
     // setCoordinates([...finalCoordinates])
@@ -528,6 +584,25 @@ const PolygonMarkerMap = (props: Props) => {
     }
     committedRef.current = true
     clearOwnerDrafts(form_id)
+    // Covers this session's readings. A route restored after a crash has its
+    // positions but not their accuracy, so then only the skip count is known.
+    const stats = trackStatsRef.current
+    const accuracies = stats?.accuracies ?? []
+    const trackProvenance: LocationProvenance = {
+      source: 'walk',
+      accuracy: median(accuracies),
+      worstAccuracy: accuracies.length ? Math.max(...accuracies) : null,
+      skipped: stats?.skipped ?? 0,
+      mocked: stats?.mocked ?? false,
+      precise: getUserLocation().precise,
+      capturedAt: Date.now(),
+    }
+    await setInterventionLocationProvenance(
+      form_id,
+      trackProvenance,
+      locationMetaEntries(trackProvenance),
+      ALL_LOCATION_META_LABELS,
+    )
     // GPS-tracked polygon — point count comes from the recorded track.
     captureAnalyticsEvent(posthog, AnalyticsEvents.MAP_POLYGON_COMPLETED, {
       point_count: trackingGeoJSON[0]?.length ?? 0,
@@ -557,11 +632,8 @@ const PolygonMarkerMap = (props: Props) => {
   }
 
   const makePointLocation = async () => {
-    const centerCoordinates = await mapRef.current.getCenter()
-    if (!centerCoordinates) {
-      return
-    }
-    if (centerCoordinates && centerCoordinates[0] === 0) {
+    const point = followUser.readPoint(await mapRef.current.getCenter())
+    if (!point || point.coords[0] === 0) {
       showToast("Please click on your location")
       return
     }
@@ -569,21 +641,36 @@ const PolygonMarkerMap = (props: Props) => {
       showToast("Please click on your location")
       return
     }
-    if (centerCoordinates.length !== 0) {
-      const { coordinates } = makeInterventionGeoJson('Point', [centerCoordinates], '')
-      const result = await updateInterventionLocation(form_id, { type: 'Point', coordinates: coordinates }, false)
-      if (!result) {
-        errorHaptic()
-        showToast('Error occurred while updating location')
-        return
-      }
-      committedRef.current = true
-      clearOwnerDrafts(form_id)
-      if (species_required) {
-        navigation.navigate('ManageSpecies', { manageSpecies: false, id: form_id })
-      } else {
-        navigation.navigate('DynamicForm', { id: form_id })
-      }
+    await water.guard(point.coords, () => savePointLocation(point.coords, point.fix))
+  }
+
+  const savePointLocation = async (centerCoordinates: number[], fix: CornerFix) => {
+    const { coordinates } = makeInterventionGeoJson('Point', [centerCoordinates], '')
+    const result = await updateInterventionLocation(form_id, { type: 'Point', coordinates: coordinates }, false)
+    if (!result) {
+      errorHaptic()
+      showToast('Error occurred while updating location')
+      return
+    }
+    committedRef.current = true
+    clearOwnerDrafts(form_id)
+    const pointProvenance: LocationProvenance = {
+      source: fix.source,
+      accuracy: fix.accuracy,
+      mocked: fix.mocked,
+      precise: getUserLocation().precise,
+      capturedAt: Date.now(),
+    }
+    await setInterventionLocationProvenance(
+      form_id,
+      pointProvenance,
+      locationMetaEntries(pointProvenance),
+      ALL_LOCATION_META_LABELS,
+    )
+    if (species_required) {
+      navigation.navigate('ManageSpecies', { manageSpecies: false, id: form_id })
+    } else {
+      navigation.navigate('DynamicForm', { id: form_id })
     }
   }
 
@@ -593,7 +680,8 @@ const PolygonMarkerMap = (props: Props) => {
     setLineError(false)
   }
 
-  const handleTrackComplete = (e: any) => {
+  const handleTrackComplete = (e: any, stats: TrackStats) => {
+    trackStatsRef.current = stats
     const bounds = bbox(e)
     {
       cameraRef.current.fitBounds(
@@ -634,10 +722,7 @@ const PolygonMarkerMap = (props: Props) => {
         trackingPaused={trackingState === 'pause'}
 
       /> : null}
-      {/* The tour wraps the map so the user can still pan inside the spotlight,
-          and every button on this screen is drawn over the map, so one hole
-          here covers Mark Point, Continue and Complete too. */}
-      <TourTarget id={MULTI_TOUR_TARGETS.MAP} style={styles.mapWrapper}>
+      <GuideTarget id={GUIDE_TARGETS.POLYGON_MAP} style={styles.mapWrapper}>
       <View style={styles.mapWrapper}>
       <Map
         style={styles.map}
@@ -647,10 +732,14 @@ const PolygonMarkerMap = (props: Props) => {
         onRegionDidChange={onRegionDidChange}
         attribution={false}
         mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
-        <Camera ref={cameraRef} trackUserLocation={trackingState === 'start' ? 'course' : undefined} />
+        <Camera
+          ref={cameraRef}
+          trackUserLocation={trackingState === 'start' ? 'course' : followUser.trackUserLocation}
+          onTrackUserLocationChange={followUser.onTrackUserLocationChange}
+        />
         {/* minDisplacement stays 0 so the dot keeps refining while the user
             stands still; a displacement filter freezes it at the first fix. */}
-        <UserLocation heading minDisplacement={0} />
+        <AccurateUserLocation minDisplacement={0} />
         {/* Boundary of the site picked for this intervention, outline only.
             site_id is 'other' (or empty) when no real site was chosen --
             in that case no boundary is drawn. */}
@@ -668,7 +757,8 @@ const PolygonMarkerMap = (props: Props) => {
           handleCompletePress={trackingState === 'complete'}
           initialCoordinates={trackSeed}
           onPathChange={handleTrackPathChange}
-          latestCoords={latestCoords} startCoord={coordinates.length > 0 ? coordinates[0] : null} isPaused={trackingState === 'pause'} />}
+          onGpsWeakChange={setTrackGpsWeak}
+          startCoord={coordinates.length > 0 ? coordinates[0] : null} isPaused={trackingState === 'pause'} />}
       </Map>
       {/* The crosshair belongs to the map's own box, not the screen. The corner
           banner above is in normal flow, so the map shrinks by its height the
@@ -676,8 +766,17 @@ const PolygonMarkerMap = (props: Props) => {
           that, and a crosshair anchored outside would stop matching the point
           the map actually records from B onwards. */}
       {!isTracking && <ActiveMarkerIcon />}
+      {/* Readings are arriving but too weak to keep, so the line has stopped
+          growing. Said on the map, where the user is looking, rather than
+          left for them to notice. */}
+      {trackingState === 'start' && trackGpsWeak && (
+        <View style={styles.weakBanner} pointerEvents="none">
+          <Text style={styles.weakBannerText}>{i18next.t('label.gps_weak_track')}</Text>
+        </View>
+      )}
       </View>
-      </TourTarget>
+      </GuideTarget>
+      {trackingState === 'start' && <KeepScreenOn tag="boundary-walk" />}
       <SatelliteIconWrapper bottom={isTracking ? 120 : 0} />
       {/* Hidden while walking the boundary: tracking records a continuous path
           from the phone, and a single watch point has nowhere to go in it. */}
@@ -697,7 +796,7 @@ const PolygonMarkerMap = (props: Props) => {
           flush against what is above it. */}
       <MapZoomScale mapRef={mapRef} position="top-left" padTop={coordinates.length > 0?80:25}/>
       {polygonComplete && (
-        <TourTarget id={MULTI_TOUR_TARGETS.FOOTER} style={styles.btnFooter}>
+        <GuideTarget id={GUIDE_TARGETS.POLYGON_FOOTER} style={styles.btnFooter}>
           <CustomButton
             label="Complete"
             containerStyle={styles.btnWrapper}
@@ -712,7 +811,7 @@ const PolygonMarkerMap = (props: Props) => {
             wrapperStyle={styles.opaqueWrapper}
             labelStyle={styles.normalLabel}
           />
-        </TourTarget>
+        </GuideTarget>
       )}
       {!polygonComplete && coordinates.length === 1 && !isTracking ? (
         <View style={styles.btnFooterTwo}>
@@ -778,8 +877,9 @@ const PolygonMarkerMap = (props: Props) => {
           hideFadeIn
         /> : null
       }
-      {!isTracking && <UserlocationMarker high={coordinates.length === 0 && intervention_key === 'multi-tree-registration'} stopAutoFocus={true} onLocate={() => setRecenterRequest(n => n + 1)} />
+      {!isTracking && <UserlocationMarker high={coordinates.length === 0 && intervention_key === 'multi-tree-registration'} stopAutoFocus={true} active={followUser.following} onLocate={() => setRecenterRequest(n => n + 1)} />
       }
+      {water.modal}
       <AlertModal
         visible={closeLoopModal}
         heading={"Back at corner A"}
@@ -794,9 +894,10 @@ const PolygonMarkerMap = (props: Props) => {
         onPressSecondaryBtn={() => {
           setCloseLoopModal(false)
           if (pendingCoordinate) {
-            addCoordinate(pendingCoordinate)
+            addCoordinate(pendingCoordinate, pendingFixRef.current)
           }
           setPendingCoordinate(null)
+          pendingFixRef.current = null
         }}
         showSecondaryButton={true}
       />
@@ -829,6 +930,23 @@ const PolygonMarkerMap = (props: Props) => {
         showSecondaryButton={false}
       />
       <AlertModal
+        visible={poorCorner !== null}
+        heading={i18next.t('label.poor_accuracy')}
+        message={i18next.t('label.gps_poor_corner_message')}
+        primaryBtnText={i18next.t('label.try_again')}
+        secondaryBtnText={i18next.t('label.continue')}
+        onPressPrimaryBtn={() => setPoorCorner(null)}
+        onPressSecondaryBtn={() => {
+          const held = poorCorner
+          setPoorCorner(null)
+          poorAcceptedRef.current = true
+          if (held) {
+            void commitCoordinate(held.coordinate, held.fix)
+          }
+        }}
+        showSecondaryButton={true}
+      />
+      <AlertModal
         visible={trackerModal}
         heading={"Track your route"}
         message={"With this feature, you can automatically track records without manually setting markers. You can pause tracking anytime if you notice fluctuations in GPS accuracy. Once finished, simply click 'Complete' to stop tracking."}
@@ -836,6 +954,9 @@ const PolygonMarkerMap = (props: Props) => {
         secondaryBtnText={"Cancel"}
         onPressPrimaryBtn={() => {
           setTrackerModal(false)
+          // The walk has its own camera mode, and following must not take the
+          // camera back once the walk ends and its outline is framed.
+          followUser.stopFollowing()
           setTrackingState('start')
         }}
         onPressSecondaryBtn={() => {
@@ -895,6 +1016,23 @@ const styles = StyleSheet.create({
   btnWrapper: {
     flex: 1,
     height: '100%',
+  },
+  // Top right: the zoom scale card owns the top left.
+  weakBanner: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    maxWidth: '55%',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: Colors.LIGHT_AMBER,
+  },
+  weakBannerText: {
+    color: Colors.TEXT_COLOR,
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    fontSize: scaleFont(14),
+    textAlign: 'center',
   },
   pointWrapper: {
     position: 'absolute',

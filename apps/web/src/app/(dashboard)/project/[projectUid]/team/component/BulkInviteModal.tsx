@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { format, parseISO } from 'date-fns'
+import { isApiOk } from '@/lib/apiResult'
 
 const BulkInvitationModal = ({ isOpen, onClose }) => {
     const [existingLinks, setExistingLinks] = useState([])
@@ -84,7 +85,8 @@ const BulkInvitationModal = ({ isOpen, onClose }) => {
         try {
             const response = await createProjectInviteLink(accessToken || '', SelectedProject?.uid, {
                 restriction: uniqueDomains,
-                expiry: new Date(new Date().setFullYear(new Date().getFullYear() + 1)),
+                // The server caps links at 90 days and 100 joins.
+                expiry: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
             })
             if (response && (response.statusCode == 200 || response.statusCode == 201)) {
                 const generatedLink = {
@@ -106,11 +108,20 @@ const BulkInvitationModal = ({ isOpen, onClose }) => {
         }
     }
 
+    // Remove from the list first, and put it back if the server refused: a
+    // link that still works must not look deleted.
     const deleteLink = async (id: string) => {
+        const removed = existingLinks.find(l => l.id === id)
         setExistingLinks(prev => prev.filter(l => l.id !== id))
-        setSuccess('Link deleted')
-        try { await removeInviteLink(accessToken || '', SelectedProject?.uid, id) }
-        catch { setError('Failed to delete link') }
+        let ok = false
+        try { ok = isApiOk(await removeInviteLink(accessToken || '', SelectedProject?.uid, id)) }
+        catch { ok = false }
+        if (ok) {
+            setSuccess('Link deleted')
+        } else {
+            if (removed) setExistingLinks(prev => (prev.some(l => l.id === id) ? prev : [removed, ...prev]))
+            setError('Failed to delete link')
+        }
     }
 
     const copyToClipboard = async (text: string, id: string) => {

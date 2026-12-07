@@ -24,6 +24,7 @@ import { useToken } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import type { AuditAction, AuditLogsResponse, WorkspaceAuditLog } from '../types';
 import { Button, Card, CardContent, CardHeader, CardTitle, Select, SelectItem } from './workspace-ui';
+import { csvCell } from '@/utils/spreadsheet/writeTable'
 
 // ─── Config ────────────────────────────────────────────────────────────────
 
@@ -172,9 +173,9 @@ function exportToCsv(logs: WorkspaceAuditLog[]) {
     }
     return row;
   });
-  // Double any quote inside a value, or a field holding one breaks the CSV.
+  // csvCell quotes as needed and keeps typed text from running as a formula.
   const csv = [headers, ...rows]
-    .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+    .map((r) => r.map((v) => csvCell(v)).join(','))
     .join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);

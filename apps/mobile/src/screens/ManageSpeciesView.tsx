@@ -27,11 +27,8 @@ import { updateSelectedSpeciesId, updateSpeciesUpdatedAt } from 'src/store/slice
 import RotatingView from 'src/components/common/RotatingView'
 import RefreshIcon from 'assets/images/svg/RefreshIcon.svg';
 import { updateSpeciesDownloaded } from 'src/store/slice/appStateSlice'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { useTourStage } from 'src/hooks/useInterventionTour'
-import { TOUR_TARGETS } from 'src/utils/tour/interventionTour'
-import { useSpeciesTourScreen } from 'src/hooks/useManageSpeciesTour'
-import { useMultiTreeTourScreen } from 'src/hooks/useMultiTreeTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 
 const ManageSpeciesView = () => {
@@ -59,15 +56,12 @@ const ManageSpeciesView = () => {
 
   const [showSpeciesSyncAlert, setShowSpeciesSyncAlert] = useState(false)
   const dispatch = useDispatch()
-  useTourStage('manageSpecies')
   // The same screen serves two flows. Only the drawer's "manage" mode lets you
   // open a species to edit it, so the species walkthrough is anchored here only
   // in that mode; in the capture flow this screen belongs to the intervention
   // walkthrough above.
-  useSpeciesTourScreen('manageSpecies', Boolean(isManageSpecies))
   // The Multiple Trees walkthrough passes through this screen on its way to
   // the species total. Its steps are a different list, so it gets its own sync.
-  useMultiTreeTourScreen('manageSpecies')
   useEffect(() => {
     const InterventionData = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
     if (InterventionData) {
@@ -176,10 +170,14 @@ const ManageSpeciesView = () => {
 
     if (isManageSpecies) {
       if (speciesData.guid === 'unknown') {
-        return toast.show("Unknown species cannot be edited");
+        return toast.show(i18next.t('label.unknown_species_not_editable'));
       }
       if (onlyProjectSpecies) {
-        return toast.show("Project species cannot be edited. Toogle to 'Project species' to edit.")
+        // Names the switch with its own label, so the words always match the
+        // screen. Editing needs the switch off, which shows the favourites.
+        return toast.show(i18next.t('label.project_species_not_editable', {
+          toggle: i18next.t('label.only_project_species'),
+        }))
       }
       return navigation.navigate('SpeciesInfo', { guid: speciesData.guid });
     }
@@ -216,7 +214,7 @@ const ManageSpeciesView = () => {
           <RotatingView isClockwise={true}>
             <RefreshIcon />
           </RotatingView>
-          <Text style={styles.label}>Syncing</Text>
+          <Text style={styles.label}>{i18next.t('label.saving_tree_names')}</Text>
         </View>
       )
     }
@@ -226,7 +224,7 @@ const ManageSpeciesView = () => {
           <RotatingView isClockwise={true}>
             <RefreshIcon />
           </RotatingView>
-          <Text style={styles.label}>Downloading</Text>
+          <Text style={styles.label}>{i18next.t('label.getting_tree_names')}</Text>
         </View>
       )
     }
@@ -244,7 +242,7 @@ const ManageSpeciesView = () => {
   return (
     <SafeAreaView style={styles.container}>
       <Header label={i18next.t("label.manage_species")} rightComponent={renderRightComponent()} />
-      <TourTarget id={TOUR_TARGETS.SPECIES_LIST} style={styles.tourFill}>
+      <GuideTarget id={GUIDE_TARGETS.SPECIES_LIST} style={styles.tourFill}>
         <ManageSpeciesHome
           handleSpeciesPress={handleSpeciesPress}
           toggleFavSpecies={addRemoveUserFavSpecies}
@@ -252,7 +250,7 @@ const ManageSpeciesView = () => {
           isManageSpecies={isManageSpecies}
           currentProjectUid={currentProject.projectId || ''}
         />
-      </TourTarget>
+      </GuideTarget>
       <RemoveSpeciesModal
         isVisible={showRemoveFavModal}
         toggleModal={toggleRemoveFavModal}
@@ -281,7 +279,7 @@ const ManageSpeciesView = () => {
 export default ManageSpeciesView
 
 const styles = StyleSheet.create({
-  // TourTarget wraps its children in a plain View; the species list is the
+  // GuideTarget wraps its children in a plain View; the species list is the
   // screen's flex child, so the wrapper has to carry the flex itself.
   tourFill: {
     flex: 1,

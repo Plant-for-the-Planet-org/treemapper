@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native'
 import React, { useEffect, useRef, useState } from 'react'
-import { Map, Camera, CameraRef, MapRef, UserLocation, useCurrentPosition } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, MapRef, useCurrentPosition } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import { useDispatch, useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import { useQuery, useRealm } from '@realm/react'
@@ -13,6 +14,8 @@ import { scaleSize } from 'src/utils/constants/mixins'
 import { updateMapBounds } from 'src/store/slice/mapBoundSlice'
 import bbox from '@turf/bbox'
 import SiteMapSource from './SiteMapSource'
+import SiteGridSource from './SiteGridSource'
+import useSiteGrids, { useCurrentGridCell } from 'src/hooks/useSiteGrids'
 import PolygonShapeSource from './PolygonShapeSource'
 import { GeoBox } from 'realm'
 import ClusteredShapeSource from './ClusteredShapeSource'
@@ -58,6 +61,9 @@ const DisplayMap = ({ recenterRequest = 0 }: Props) => {
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
   const initialPosition = useCurrentPosition()
+  const gridSites = useSiteGrids()
+  const showSiteGrid = useSelector((state: RootState) => state.appState.showSiteGrid !== false)
+  const currentCell = useCurrentGridCell(gridSites, currentUserLocation)
   const interventionData = useQuery<InterventionData>(
     RealmSchema.Intervention,
     data => {
@@ -377,10 +383,16 @@ const DisplayMap = ({ recenterRequest = 0 }: Props) => {
     >
       <Camera ref={cameraRef} maxZoom={17} />
       {locationPermissionStatus === 'granted' && (
-        <UserLocation heading />
+        <AccurateUserLocation />
       )}
       {renderShapeSource()}
       <SiteMapSource isSatellite={mainMapView === 'SATELLITE'} />
+      {showSiteGrid && (
+        <SiteGridSource
+          sites={gridSites}
+          current={currentCell?.inSite ? { siteUid: currentCell.siteUid, label: currentCell.label } : null}
+        />
+      )}
       {renderMapMarkers()}
       {renderSingleInterventionSource()}
     </Map>

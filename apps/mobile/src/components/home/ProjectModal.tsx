@@ -16,7 +16,9 @@ import {
   updateProjectSite,
   updateProjectState,
   updateProjectError,
+  updateProjectAppModes,
 } from 'src/store/slice/projectStateSlice'
+import { appModesFromProjects } from 'src/hooks/useAppMode'
 import NetInfo from '@react-native-community/netinfo'
 import { getUserProjects } from 'src/api/api.fetch'
 import useProjectManagement from 'src/hooks/realm/useProjectManagement'
@@ -33,8 +35,6 @@ import AddIcon from 'assets/images/svg/AddIcon.svg'
 import { useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { RootStackParamList } from 'src/types/type/navigation.type'
-import useInterventionTour from 'src/hooks/useInterventionTour'
-import { TOUR_STEPS } from 'src/utils/tour/interventionTour'
 
 interface Props {
   isVisible: boolean
@@ -60,7 +60,6 @@ const ProjectModal = (props: Props) => {
   })
 
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
-  const { advanceIfOn } = useInterventionTour()
   const realm = useRealm()
   const dispatch = useDispatch()
 
@@ -161,6 +160,7 @@ const ProjectModal = (props: Props) => {
     const result = await addAllProjects(responseData)
     if (result) {
       dispatch(updateProjectState(true))
+      dispatch(updateProjectAppModes(appModesFromProjects(responseData)))
 
       // Keep the active selection valid. If nothing is selected yet, or the
       // selected project was removed on the server, fall back to the first
@@ -271,11 +271,7 @@ const ProjectModal = (props: Props) => {
       name: '',
       id: '',
     }))
-
-    // The tour's opening step is gated on a project actually being chosen, not
-    // on the picker being opened -- the rest of the flow writes to a project.
-    advanceIfOn(TOUR_STEPS.PROJECT)
-  }, [dispatch, advanceIfOn])
+  }, [dispatch])
 
   // Site selection handler
   const handleSiteSelection = useCallback((siteId: string, site: any) => {

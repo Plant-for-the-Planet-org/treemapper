@@ -5,13 +5,56 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  experimental: {
+    // The /api/server rewrite below copies each request body and, past this
+    // size, forwards only the first part (Next's default is 10 MB). Satellite
+    // Count uploads a captured image that can be larger, and a cut-off upload
+    // fails as a broken multipart body, not as "too large". Keep in step with
+    // the multipart bodyLimit in apps/server/src/main.ts.
+    proxyClientMaxBodySize: 45 * 1024 * 1024,
+  },
   // Build optimizations
   compiler: {
     removeConsole: process.env.NODE_ENV === 'production',
   },
   async headers() {
     const isProduction = process.env.APP_ENV === 'production';
+    const isDev = process.env.NODE_ENV !== 'production';
+
+    // Report-only for now: the browser logs what this policy would block and
+    // blocks nothing. It already allows no outside script host, no plugins and
+    // no <base> rewrite. Inline scripts stay allowed because Next's App Router
+    // emits them and there is no middleware to add nonces; that, and narrowing
+    // the https: sources to the hosts the reports show, are the steps before
+    // switching it to an enforced Content-Security-Policy.
+    const cspReportOnly = [
+      "default-src 'self'",
+      `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+      "style-src 'self' 'unsafe-inline'",
+      // Photos come from the CDN, map tiles and avatars from many hosts.
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data:",
+      "connect-src 'self' https: wss:",
+      // Maplibre runs its workers from blob: URLs.
+      "worker-src 'self' blob:",
+      // Silent sign-in iframe (Auth0) and video embeds.
+      "frame-src 'self' https:",
+      "media-src 'self' https: blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self' https:",
+    ].join('; ');
+
     return [
+      // Every response: no MIME sniffing, and no full URLs (which can carry
+      // project and record ids) in the Referer sent to other sites.
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
       {
         source: '/.well-known/apple-app-site-association',
         headers: [{ key: 'Content-Type', value: 'application/json' }],
@@ -19,6 +62,29 @@ const nextConfig: NextConfig = {
       {
         source: '/.well-known/assetlinks.json',
         headers: [{ key: 'Content-Type', value: 'application/json' }],
+      },
+      // The embeddable widget is the one path any site may frame. Stated
+      // outright rather than left to the absence of a header, so a later
+      // app-wide frame-ancestors rule cannot quietly break every widget.
+      {
+        source: '/embed/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: 'frame-ancestors *' }],
+      },
+      // Every other page refuses to be framed by another site, so a signed-in
+      // dashboard cannot be loaded in a hidden iframe and clicked through
+      // (clickjacking). 'self' keeps same-origin frames working: the silent
+      // auth iframe and the embed preview in Impact Page settings.
+      {
+        source: '/((?!embed/).*)',
+        headers: [
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Content-Security-Policy-Report-Only', value: cspReportOnly },
+        ],
+      },
+      {
+        source: '/embed.js',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=3600' }],
       },
       ...(!isProduction
         ? [{ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }]
@@ -36,10 +102,10 @@ const nextConfig: NextConfig = {
         source: '/api/server/:path*',
         destination: apiDestination
       },
-      {
-        source: '/docs/:path*',
-        destination: `http://127.0.0.1:${process.env.DOCS_PORT || 3002}/docs/:path*`
-      }
+      // A /docs rewrite to 127.0.0.1:3002 used to sit here. Nothing serves
+      // docs on the dyno and nothing links to /docs, so it could only ever
+      // reach whatever else happened to bind that port. Docs live at
+      // docs.treemapper.app.
     ]
   }
 };

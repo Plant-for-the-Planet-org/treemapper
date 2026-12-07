@@ -1,6 +1,7 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import React, { useEffect, useRef, useState } from 'react'
-import { Map, Camera, CameraRef, MapRef, UserLocation } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, MapRef } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import { useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import CustomButton from '../common/CustomButton'
@@ -22,13 +23,19 @@ import CloseIcon from 'assets/images/svg/CloseIconFill.svg'
 import i18next from 'i18next'
 import useMapDraft from 'src/hooks/realm/useMapDraft'
 import bbox from '@turf/bbox'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useCreateSiteTour from 'src/hooks/useCreateSiteTour'
-import { useTourAction } from 'src/hooks/useTourController'
-import { SITE_TOUR_STEPS, SITE_TOUR_TARGETS } from 'src/utils/tour/createSiteTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 import AlertModal from '../common/AlertModal'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
+import useWaterCheck from 'src/hooks/useWaterCheck'
+import GpsStatusChip from './GpsStatusChip'
+import InfoModal from '../common/InfoModal'
+import useFollowUser from 'src/hooks/useFollowUser'
+import getUserLocation from 'src/utils/helpers/getUserLocation'
+import { POOR_ACCURACY_M } from 'src/gps/constants'
+import { CornerFix, LocationProvenance, summarizeCornerFixes } from 'src/gps/provenance'
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
@@ -42,7 +49,9 @@ type CornerCheck = 'ok' | 'too_close' | 'error'
 
 
 interface Props {
-    setGeometry: (d: any) => void
+    // The drawn shape, and how its corners were measured (null when no corner
+    // has a known source, e.g. every corner came back from a draft).
+    setGeometry: (d: any, location: LocationProvenance | null) => void
     close: () => void
     projectBounds: any
     // Owner of the draft boundary. A site is drawn per project, so the points
@@ -64,6 +73,8 @@ const SiteCreationMap = (props: Props) => {
     const [coordinates, setCoordinates] = useState<[number, number][]>([])
     const [polygonComplete, setPolygonComplete] = useState(false)
     const [undoModal, setUndoModal] = useState(false)
+    // This screen covers the header, so the GPS tile lives on the map as a chip.
+    const [showGpsInfo, setShowGpsInfo] = useState(false)
     // Why the last corner was refused, or null when nothing was. A modal
     // rather than a toast, because a refused corner leaves the boundary one
     // short and the surveyor walking on believing it landed.
@@ -74,10 +85,21 @@ const SiteCreationMap = (props: Props) => {
     )
     const toast = useToast();
     const { saveDraft, readDraft, clearDraft } = useMapDraft()
-    const { advanceIfOn } = useCreateSiteTour()
 
     const cameraRef = useRef<CameraRef>(null)
     const mapRef = useRef<MapRef>(null)
+    const water = useWaterCheck(mapRef)
+    // Follows the walker so a corner is marked where they stand, without
+    // pressing locate first. A pan ends it; the locate button resumes it.
+    const followUser = useFollowUser(cameraRef)
+    // How each corner was measured, index for index with `coordinates`. Null
+    // for corners restored from a draft, which kept only the position.
+    const cornerFixesRef = useRef<(CornerFix | null)[]>([])
+    // A corner waiting on the poor-accuracy question, and whether the user has
+    // already chosen to carry on through this weak stretch.
+    const [poorCorner, setPoorCorner] = useState<{ coordinate: [number, number]; fix: CornerFix } | null>(null)
+    const poorAcceptedRef = useRef(false)
+    const gpsAccuracy = useSelector((state: RootState) => state.gpsState.accuracy)
     const restoredCoordsRef = useRef<[number, number][]>([])
     // Which project the points on screen are saved under. A site can be drawn
     // before a project is picked, so the drawing starts life unassigned and
@@ -119,6 +141,7 @@ const SiteCreationMap = (props: Props) => {
             }
         }
         restoredCoordsRef.current = savedPoints
+        cornerFixesRef.current = savedPoints.map(() => null)
         setCoordinates(savedPoints)
         setPolygonComplete(savedPoints.length >= 3)
         if (savedPoints.length > 0) {
@@ -131,15 +154,9 @@ const SiteCreationMap = (props: Props) => {
         handleCameraViewChange()
     }, [projectBounds])
 
-    // The walkthrough's "mark a corner" step is released by the third corner,
-    // not the first: Complete only exists once a polygon is possible, so the
-    // next step would otherwise have nothing to point at. A restored draft
-    // arrives already complete, which skips the step, and that is right.
-    useEffect(() => {
-        if (polygonComplete) {
-            advanceIfOn(SITE_TOUR_STEPS.MARK)
-        }
-    }, [polygonComplete, advanceIfOn])
+    // The walkthrough says "mark the corners" until the third one, when the
+    // Complete footer appears and it switches to "close the shape".
+    useGuideSignal(GUIDE_FACTS.SITE_CORNERS_READY, polygonComplete)
 
 
     // Centre on the user once, on the first usable fix.
@@ -160,7 +177,10 @@ const SiteCreationMap = (props: Props) => {
         if (hasAutoCenteredRef.current) return
         if (!currentUserLocation || currentUserLocation[0] === 0) return
         hasAutoCenteredRef.current = true
-        handleCamera()
+        // Recentring would undo the framing of a restored boundary, so the map
+        // only starts following once the user asks, through the locate button.
+        if (restoredCoordsRef.current.length > 0) return
+        followUser.follow(currentUserLocation)
     }, [currentUserLocation])
 
     // An explicit press of the locate button. Unlike the automatic centring it
@@ -169,8 +189,14 @@ const SiteCreationMap = (props: Props) => {
         if (!recenterRequest) return
         if (!currentUserLocation || currentUserLocation[0] === 0) return
         hasAutoCenteredRef.current = true
-        handleCamera(true)
+        followUser.follow(currentUserLocation)
     }, [recenterRequest])
+
+    useEffect(() => {
+        if (gpsAccuracy > 0 && gpsAccuracy < POOR_ACCURACY_M) {
+            poorAcceptedRef.current = false
+        }
+    }, [gpsAccuracy])
 
     const handleCameraViewChange = () => {
         // Restored points win over the project bounds: the user needs to see
@@ -254,6 +280,7 @@ const SiteCreationMap = (props: Props) => {
     const removeLastCorner = () => {
         const updatedCoordinates = [...coordinates];
         const removed = updatedCoordinates.pop()
+        cornerFixesRef.current = cornerFixesRef.current.slice(0, updatedCoordinates.length)
         setCoordinates(updatedCoordinates)
         restoredCoordsRef.current = []
         saveDraft('SITE', draftOwnerRef.current, updatedCoordinates)
@@ -272,11 +299,15 @@ const SiteCreationMap = (props: Props) => {
     // and both land here so neither can skip the spacing rule or the draft.
     // Typed as number[] rather than a tuple because getCenter() can hand back
     // a short or empty array, and a tuple type would make the guard dead.
-    const commitCoordinate = async (coordinate: number[]) => {
+    const commitCoordinate = async (coordinate: number[], fix: CornerFix | null) => {
         if (!coordinate || coordinate.length < 2) {
             return
         }
         const corner = coordinate as [number, number]
+        await water.guard(corner, () => addCorner(corner, fix))
+    }
+
+    const addCorner = async (corner: [number, number], fix: CornerFix | null) => {
         const checkValidDistance = await checkIsValidMarker(corner, [...coordinates])
         setLineError(checkValidDistance !== 'ok')
         if (checkValidDistance !== 'ok') {
@@ -293,6 +324,7 @@ const SiteCreationMap = (props: Props) => {
             return
         }
         const updatedCoordinates = [...coordinates, corner]
+        cornerFixesRef.current = [...cornerFixesRef.current.slice(0, coordinates.length), fix]
         setCoordinates(updatedCoordinates)
         restoredCoordsRef.current = []
         saveDraft('SITE', draftOwnerRef.current, updatedCoordinates)
@@ -305,8 +337,15 @@ const SiteCreationMap = (props: Props) => {
         if (submitting) return
         setSubmitting(true)
         try {
-            const centerCoordinates = await mapRef.current.getCenter()
-            await commitCoordinate(centerCoordinates)
+            // While following, the corner is the latest live reading; otherwise
+            // the map centre under the crosshair.
+            const point = followUser.readPoint(await mapRef.current.getCenter())
+            if (!point) return
+            if (point.poor && !poorAcceptedRef.current) {
+                setPoorCorner({ coordinate: point.coords, fix: point.fix })
+                return
+            }
+            await commitCoordinate(point.coords, point.fix)
         } finally {
             setSubmitting(false)
         }
@@ -314,9 +353,11 @@ const SiteCreationMap = (props: Props) => {
 
     // Place the corner where the watch says it is, then bring the map to it so
     // the crosshair and the recorded corner agree on screen.
-    const handleGarminFix = async (coords: [number, number]) => {
+    const handleGarminFix = async (coords: [number, number], _point: unknown, deviceName: string | null) => {
+        // Following would pull the camera straight back to the phone.
+        followUser.stopFollowing()
         cameraRef.current?.easeTo({ center: coords, zoom: 18, duration: 600 })
-        await commitCoordinate(coords)
+        await commitCoordinate(coords, { source: 'garmin', accuracy: null, mocked: false, garminDevice: deviceName })
     }
 
 
@@ -354,14 +395,9 @@ const SiteCreationMap = (props: Props) => {
     const makeComplete = async () => {
         const finalCoordinates = [...coordinates, coordinates[0]];
         const data = makeInterventionGeoJson('Polygon', finalCoordinates, '')
-        advanceIfOn(SITE_TOUR_STEPS.COMPLETE)
-        setGeometry(data.geoJSON)
+        const summary = summarizeCornerFixes(cornerFixesRef.current, getUserLocation().precise, Date.now())
+        setGeometry(data.geoJSON, summary?.provenance ?? null)
     }
-
-    // Continue (another corner) sits in the same spotlight as Complete, so the
-    // only ambiguous press on that step is the backdrop. Closing the shape is
-    // what the step asks for.
-    useTourAction(SITE_TOUR_STEPS.COMPLETE, makeComplete)
 
 
 
@@ -386,7 +422,10 @@ const SiteCreationMap = (props: Props) => {
                     color={Colors.GRAY_DARK}
                 />
             </TouchableOpacity>}
-            <TourTarget id={SITE_TOUR_TARGETS.MAP} style={styles.mapSite}>
+            <View style={styles.gpsChipRowSite} pointerEvents="box-none">
+                <GpsStatusChip onPress={() => setShowGpsInfo(true)} />
+            </View>
+            <GuideTarget id={GUIDE_TARGETS.SITE_MAP} style={styles.mapSite}>
             <Map
                 style={styles.mapFillSite}
                 ref={mapRef}
@@ -395,12 +434,16 @@ const SiteCreationMap = (props: Props) => {
                 onRegionDidChange={onRegionDidChange}
                 attribution={false}
                 mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
-                <Camera ref={cameraRef} />
-                <UserLocation heading minDisplacement={1} />
+                <Camera
+                    ref={cameraRef}
+                    trackUserLocation={followUser.trackUserLocation}
+                    onTrackUserLocationChange={followUser.onTrackUserLocationChange}
+                />
+                <AccurateUserLocation minDisplacement={1} />
                 <LineMarker coordinates={coordinates} />
                 <AlphabetMarkers coordinates={coordinates} />
             </Map>
-            </TourTarget>
+            </GuideTarget>
             <SatelliteIconWrapper />
             <GarminGpsButton
                 onFix={handleGarminFix}
@@ -412,7 +455,7 @@ const SiteCreationMap = (props: Props) => {
                 bottom={scaleSize(270)}
             />
             {polygonComplete && (
-                <TourTarget id={SITE_TOUR_TARGETS.FOOTER} style={styles.btnFooterSite}>
+                <GuideTarget id={GUIDE_TARGETS.SITE_FOOTER} style={styles.btnFooterSite}>
                     <CustomButton
                         label="Complete"
                         containerStyle={styles.btnWrapperSite}
@@ -427,7 +470,7 @@ const SiteCreationMap = (props: Props) => {
                         wrapperStyle={styles.opaqueWrapperSite}
                         labelStyle={styles.normalLabelSite}
                     />
-                </TourTarget>
+                </GuideTarget>
             )}
             {!polygonComplete && (
                 <CustomButton
@@ -439,10 +482,27 @@ const SiteCreationMap = (props: Props) => {
                 />
             )}
             <ActiveMarkerIcon />
-            <UserlocationMarker stopAutoFocus onLocate={() => setRecenterRequest(n => n + 1)} />
+            <UserlocationMarker stopAutoFocus active={followUser.following} onLocate={() => setRecenterRequest(n => n + 1)} />
             {/* Named, because "the last point" means nothing to somebody
                 looking at a map of lettered pins, and the letter is what they
                 will be looking for when they check the shape afterwards. */}
+            <AlertModal
+                visible={poorCorner !== null}
+                heading={i18next.t('label.poor_accuracy')}
+                message={i18next.t('label.gps_poor_corner_message')}
+                primaryBtnText={i18next.t('label.try_again')}
+                secondaryBtnText={i18next.t('label.continue')}
+                onPressPrimaryBtn={() => setPoorCorner(null)}
+                onPressSecondaryBtn={() => {
+                    const held = poorCorner
+                    setPoorCorner(null)
+                    poorAcceptedRef.current = true
+                    if (held) {
+                        void commitCoordinate(held.coordinate, held.fix)
+                    }
+                }}
+                showSecondaryButton={true}
+            />
             <AlertModal
                 visible={undoModal}
                 heading={`Remove corner ${lastCornerLabel}?`}
@@ -468,6 +528,8 @@ const SiteCreationMap = (props: Props) => {
                 onPressPrimaryBtn={() => setRejectReason(null)}
                 showSecondaryButton={false}
             />
+            {water.modal}
+            <InfoModal isVisible={showGpsInfo} toggleModal={setShowGpsInfo} />
         </View>
     )
 }
@@ -490,9 +552,8 @@ const styles = StyleSheet.create({
         top: 30,
         zIndex: 10
     },
-    // The tour wraps the map so the user can still pan inside the spotlight,
-    // and TourTarget renders a plain View: the flex has to sit on the wrapper,
-    // with the Map itself filling it.
+    // GuideTarget renders a plain View around the map: the flex has to sit on
+    // the wrapper, with the Map itself filling it.
     mapSite: {
         flex: 1,
         alignSelf: 'stretch',
@@ -581,6 +642,15 @@ const styles = StyleSheet.create({
     // 44 points tall, the smallest target a thumb can be asked to hit
     // reliably. It was 30, floating over the map with nothing around it, and
     // it removed a corner on the first tap with no way back.
+    // Below the close and undo buttons, which share the top row.
+    gpsChipRowSite: {
+        position: 'absolute',
+        top: 84,
+        left: 0,
+        right: 0,
+        alignItems: 'center',
+        zIndex: 10,
+    },
     undoButtonSite: {
         minHeight: 44,
         flexDirection: 'row',

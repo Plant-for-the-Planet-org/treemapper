@@ -1,67 +1,76 @@
 // app/api/upload-image/route.ts
+//
+// Relays a browser upload to a presigned storage URL (the server's
+// /upload/presign answer). The browser cannot PUT to R2 directly without a
+// bucket CORS rule, which is why this hop exists.
+//
+// This route is reachable without sign-in, so it must only ever talk to our
+// storage. It used to fetch whatever `uploadUrl` it was handed, which made it
+// an open proxy: anyone could make this server send requests to internal
+// addresses or to any host on the internet.
 import { NextRequest, NextResponse } from 'next/server';
 
-export async function PUT(req: NextRequest) {
+// Presigned URLs from r2.service.ts are path-style on the R2 endpoint, e.g.
+// https://<account>.r2.cloudflarestorage.com/<bucket>/<key>?X-Amz-...
+const ALLOWED_HOST_SUFFIXES = ['.r2.cloudflarestorage.com'];
+
+// Images only; keep in step with what the presign endpoint allows.
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function isAllowedUploadUrl(raw: string): boolean {
+  let url: URL;
   try {
-    // Get the upload URL from query parameters or request body
-    const { searchParams } = new URL(req.url);
-    const uploadUrl = searchParams.get('uploadUrl');
-    
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  if (url.username || url.password || url.port) return false;
+  const host = url.hostname.toLowerCase();
+  if (!ALLOWED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) return false;
+  // A presigned URL always carries a signature; anything else is not one.
+  return url.searchParams.has('X-Amz-Signature');
+}
 
-    if (!uploadUrl) {
-      return NextResponse.json(
-        { error: 'Upload URL is required' },
-        { status: 400 }
-      );
-    }
+const fail = (status: number, error: string) =>
+  NextResponse.json({ success: false, error }, { status });
 
-    // Get the file from the request
+export async function PUT(req: NextRequest) {
+  const uploadUrl = new URL(req.url).searchParams.get('uploadUrl');
+  if (!uploadUrl) return fail(400, 'Upload URL is required');
+  if (!isAllowedUploadUrl(uploadUrl)) return fail(400, 'Upload URL is not allowed');
+
+  const declaredLength = Number(req.headers.get('content-length') ?? 0);
+  if (declaredLength > MAX_UPLOAD_BYTES + 64 * 1024) {
+    return fail(413, 'File is too large');
+  }
+
+  try {
     const formData = await req.formData();
-    const file = formData.get('file') as File;
-    
-    if (!file) {
-      return NextResponse.json(
-        { error: 'No file provided' },
-        { status: 400 }
-      );
-    }
+    const file = formData.get('file');
+    if (!(file instanceof File)) return fail(400, 'No file provided');
+    if (file.size > MAX_UPLOAD_BYTES) return fail(413, 'File is too large');
 
-    // Convert file to buffer for the upload
-    const buffer = await file.arrayBuffer();
-
-    // Make the actual upload request to the presigned URL
     const uploadResponse = await fetch(uploadUrl, {
       method: 'PUT',
-      body: buffer,
-      headers: {
-        'Content-Type': file.type,
-      }
+      body: await file.arrayBuffer(),
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      // Never follow a redirect off the allow-listed host.
+      redirect: 'error',
     });
 
     if (!uploadResponse.ok) {
-      throw new Error(`Upload failed with status: ${uploadResponse.status}`);
+      console.error(`Upload relay: storage answered ${uploadResponse.status}`);
+      return fail(502, 'Upload failed');
     }
 
-    // Return success response
     return NextResponse.json(
-      { 
-        success: true, 
-        message: 'File uploaded successfully',
-        status: uploadResponse.status 
-      },
-      { status: 200 }
+      { success: true, message: 'File uploaded successfully', status: uploadResponse.status },
+      { status: 200 },
     );
-
   } catch (error: any) {
-    console.error('Upload error:', error);
-    
-    return NextResponse.json(
-      { 
-        success:false,
-        error: 'Upload failed',
-        message: error.message 
-      },
-      { status: 500 }
-    );
+    // Log the detail here; the caller only needs to know it failed.
+    console.error('Upload relay error:', error?.message);
+    return fail(500, 'Upload failed');
   }
 }

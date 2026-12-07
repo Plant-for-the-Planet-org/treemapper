@@ -9,7 +9,7 @@ import { StackNavigationProp } from '@react-navigation/stack'
 import { SampleTree } from 'src/types/interface/slice.interface'
 import { v4 as uuid } from 'uuid'
 import { makeInterventionGeoJson } from 'src/utils/helpers/interventionFormHelper'
-import { updateSampleTreeCoordinates } from 'src/store/slice/sampleTreeSlice'
+import { updateSampleTreeCoordinates, updateSampleTreeLocationFix } from 'src/store/slice/sampleTreeSlice'
 import MapShapeSource from './MapShapeSource'
 import i18next from 'i18next'
 import AlertModal from '../common/AlertModal'
@@ -26,22 +26,71 @@ import getUserLocation from 'src/utils/helpers/getUserLocation'
 import { errorHaptic } from 'src/utils/helpers/hapticFeedbackHelper'
 import { setUpIntervention } from 'src/utils/helpers/formHelper/selectIntervention'
 import { INTERVENTION_TYPE } from 'src/types/type/app.type'
-import { Map, Camera, CameraRef, MapRef, UserLocation, Marker } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, MapRef, Marker } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import SatelliteIconWrapper from './SatelliteIconWrapper'
 import SatelliteLayer from 'assets/mapStyle/satelliteView'
 import MapZoomScale from './MapZoomScale'
 import SiteMapSource from './SiteMapSource'
 import MapPin from 'assets/images/svg/MapPin.svg'
 import { Colors } from 'src/utils/constants'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import useInterventionTour, { useTourAction } from 'src/hooks/useInterventionTour'
-import { TOUR_TARGETS, TOUR_STEPS } from 'src/utils/tour/interventionTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 import GarminGpsButton from './GarminGpsButton'
 import { scaleSize } from 'src/utils/constants/mixins'
+import useWaterCheck from 'src/hooks/useWaterCheck'
+import PinAccuracyBar, { PinSource } from './PinAccuracyBar'
+import AveragePositionModal from './AveragePositionModal'
+import { AveragedPosition } from 'src/gps/averaging'
+import { distanceMeters } from 'src/gps/geo'
+import { FIX_MAX_AGE_MS, POOR_ACCURACY_M } from 'src/gps/constants'
+import {
+  ALL_LOCATION_META_LABELS,
+  LocationProvenance,
+  locationMetaEntries,
+  roundAccuracy,
+} from 'src/gps/provenance'
+import { garminFixMetaEntries } from 'src/utils/helpers/interventionHelper/garminMetaData'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
+
+// The pin and how it got there. Only a pin on the phone's own reading ('gps')
+// follows the GPS; anything the person chose stays where they put it.
+interface Pin {
+  // GeoJSON order: [longitude, latitude].
+  coords: [number, number]
+  source: PinSource
+  // Metres. Set only when the phone measured this point ('gps', 'average').
+  accuracy: number | null
+  // When the reading under a 'gps' pin arrived, by this phone's clock.
+  fixAt: number | null
+  mocked: boolean
+  readings?: number
+  skipped?: number
+  garmin?: { point: GarminPoint; deviceName: string | null }
+}
+
+// How long the pin may keep its best recent reading while newer, weaker ones
+// arrive. GNSS accuracy wobbles from second to second, and a 25 m reading that
+// lands after a 4 m one is not a better idea of where the tree is.
+const PIN_HOLD_MS = 5000
+
+// A following pin re-checks for water only after moving this far. The check can
+// raise a modal, and the pin moves with every reading.
+const WATER_RECHECK_M = 10
+
+const shouldFollow = (prev: Pin, coords: [number, number], accuracy: number) => {
+  if (prev.accuracy === null) return true
+  // As good or better, with a metre of slack for jitter.
+  if (accuracy <= prev.accuracy + 1) return true
+  if (prev.fixAt === null || Date.now() - prev.fixAt > PIN_HOLD_MS) return true
+  // Clearly somewhere else: the person moved, so the old reading is wrong
+  // however tight it was.
+  return distanceMeters(prev.coords[1], prev.coords[0], coords[1], coords[0]) > Math.max(prev.accuracy, accuracy)
+}
 
 interface Props {
   form_id: string
@@ -49,8 +98,9 @@ interface Props {
   tree_details: SampleTree[]
   siteId?: string
   // Bumped by the locate button in PointMarkerView. Any change means
-  // "put me back on my own position", which is the only thing that moves the
-  // camera and the pin once the first fix has landed.
+  // "put me back on my own position": it is the only thing that moves the
+  // camera once the first fix has landed, and it puts a tapped, averaged or
+  // Garmin pin back on the GPS, where it follows again.
   recenterRequest?: number
 }
 
@@ -63,27 +113,38 @@ const PointMarkerMap = (props: Props) => {
   // movement instead, which is what left the button spinning forever: see the
   // note on the first-fix effect below.
   const [submitting, setSubmitting] = useState(false)
-  const [selectedCoordinate, setSelectedCoordinate] = useState<[number, number] | null>(null)
-  const { advanceIfOn } = useInterventionTour()
-
-  useEffect(() => {
-    if (selectedCoordinate && selectedCoordinate[0] !== 0) {
-      advanceIfOn(TOUR_STEPS.MAP_TAP)
-    }
-  }, [selectedCoordinate, advanceIfOn])
-
-  // Tapping anywhere on this tour step confirms, same as the button. Its own
-  // guards still run, so a tap before a pin is placed just shows the toast.
-  useTourAction(TOUR_STEPS.CONFIRM_LOCATION, () => checkForAccuracy())
+  const [pin, setPin] = useState<Pin | null>(null)
+  // Mirrors `pin` for code that runs between renders: the follow effect must
+  // know the pin's source and reading the moment a new fix lands.
+  const pinRef = useRef<Pin | null>(null)
+  const updatePin = (next: Pin | null) => {
+    pinRef.current = next
+    setPin(next)
+  }
+  const selectedCoordinate = pin?.coords ?? null
+  const [showAverage, setShowAverage] = useState(false)
+  // Mirrors outOfBoundary, so a following pin can tell a change from a repeat.
+  const outOfBoundaryRef = useRef(false)
+  // Where the water check last ran for a following pin.
+  const lastWaterCheckRef = useRef<[number, number] | null>(null)
+  // "Tap the map" until a pin is down, then "confirm the spot". Lifting the
+  // pin brings the first instruction back.
+  useGuideSignal(
+    GUIDE_FACTS.POINT_PLACED,
+    Boolean(selectedCoordinate && selectedCoordinate[0] !== 0),
+  )
   const MapBounds = useSelector((state: RootState) => state.mapBoundState)
   const { boundary } = useSelector((state: RootState) => state.sampleTree)
   const currentUserLocation = useSelector(
     (state: RootState) => state.gpsState.user_location,
   )
+  const gpsAccuracy = useSelector((state: RootState) => state.gpsState.accuracy)
+  const lastFixAt = useSelector((state: RootState) => state.gpsState.last_fix_at)
+  const gpsMocked = useSelector((state: RootState) => state.gpsState.is_mocked)
   const mainMapView = useSelector(
     (state: RootState) => state.displayMapState.mainMapView
   )
-  const { updateInterventionLocation, addInterventionMetadataEntry } =
+  const { updateInterventionLocation, addInterventionMetadataEntry, setInterventionLocationProvenance } =
     useInterventionManagement()
   const dispatch = useDispatch()
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
@@ -91,6 +152,7 @@ const PointMarkerMap = (props: Props) => {
 
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
 
   const { species_required, is_multi_species, has_sample_trees } = setUpIntervention(interventionKey)
   const [mapRender, setMapRender] = useState(false)
@@ -106,38 +168,58 @@ const PointMarkerMap = (props: Props) => {
   }, [MapBounds])
 
 
-  // Centre on the user and drop the pin once, on the first usable fix.
+  // A pin on the phone's current reading. An accuracy of 0 is the store's way
+  // of saying the OS gave none, so it is unknown here, never perfect.
+  const gpsPin = (): Pin => ({
+    coords: [currentUserLocation[0], currentUserLocation[1]],
+    source: 'gps',
+    accuracy: gpsAccuracy > 0 ? roundAccuracy(gpsAccuracy) : null,
+    fixAt: lastFixAt,
+    mocked: gpsMocked,
+  })
+
+  // Centre on the user and drop the pin on the first usable fix, then keep a
+  // GPS pin on the best recent reading until the person moves it themselves.
   //
-  // This used to run on every change of currentUserLocation, which the shared
-  // GPS watch dispatches about once a second (useLocationPermission keeps
-  // distanceInterval at 0 on purpose, so a user standing still still gets
-  // updates). Each run started a 1000ms easeTo, so a new camera animation
-  // began before the previous one ended and the map was never still:
-  // onRegionIsChanging held the old `loading` flag true forever and the
-  // confirm button spun and stayed disabled. The same run also re-placed the
-  // pin, so a location the user tapped was overwritten within a second.
+  // The pin used to be dropped once and never moved. The first fix is usually
+  // the worst of the session (a cached or Wi-Fi position, often 30-100 m out),
+  // and the GPS then settles to a few metres while the person stands there. The
+  // header turned green, the poor-accuracy check read that green figure, and
+  // the pin still sat on the first fix: a loose point saved under a good
+  // number. Now the pin improves with the GPS, and the check reads the pin.
   //
-  // After the first fix the camera and the pin belong to the user. The locate
-  // button is the way back, through recenterRequest below.
+  // The camera still moves only once. Easing it on every fix (about once a
+  // second) kept the map permanently mid-animation, which is what once left
+  // the confirm button spinning forever. A tapped, averaged or Garmin pin is
+  // never moved by a fix; the locate button is the way back to following.
   const hasAutoPlacedRef = useRef(false)
 
   useEffect(() => {
-    if (hasAutoPlacedRef.current || !mapRender) return
+    if (!mapRender) return
     if (!currentUserLocation || currentUserLocation[0] === 0) return
-    hasAutoPlacedRef.current = true
-    handleCamera2()
-    placePin([currentUserLocation[0], currentUserLocation[1]])
-  }, [currentUserLocation, mapRender])
+    if (!hasAutoPlacedRef.current) {
+      hasAutoPlacedRef.current = true
+      handleCamera2()
+      placePin(gpsPin())
+      return
+    }
+    const current = pinRef.current
+    if (current?.source !== 'gps') return
+    const next = gpsPin()
+    if (shouldFollow(current, next.coords, gpsAccuracy)) {
+      placePin(next, true)
+    }
+  }, [currentUserLocation, lastFixAt, mapRender])
 
 
-  // An explicit press of the locate button: re-centre and move the pin, which
-  // is what the button always did, except now only when it is pressed.
+  // An explicit press of the locate button: re-centre and put the pin back on
+  // the GPS, where it follows again.
   useEffect(() => {
     if (!recenterRequest) return
     if (!currentUserLocation || currentUserLocation[0] === 0) return
     hasAutoPlacedRef.current = true
     handleCamera2()
-    placePin([currentUserLocation[0], currentUserLocation[1]])
+    placePin(gpsPin())
   }, [recenterRequest])
 
 
@@ -148,8 +230,10 @@ const PointMarkerMap = (props: Props) => {
   // previous tree's exact coordinate.
   useFocusEffect(
     useCallback(() => {
-      setSelectedCoordinate(null)
+      updatePin(null)
       setOutOfBoundary(false)
+      outOfBoundaryRef.current = false
+      water.checkPin(null)
       // Let the next tree in the loop get its own auto-centre and pin from the
       // next fix, which is at most a second away while this screen is mounted.
       hasAutoPlacedRef.current = false
@@ -215,23 +299,62 @@ const PointMarkerMap = (props: Props) => {
 
 
 
+  // The record of how this point was taken (see src/gps/provenance.ts).
+  const pinProvenance = (current: Pin): LocationProvenance => ({
+    source: current.source,
+    accuracy: current.source === 'gps' || current.source === 'average' ? current.accuracy : null,
+    readings: current.readings,
+    skipped: current.skipped,
+    mocked: current.mocked,
+    precise: getUserLocation().precise,
+    capturedAt: Date.now(),
+  })
+
   const onSelectLocation = async () => {
     if (submitting) return
-    if (!selectedCoordinate || selectedCoordinate[0] === 0) {
+    const current = pinRef.current
+    if (!current || current.coords[0] === 0) {
       toast.show("Please tap your location on the map")
       return
     }
-    if (currentUserLocation && currentUserLocation[0] === 0) {
+    // A Garmin fix is its own survey and does not need the phone to know
+    // where it is.
+    if (current.source !== 'garmin' && currentUserLocation && currentUserLocation[0] === 0) {
       toast.show("Please tap your location on the map")
       return
     }
-    advanceIfOn(TOUR_STEPS.CONFIRM_LOCATION)
+    const selected = current.coords
+    const provenance = pinProvenance(current)
     if (has_sample_trees) {
-      dispatch(updateSampleTreeCoordinates([selectedCoordinate]))
+      // Per tree: the accuracy travels with this tree's coordinate to the
+      // measurement screen, which stores it on the tree.
+      dispatch(updateSampleTreeCoordinates([selected]))
+      dispatch(updateSampleTreeLocationFix(provenance))
+      if (current.garmin) {
+        // Not awaited, as before: bookkeeping, and the hook logs failures.
+        void recordGarminFixMetaData(
+          form_id,
+          current.garmin.point,
+          current.garmin.deviceName,
+          addInterventionMetadataEntry,
+        )
+      }
     } else {
-      const { coordinates } = makeInterventionGeoJson('Point', [selectedCoordinate], '')
+      const { coordinates } = makeInterventionGeoJson('Point', [selected], '')
       setSubmitting(true)
       const result = await updateInterventionLocation(form_id, { type: 'Point', coordinates: coordinates }, false)
+      if (result) {
+        // Written on confirm, not when a source offered a point: a Garmin fix
+        // the person then tapped away from no longer describes the location.
+        await setInterventionLocationProvenance(
+          form_id,
+          provenance,
+          current.garmin
+            ? garminFixMetaEntries(current.garmin.point, current.garmin.deviceName)
+            : locationMetaEntries(provenance),
+          ALL_LOCATION_META_LABELS,
+        )
+      }
       setSubmitting(false)
       if (!result) {
         errorHaptic()
@@ -261,11 +384,34 @@ const PointMarkerMap = (props: Props) => {
     onSelectLocation();
   };
 
+  // Judges the point being saved, not the GPS in general. It used to read the
+  // header's live accuracy, which says nothing about a pin dropped on an
+  // earlier, looser fix.
+  const isPoorPin = (current: Pin) => {
+    switch (current.source) {
+      case 'gps':
+        return current.accuracy === null ||
+          current.accuracy >= POOR_ACCURACY_M ||
+          current.fixAt === null ||
+          Date.now() - current.fixAt > FIX_MAX_AGE_MS
+      case 'average':
+        return current.accuracy === null || current.accuracy >= POOR_ACCURACY_M
+      case 'garmin':
+        // The Garmin flow warns about its own quality before the pin lands,
+        // and the phone's accuracy says nothing about a point it did not take.
+        return false
+      case 'map': {
+        // Unchanged for a tapped pin: still a check that the phone knows where
+        // it is, since a pin is usually tapped against the blue dot.
+        const { accuracy, isStale } = getUserLocation()
+        return isStale || accuracy >= POOR_ACCURACY_M
+      }
+    }
+  }
+
   const checkForAccuracy = async () => {
-    const { accuracy, isStale } = getUserLocation()
-    // No fix yet reads as accuracy 0, which used to sail through this gate as
-    // though it were a perfect reading.
-    if (isStale || accuracy >= 30) {
+    const current = pinRef.current
+    if (current && isPoorPin(current)) {
       setAlertModal(true)
     } else {
       onSelectLocation()
@@ -285,15 +431,28 @@ const PointMarkerMap = (props: Props) => {
   }
 
 
-  // Place the pin at an exact geo coordinate and run boundary validation.
-  // The Marker (anchor="bottom") sits its tip on this exact point, so what
-  // the user sees is what gets saved. Shared by tap and GPS-button flows.
-  const placePin = (coords: [number, number]) => {
-    setSelectedCoordinate(coords)
+  // Place the pin and run boundary validation. The Marker (anchor="bottom")
+  // sits its tip on this exact point, so what the user sees is what gets saved.
+  // Shared by every way a pin can land.
+  //
+  // `quiet` is for a pin following the GPS, which moves about once a second:
+  // it only speaks up when the pin crosses from valid to invalid, and only
+  // re-checks for water once it has moved WATER_RECHECK_M, so a person standing
+  // near a sample tree is not buzzed and toasted every second.
+  const placePin = (next: Pin, quiet = false) => {
+    const coords = next.coords
+    updatePin(next)
+    const lastWater = lastWaterCheckRef.current
+    if (!quiet || !lastWater || distanceMeters(lastWater[1], lastWater[0], coords[1], coords[0]) >= WATER_RECHECK_M) {
+      lastWaterCheckRef.current = coords
+      water.checkPin(coords)
+    }
     if (has_sample_trees && geoJSON) {
       const validMarker = isPointInPolygon(coords, geoJSON)
       const validSampleTree = handleMarkerValidation(coords)
-      if (!validSampleTree) {
+      const invalid = !validSampleTree || !validMarker
+      const announce = !quiet || (invalid && !outOfBoundaryRef.current)
+      if (!validSampleTree && announce) {
         errorHaptic()
         toast.show("Point is very close to already registered sample tree.", {
           type: "normal",
@@ -302,37 +461,46 @@ const PointMarkerMap = (props: Props) => {
           animationType: "slide-in",
         })
       }
-      if (!validSampleTree || !validMarker) {
+      if (invalid && announce) {
         errorHaptic()
-        setOutOfBoundary(true)
-      } else {
-        setOutOfBoundary(false)
       }
+      outOfBoundaryRef.current = invalid
+      setOutOfBoundary(invalid)
     } else {
+      outOfBoundaryRef.current = false
       setOutOfBoundary(false)
     }
+  }
+
+  const handleUseAverage = (result: AveragedPosition) => {
+    setShowAverage(false)
+    placePin({
+      coords: result.coords,
+      source: 'average',
+      accuracy: roundAccuracy(result.accuracy),
+      fixAt: null,
+      mocked: result.mocked,
+      readings: result.readings,
+      skipped: result.skipped,
+    })
+    cameraRef.current?.easeTo({ center: result.coords, duration: 600 })
   }
 
   // A coordinate from the watch is already a surveyed point, so it goes
   // straight to the pin. The camera follows it rather than the other way
   // round: the user is looking at the map, and a pin that lands off screen
   // reads as nothing having happened.
+  //
+  // The Garmin provenance is written when the location is confirmed, with the
+  // rest of the location record, so a fix the person then taps away from does
+  // not leave "GPS Source: Garmin" on a tapped point.
   const handleGarminFix = (
     coords: [number, number],
     point: GarminPoint,
     deviceName: string | null,
   ) => {
-    placePin(coords)
+    placePin({ coords, source: 'garmin', accuracy: null, fixAt: null, mocked: false, garmin: { point, deviceName } })
     cameraRef.current?.easeTo({ center: coords, zoom: 18, duration: 600 })
-    // Not awaited. The pin is already placed and the person is already moving
-    // on; a metadata write is bookkeeping and must not sit in front of them.
-    // The hook logs its own failures.
-    void recordGarminFixMetaData(
-      form_id,
-      point,
-      deviceName,
-      addInterventionMetadataEntry,
-    )
   }
 
   // Drop the pin exactly where the user taps. maplibre gives the tapped
@@ -342,12 +510,12 @@ const PointMarkerMap = (props: Props) => {
     if (!coords || coords.length < 2 || coords[0] === 0) {
       return
     }
-    placePin(coords)
+    placePin({ coords: [coords[0], coords[1]], source: 'map', accuracy: null, fixAt: null, mocked: false })
   }
 
   return (
     <View style={styles.container}>
-      <TourTarget id={TOUR_TARGETS.POINT_MAP} style={styles.map}>
+      <GuideTarget id={GUIDE_TARGETS.POINT_MAP} style={styles.map}>
         <Map
           style={styles.mapFill}
           ref={mapRef}
@@ -355,9 +523,11 @@ const PointMarkerMap = (props: Props) => {
           attribution={false}
           onPress={handleMapPress}
           onDidFinishLoadingMap={!mapRender ? handleCameraViewChange : null}
+          onRegionDidChange={water.retry}
+          onDidFinishRenderingMapFully={water.retry}
           mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
           <Camera ref={cameraRef} maxZoom={18} />
-          <UserLocation heading minDisplacement={1} />
+          <AccurateUserLocation minDisplacement={1} />
           {/* Boundary of the site picked for this intervention, outline only.
               site_id is 'other' (or empty) when no real site was chosen --
               in that case no boundary is drawn. */}
@@ -376,11 +546,11 @@ const PointMarkerMap = (props: Props) => {
             sampleTreeData={tree_details} />}
           {selectedCoordinate && (
             <Marker lngLat={selectedCoordinate} anchor="bottom">
-              <MapPin fill={outOfBoundary ? Colors.LIGHT_RED : Colors.NEW_PRIMARY} />
+              <MapPin fill={outOfBoundary || water.isWater ? Colors.LIGHT_RED : Colors.NEW_PRIMARY} />
             </Marker>
           )}
         </Map>
-      </TourTarget>
+      </GuideTarget>
       <SatelliteIconWrapper low />
       <GarminGpsButton
         onFix={handleGarminFix}
@@ -392,14 +562,23 @@ const PointMarkerMap = (props: Props) => {
         bottom={scaleSize(240)}
       />
       {/* <MapZoomScale mapRef={mapRef} position="top-left" padTop={20} /> */}
-      <TourTarget id={TOUR_TARGETS.POINT_CONFIRM} style={styles.btnContainer}>
+      {mapRender && (
+        <PinAccuracyBar
+          source={pin?.source ?? null}
+          accuracy={pin?.accuracy ?? null}
+          readings={pin?.readings}
+          onAverage={() => setShowAverage(true)}
+          style={styles.pinBar}
+        />
+      )}
+      <GuideTarget id={GUIDE_TARGETS.POINT_CONFIRM} style={styles.btnContainer}>
         <CustomButton
           label={i18next.t('label.tree_map_marking_btn')}
-          pressHandler={checkForAccuracy}
+          pressHandler={() => water.confirmPin(checkForAccuracy)}
           loading={submitting}
           disable={submitting || outOfBoundary || !selectedCoordinate}
         />
-      </TourTarget>
+      </GuideTarget>
       <AlertModal
         visible={alertModal}
         heading={i18next.t('label.poor_accuracy')}
@@ -409,6 +588,12 @@ const PointMarkerMap = (props: Props) => {
         onPressPrimaryBtn={handleAcceptAccuracyAlert}
         onPressSecondaryBtn={handleRejectAccuracyAlert}
         showSecondaryButton={true}
+      />
+      {water.modal}
+      <AveragePositionModal
+        visible={showAverage}
+        onCancel={() => setShowAverage(false)}
+        onUse={handleUseAverage}
       />
     </View>
   )
@@ -426,9 +611,8 @@ const styles = StyleSheet.create({
     flex: 1,
     alignSelf: 'stretch',
   },
-  // The TourTarget wrapper takes the map's place in the flex column, so the
-  // map itself just fills the wrapper. Keeping `map` as the wrapper's style
-  // means the measured spotlight region is exactly the map's box.
+  // The GuideTarget wrapper takes the map's place in the flex column, so the
+  // map itself just fills the wrapper.
   mapFill: {
     width: '100%',
     height: '100%',
@@ -438,5 +622,11 @@ const styles = StyleSheet.create({
     bottom: 30,
     width: '100%',
     height: 80,
+  },
+  // Just above the confirm button, centred so it clears the locate and
+  // satellite buttons on the right.
+  pinBar: {
+    position: 'absolute',
+    bottom: 112,
   },
 })

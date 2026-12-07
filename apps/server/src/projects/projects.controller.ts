@@ -32,6 +32,9 @@ import { CurrentUser } from 'src/auth/current-user.decorator';
 import { User } from 'src/users/entities/user.entity';
 import { Membership } from './decorators/membership.decorator';
 import { user } from 'src/database/schema';
+import { AddProjectImageDto } from './dto/add-project-image.dto';
+import { PatchProjectDto } from './dto/patch-project.dto';
+import { UserRateLimit, UserRateLimitGuard } from '../common/guards/user-rate-limit.guard';
 
 @Controller('projects')
 export class ProjectsController {
@@ -56,7 +59,9 @@ export class ProjectsController {
 
   @Post(':id/invites')
   @ProjectRoles('owner', 'admin')
-  @UseGuards(ProjectPermissionsGuard)
+  @UseGuards(ProjectPermissionsGuard, UserRateLimitGuard)
+  // Each call sends an email from our address to any address given.
+  @UserRateLimit({ limit: 50, windowMs: 60 * 60 * 1000, name: 'project-invite' })
   inviteMember(
     @Body() inviteDto: InviteProjectMemberDto,
     @Membership() membership: any,
@@ -243,17 +248,21 @@ export class ProjectsController {
   @Patch(':id')
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
-  update(
-    @Body() updateProjectDto: any,
+  async update(
+    @Body() updateProjectDto: PatchProjectDto,
     @Membership() membership: any,
+    @CurrentUser() user: User,
   ): Promise<any> {
+    await this.projectsService.assertCanChangePlatformSettings(membership.projectId, membership, user);
     return this.projectsService.updateProject(membership.projectId, updateProjectDto, membership.userId);
   }
 
   @Delete(':id')
   @ProjectRoles('owner')
   @UseGuards(ProjectPermissionsGuard)
-  remove(@Membership('id') member: ProjectGuardResponse, @CurrentUser() user) {
+  async remove(@Membership('id') member: ProjectGuardResponse, @CurrentUser() user) {
+    // Same platform rule as settings: the UI hides delete when it is locked.
+    await this.projectsService.assertCanChangePlatformSettings(member.projectId, member, user);
     return this.projectsService.remove(member, user);
   }
 
@@ -268,7 +277,7 @@ export class ProjectsController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   addProjectImage(
-    @Body() body: { filename: string; originalName?: string; mimeType?: string },
+    @Body() body: AddProjectImageDto,
     @Membership() membership: ProjectGuardResponse,
     @CurrentUser() user: User,
   ) {

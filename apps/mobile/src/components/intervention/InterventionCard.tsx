@@ -17,8 +17,8 @@ import BinIcon from 'assets/images/svg/BinIcon.svg'
 import ExportArrows from 'assets/images/svg/ExportArrow.svg'
 import { exportAllInterventionData } from 'src/utils/helpers/fileManagementHelper'
 import PenIcon from 'assets/images/svg/PenIcon.svg'
-import { TourTarget } from '@wrack/react-native-tour-guide'
-import { SYNC_TOUR_TARGETS } from 'src/utils/tour/syncTour'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
   item: InterventionData
@@ -26,11 +26,13 @@ interface Props {
   deleteHandler: (item: InterventionData) => void
   openEditModal: (item: InterventionData) => void
   /**
-   * Only the first row of the list sets this. A <TourTarget> id has to be
+   * Only the first row of the list sets this. A <GuideTarget> id has to be
    * unique on screen, so a wrapper on every card would be one registration per
    * row fighting over the same id.
    */
   isTourTarget?: boolean
+  // Site grid cell, e.g. "D4", when the intervention sits in a gridded site.
+  gridCell?: string | null
 }
 const OVERSWIPE_DIST = 20;
 
@@ -102,7 +104,7 @@ const InterventionCard = (props: Props) => {
                   <SyncIcon width={15} height={15} />
                 )}
               </View>
-              <Text style={styles.metaLabel}>{item.location.type}</Text>
+              <Text style={styles.metaLabel}>{props.gridCell ? `${item.location.type} · ${props.gridCell}` : item.location.type}</Text>
               <DividerDot width={20} height={20} size={20} color={Colors.TEXT_COLOR} />
               <InterventionMetaInfo item={item} />
               <Text style={styles.metaLabel}>
@@ -122,13 +124,13 @@ const InterventionCard = (props: Props) => {
     return card
   }
 
-  return <TourTarget id={SYNC_TOUR_TARGETS.CARD} style={styles.tourFill}>{card}</TourTarget>
+  return <GuideTarget id={GUIDE_TARGETS.SYNC_CARD} style={styles.tourFill}>{card}</GuideTarget>
 }
 
 export default InterventionCard
 
 const styles = StyleSheet.create({
-  // TourTarget wraps its children in a plain View, and the card below asks for
+  // GuideTarget wraps its children in a plain View, and the card below asks for
   // 100% of its parent. Without a width of its own that wrapper would size to
   // its content and the card would have nothing to measure against.
   tourFill: {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Calendar, AlertCircle } from 'lucide-react';
 import { FormData, ValidationErrors } from '../types';
+import { todayInput } from '@/lib/localDate';
 
 interface InterventionDateInputProps {
   formData: FormData;
@@ -37,7 +38,7 @@ export const InterventionDateInput: React.FC<InterventionDateInputProps> = ({
           <input
             type="date"
             value={formData.treeDetails.plantingDate}
-            max={new Date().toISOString().split('T')[0]}
+            max={todayInput()}
             onChange={(e) => setFormData(prev => ({
               ...prev,
               treeDetails: { ...prev.treeDetails, plantingDate: e.target.value }

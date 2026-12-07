@@ -6,7 +6,8 @@ import { StackNavigationProp } from '@react-navigation/stack'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
 import { useObject } from '@realm/react'
-import { Map, Camera, CameraRef, UserLocation, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 
 import { RootStackParamList } from 'src/types/type/navigation.type'
 import { legacyCdnUrl, v3CdnUrl } from 'src/utils/cdnUrl'
@@ -335,7 +336,7 @@ const PlannedTreeEditView = () => {
                 touchPitch={false}
                 mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
                 <Camera ref={cameraRef} maxZoom={18} />
-                <UserLocation minDisplacement={1} />
+                <AccurateUserLocation heading={false} minDisplacement={1} />
                 {liveCoord && (
                   <GeoJSONSource
                     id="walkLine"

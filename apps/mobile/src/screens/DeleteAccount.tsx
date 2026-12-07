@@ -63,7 +63,14 @@ const DeleteAccount = () => {
       if(result?.success){
         captureAnalyticsEvent(posthog, AnalyticsEvents.ACCOUNT_DELETED)
         toast.show("Account Deleted")
-        await logoutUser()
+        // The account is gone whatever happens next. A logout that fails (the
+        // user closes the sign-out browser on iOS, say) must not land in the
+        // catch below and report "Account was not deleted".
+        try {
+          await logoutUser()
+        } catch (logoutError) {
+          console.error('Logout after account deletion failed', logoutError)
+        }
         dispatch(resetProjectState())
         dispatch(updateUserLogin(false))
         dispatch(resetUserDetails())
