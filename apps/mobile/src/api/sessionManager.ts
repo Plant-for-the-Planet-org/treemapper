@@ -11,7 +11,6 @@ import { appRealm } from 'src/db/RealmProvider'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import auth0 from './auth0Client'
 import NetInfo from '@react-native-community/netinfo'
-import { endActivePatrolOnLogout } from 'src/patrol/patrolTracking'
 
 // Wipe the local data a logout should clear. Mirrors the realm hooks
 // (deleteAllSyncedIntervention / deleteAllProjects / deleteAllUserSpecies) but
@@ -48,7 +47,6 @@ export const forceLogout = async () => {
   } catch (err) {
     console.error('Auth0 clearCredentials failed', err)
   }
-  await endActivePatrolOnLogout()
   clearLocalRealmData()
   store.dispatch(resetProjectState())
   store.dispatch(updateUserLogin(false))
@@ -63,18 +61,46 @@ export const forceLogout = async () => {
 //   - minTtl: renew when fewer than this many seconds remain (proactive window).
 //   - forceRefresh: renew now even if the local token still looks valid (used
 //     after a 401, where the server has rejected the current token).
-// On a failed refresh while still logged in, the dead session is logged out.
-// Concurrent callers share one in-flight request so we only refresh once.
+// A failed refresh logs out only when Auth0 has said the session is over (see
+// isSessionDead). Concurrent callers share one in-flight request so we only
+// refresh once.
 let refreshInFlight: Promise<string | null> | null = null
 
-const isOfflineError = async (err: any): Promise<boolean> => {
-  if (err?.type === 'NO_NETWORK') return true
-  try {
-    const state = await NetInfo.fetch()
-    return state.isConnected === false || state.isInternetReachable === false
-  } catch {
+// The only refresh failures that prove the session cannot be renewed: there is
+// nothing stored to renew with, or Auth0 received the refresh token and
+// rejected it (revoked, expired, password changed). These are the SDK's
+// CredentialsManagerError `type` values.
+const DEAD_SESSION_ERRORS = new Set([
+  'NO_CREDENTIALS',
+  'NO_REFRESH_TOKEN',
+  'INVALID_CREDENTIALS',
+  'RENEW_FAILED',
+])
+
+// Field workers often have weak or patchy signal, and a refresh that cannot
+// reach Auth0 says nothing about the session. Logging out there wipes the
+// project list and forces a browser sign-in the user may not have the signal
+// for, so they cannot capture until they find coverage.
+//
+// So this is an allowlist, not "detect offline". Checking for offline misses
+// weak signal: NetInfo still reports a connection while the request times
+// out, and on iOS a network failure arrives as UNKNOWN_ERROR rather than
+// NO_NETWORK (Android does send NO_NETWORK). Anything not on the list keeps
+// the user signed in with their cached token; the next refresh tries again.
+const isSessionDead = async (err: any): Promise<boolean> => {
+  if (!DEAD_SESSION_ERRORS.has(err?.type)) {
     return false
   }
+  // Backstop: Auth0 cannot have rejected a request that never left the phone.
+  try {
+    const state = await NetInfo.fetch()
+    if (state.isConnected === false || state.isInternetReachable === false) {
+      return false
+    }
+  } catch {
+    // NetInfo failing is no reason to keep a session Auth0 rejected.
+  }
+  return true
 }
 
 export const refreshSession = (
@@ -105,11 +131,7 @@ export const refreshSession = (
       )
       return credentials.accessToken
     } catch (err: any) {
-      // Only a session that is really dead gets logged out. A refresh that
-      // failed because the phone is offline says nothing about the session,
-      // and logging out there wipes the project list a field worker needs to
-      // keep capturing until they are back in coverage.
-      if (store.getState().appState.isLoggedIn && !(await isOfflineError(err))) {
+      if (store.getState().appState.isLoggedIn && (await isSessionDead(err))) {
         await forceLogout()
       }
       return null

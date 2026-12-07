@@ -11,7 +11,6 @@ import { UpdateExtraPermissionsDto } from './dto/update-extra-permissions.dto';
 import { eq, and, desc, ne, asc, isNull, inArray } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { EmailService } from '../email/email.service';
-import { publicPageCacheKeys } from '../public-page/public-page.types';
 import { v4 as uuidv4 } from 'uuid';
 import { generateUid } from 'src/util/uidGenerator';
 import { User } from 'src/users/entities/user.entity';
@@ -103,27 +102,8 @@ export class ProjectsService {
     private notificationService: NotificationService,
     private projectCacheService: ProjectCacheService,
     private userCacheService: UserCacheService,
-    private auditLogsService: AuditService,
-    private cacheService: CacheService
+    private auditLogsService: AuditService
   ) { }
-
-  /**
-   * Drops the cached public page for a project. The page's hero cover falls
-   * back to the project image gallery, so adding or removing a gallery image
-   * changes what the public page shows and must not wait out the cache TTL.
-   */
-  private async dropPublicPageCache(projectId: number): Promise<void> {
-    const rows = await this.drizzleService.db
-      .select({ uid: project.uid, slug: project.slug })
-      .from(project)
-      .where(eq(project.id, projectId))
-      .limit(1);
-    if (!rows.length) return;
-
-    for (const key of publicPageCacheKeys(rows[0].uid, rows[0].slug)) {
-      await this.cacheService.delete(key);
-    }
-  }
 
 
   private getGeoJSONForPostGIS(locationInput: any): any {
@@ -900,6 +880,7 @@ export class ProjectsService {
         extraPermissions: projectMember.extraPermissions,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
+        joinSource: projectMember.joinSource,
         user: {
           name: user.displayName,
           email: user.email,
@@ -1411,6 +1392,7 @@ export class ProjectsService {
             uid: generateUid('projmem'),
             projectRole: invite.invite.projectRole,
             joinedAt: new Date(),
+            joinSource: 'invite',
           })
           // Someone removed earlier still owns a soft deleted row, and
           // (project_id, user_id) is unique, so re-joining has to revive that
@@ -1426,6 +1408,7 @@ export class ProjectsService {
               siteAccess: 'all_sites',
               restrictedSites: [],
               extraPermissions: null,
+              joinSource: 'invite',
             },
           })
           .returning();
@@ -2179,8 +2162,11 @@ export class ProjectsService {
             projectRole: invite.invite.projectRole,
             joinedAt: new Date(),
             bulkInviteId: invite.invite.id,
-            siteAccess: 'limited_access',
-            restrictedSites: []
+            // Every new member gets all of the project's sites, whichever way
+            // they join. Admins can narrow it afterwards.
+            siteAccess: 'all_sites',
+            restrictedSites: [],
+            joinSource: 'link',
           })
           // See the single-invite accept: a removed member's row is revived,
           // never duplicated.
@@ -2193,9 +2179,10 @@ export class ProjectsService {
               joinedAt: new Date(),
               updatedAt: new Date(),
               bulkInviteId: invite.invite.id,
-              siteAccess: 'limited_access',
+              siteAccess: 'all_sites',
               restrictedSites: [],
               extraPermissions: null,
+              joinSource: 'link',
             },
           })
           .returning();
@@ -2405,10 +2392,7 @@ export class ProjectsService {
         entityUid: updatedProject.uid,
         userId,
         projectId,
-        // A SQL merge is not a value; log the switch itself instead.
-        newValues: typeof updateProjectDto.externalApiEnabled === 'boolean'
-          ? { ...updateData, metadata: undefined, externalApiEnabled: updateProjectDto.externalApiEnabled }
-          : { ...updateData },
+        newValues: { ...updateData },
         source: 'web',
       });
 
@@ -2500,17 +2484,6 @@ export class ProjectsService {
         }
       }
     });
-
-    // The external API switch lives inside metadata. Merge it in SQL so it
-    // never overwrites the rest of metadata (Impact Page settings and more),
-    // or on top of a metadata object sent in the same request.
-    if (typeof updateProjectDto.externalApiEnabled === 'boolean') {
-      const flag = { externalApi: { enabled: updateProjectDto.externalApiEnabled } };
-      updateData.metadata =
-        updateData.metadata && typeof updateData.metadata === 'object' && !Array.isArray(updateData.metadata)
-          ? { ...updateData.metadata, ...flag }
-          : sql`coalesce(${project.metadata}, '{}'::jsonb) || ${JSON.stringify(flag)}::jsonb`;
-    }
 
     // Always update the updatedAt timestamp
     updateData.updatedAt = new Date();
@@ -3228,8 +3201,6 @@ export class ProjectsService {
         })
         .returning();
 
-      await this.dropPublicPageCache(projectId);
-
       return {
         message: 'Project image added successfully',
         statusCode: 201,
@@ -3290,8 +3261,6 @@ export class ProjectsService {
         oldValues: { imageUid, entityId: existing.entityId },
         source: 'web',
       });
-
-      await this.dropPublicPageCache(projectId);
 
       return {
         message: 'Project image deleted successfully',

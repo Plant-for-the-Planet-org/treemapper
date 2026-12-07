@@ -9,7 +9,7 @@ import {
   CheckSquare, FileText, BarChart2, Trophy, Settings, Building,
   ChevronDown, ChevronRight, Plus,
   UserCog, SlidersHorizontal, UserCheck, LogOut, Grid2x2, Smartphone,
-  Link2, History, Route
+  Link2, History
 } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/sidebar'
 import { subpageFromPath, projectHref } from '@/lib/projectRoutes'
 import { logout } from '@/lib/logout'
-import { canWriteToProject, isProjectAdmin } from '@/lib/projectAccess'
+import { isProjectAdmin } from '@/lib/projectAccess'
 
 interface SidebarProps {
   createNewProject: () => void
@@ -227,9 +227,6 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
         // project is still an open question. The page and its API stay open to
         // contributors and observers, so this is a nav decision, not a guard.
         ...(isAdminOrOwner ? [{ icon: Grid2x2, label: 'Plots', id: 'monitoring-plots' }] : []),
-        // Recorded on the mobile app. Owners and admins see every patrol,
-        // contributors only their own; observers have no route at all.
-        ...(canWriteToProject(projectRole) ? [{ icon: Route, label: 'Patrols', id: 'patrols' }] : []),
         { icon: Upload, label: 'Bulk Upload', id: 'bulkupload' },
         ...(!isContributor ? [{ icon: CheckSquare, label: 'Approvals', id: 'approvals' }] : []),
         ...(!isContributor ? [{ icon: FileText, label: 'Forms', id: 'forms' }] : []),

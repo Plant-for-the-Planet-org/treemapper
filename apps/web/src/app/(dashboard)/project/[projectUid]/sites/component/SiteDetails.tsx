@@ -1,7 +1,4 @@
-import { useState } from 'react'
-import { Save, X, Edit3, MapPin, Calendar, Clock, FileText, UsersRound, LandPlot, User, Plus, ChevronLeft, RefreshCw, CheckCircle2, Grid3x3, Maximize2 } from 'lucide-react'
-import { Switch } from '@/components/ui/switch'
-import { columnLabel } from '@/lib/siteGrid'
+import { Save, X, Edit3, MapPin, Calendar, Clock, FileText, UsersRound, LandPlot, User, Plus, ChevronLeft, RefreshCw, CheckCircle2 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -10,7 +7,6 @@ import { Avatar, AvatarImage, AvatarFallback, AvatarGroup, AvatarGroupCount } fr
 import { cn } from '@/lib/utils'
 import SiteViewer from '@/component/DisplayGeoJSONMap'
 import GeoJSONUpload from '@/component/GeoJSONfileupload'
-import SiteMapFullscreen from './SiteMapFullscreen'
 
 const formatDate = (d?: string) => {
   if (!d) return '—'
@@ -44,13 +40,8 @@ const InfoRow = ({ icon: Icon, label, value, sub }: any) => (
 
 export const SiteDetails = ({
   site, isEditing, editedSite, setEditedSite, onEdit, onSave, onCancel, setSiteAccessModal, onBack,
-  onSyncToTtc, isSyncingTtc, canSyncTtc, canManageSites, onSetGrid, savingGrid,
-  projectUid, token, canViewFullMap,
+  onSyncToTtc, isSyncingTtc, canSyncTtc,
 }: any) => {
-  const [fullMap, setFullMap] = useState(false)
-  const grid = site.grid
-  const gridOn = !!grid?.enabled
-  const gridSites = gridOn ? [{ uid: site.id, name: site.name, grid }] : []
   const needsTtcSync = !site.remoteId || site.remoteSyncStatus === 'failed'
   const members = site.member?.avatars || []
   const totalMembers = site.member?.totalCount || 0
@@ -141,34 +132,9 @@ export const SiteDetails = ({
       <CardContent className="p-0">
         {/* Map hero */}
         {/* TODO: switch to dark map style in dark mode */}
-        <div className="relative h-72 bg-muted/50 border-b border-border/50">
-          <SiteViewer
-            geoJsonData={isEditing && editedSite?.geometry ? editedSite.geometry : site.geometry}
-            gridSites={gridSites}
-          />
-          {canViewFullMap && !isEditing && projectUid && token && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setFullMap(true)}
-              className="absolute top-2 left-2 z-10 h-8 gap-1.5 bg-background/95 shadow-sm"
-              title="Open a large map with this site's interventions"
-            >
-              <Maximize2 size={14} />
-              Full screen
-            </Button>
-          )}
+        <div className="h-72 bg-muted/50 border-b border-border/50">
+          <SiteViewer geoJsonData={isEditing && editedSite?.geometry ? editedSite.geometry : site.geometry} />
         </div>
-        {fullMap && (
-          <SiteMapFullscreen
-            open={fullMap}
-            onClose={() => setFullMap(false)}
-            projectUid={projectUid}
-            token={token}
-            site={site}
-            canManageLandmarks={!!canManageSites}
-          />
-        )}
         {isEditing && (
           <div className="p-5 border-b border-border/50">
             <GeoJSONUpload
@@ -202,14 +168,6 @@ export const SiteDetails = ({
             </p>
           )}
         </div>
-
-        {/* Grid */}
-        <SiteGridSection
-          grid={grid}
-          canManage={!!canManageSites && !isEditing}
-          saving={!!savingGrid}
-          onSetGrid={onSetGrid}
-        />
 
         {/* Access */}
         <div className="p-5 border-b border-border/50">
@@ -256,64 +214,3 @@ export const SiteDetails = ({
     </Card>
   )
 }
-
-// A labelled grid of 1 ha cells over the site, so the team can name a place
-// ("work in D4"). The server builds it; see lib/siteGrid.ts.
-const SiteGridSection = ({ grid, canManage, saving, onSetGrid }: any) => {
-  const [confirmRebuild, setConfirmRebuild] = useState(false)
-  const on = !!grid?.enabled
-  const cellCount = (grid?.mask || []).reduce((n: number, r: number[]) => {
-    for (let i = 0; i + 1 < r.length; i += 2) n += r[i + 1] - r[i] + 1
-    return n
-  }, 0)
-  const lastCol = grid ? columnLabel(grid.cols - 1) : ''
-
-  return (
-    <div className="p-5 border-b border-border/50">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
-          <Grid3x3 size={14} className="text-muted-foreground/60" />
-          <h3 className="text-xs font-medium text-foreground/80 uppercase tracking-wide">Grid</h3>
-        </div>
-        {canManage && (
-          <Switch
-            checked={on}
-            disabled={saving}
-            onCheckedChange={(v: boolean) => { setConfirmRebuild(false); onSetGrid?.(v) }}
-            aria-label="Show a grid over this site"
-          />
-        )}
-      </div>
-      {on ? (
-        <div className="mt-2 space-y-2">
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            {cellCount.toLocaleString('en-US')} cells of {grid.cellSize} x {grid.cellSize} m. Columns A to {lastCol} run west to east,
-            rows 1 to {grid.rows} run south to north, so a cell reads like D4. Rangers see the same grid in the app, and the
-            cell they are standing in.
-          </p>
-          {canManage && (
-            confirmRebuild ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-[6px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                <span className="flex-1 min-w-[180px]">Rebuild from the current outline? Cell names can move, so tell your team.</span>
-                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setConfirmRebuild(false)}>Cancel</Button>
-                <Button size="sm" className="h-7 text-xs" disabled={saving} onClick={() => { setConfirmRebuild(false); onSetGrid?.(true) }}>Rebuild</Button>
-              </div>
-            ) : (
-              <Button size="sm" variant="ghost" className="h-7 -ml-2 gap-1.5 text-xs text-muted-foreground" disabled={saving} onClick={() => setConfirmRebuild(true)}>
-                <RefreshCw size={13} className={cn(saving && 'animate-spin')} />
-                Rebuild to fit outline
-              </Button>
-            )
-          )}
-        </div>
-      ) : (
-        <p className="mt-2 text-xs text-muted-foreground/70 leading-relaxed">
-          {canManage
-            ? 'Turn on to lay a grid of 1 ha cells over this site, so your team can name a place, like "work in D4".'
-            : 'No grid for this site.'}
-        </p>
-      )}
-    </div>
-  )
-}
-

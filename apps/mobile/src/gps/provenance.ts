@@ -97,9 +97,11 @@ export const readLocationProvenance = (metaData: string | null | undefined): Loc
   }
 }
 
+// No commas inside a name: a boundary lists its sources joined by ", " (see
+// summarizeCornerFixes), and "Phone GPS, averaged" read as two sources there.
 const SOURCE_NAMES: Record<Exclude<LocationSource, 'mixed' | 'garmin'>, string> = {
   gps: 'Phone GPS',
-  average: 'Phone GPS, averaged',
+  average: 'Phone GPS (averaged)',
   map: 'Placed on map',
   walk: 'Phone GPS, walked',
 }
@@ -140,12 +142,15 @@ export const median = (values: number[]): number | null => {
 // How one boundary corner (or a single crosshair point) was measured.
 // `source` is 'gps' only when the phone measured the point itself; a point
 // placed away from the blue dot is 'map', and the phone's accuracy says
-// nothing about it.
+// nothing about it. 'average' is the phone too, from the Average sheet.
 export interface CornerFix {
-  source: 'gps' | 'map' | 'garmin'
+  source: 'gps' | 'average' | 'map' | 'garmin'
   accuracy: number | null
   mocked: boolean
   garminDevice?: string | null
+  // 'average' only: readings used, and weak ones left out.
+  readings?: number
+  skipped?: number
 }
 
 export interface CornerSummary {
@@ -159,7 +164,8 @@ export interface CornerSummary {
  * One record for a shape built from corners. Corners with no fix (restored
  * from a draft, which keeps only positions) are left out, and with none known
  * there is nothing honest to say, so the result is null. The accuracy is the
- * median over the corners the phone measured, with the worst kept beside it.
+ * median over the corners the phone measured (plain or averaged), with the
+ * worst kept beside it.
  */
 export const summarizeCornerFixes = (
   fixes: (CornerFix | null)[],
@@ -171,11 +177,19 @@ export const summarizeCornerFixes = (
   const sources = new Set(known.map(f => f.source))
   const garmin = known.find(f => f.source === 'garmin')
   const gpsAccuracies = known
-    .filter(f => f.source === 'gps' && f.accuracy !== null)
+    .filter(f => (f.source === 'gps' || f.source === 'average') && f.accuracy !== null)
     .map(f => f.accuracy as number)
+  const averaged = known.filter(f => f.source === 'average').length
   const sourceName = [
-    sources.has('gps') ? 'Phone GPS' : '',
-    sources.has('map') ? 'Placed on map' : '',
+    sources.has('gps') ? SOURCE_NAMES.gps : '',
+    // Says how many, since a boundary averaged at one corner of eight is not
+    // the same claim as one averaged at all of them.
+    averaged > 0
+      ? averaged === known.length
+        ? SOURCE_NAMES.average
+        : `Phone GPS (averaged at ${averaged} of ${known.length} corners)`
+      : '',
+    sources.has('map') ? SOURCE_NAMES.map : '',
     garmin ? (garmin.garminDevice ? `Garmin ${garmin.garminDevice}` : 'Garmin') : '',
   ].filter(Boolean).join(', ')
   return {

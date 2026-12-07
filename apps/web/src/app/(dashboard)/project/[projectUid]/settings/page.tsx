@@ -4,9 +4,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams, useParams } from 'next/navigation'
 import {
   Settings, Users, MapPin, Shield, Trash2, Save, Leaf,
-  Globe, Info, FileText, Upload, AlertTriangle, Lock, Rss,
+  Globe, Info, FileText, Upload, AlertTriangle, Lock,
   Check, Loader2, Video, AlertCircle, Image as ImageIcon, ImagePlus, X,
-  Key, Copy, RefreshCw,
+  Key, Copy, RefreshCw, AtSign,
 } from 'lucide-react'
 
 import UnifiedMapComponent from '@/component/MapSelect'
@@ -30,7 +30,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { assertOk, isApiOk } from '@/lib/apiResult'
-import PublicPageSection from './component/PublicPageSection'
+import { isProjectAdmin } from '@/lib/projectAccess'
+import JoinDomainsSettings from './component/JoinDomainsSettings'
 
 // ---------- Approval settings helpers ----------
 
@@ -514,7 +515,7 @@ const SubToggleRow = ({ label, description, checked, onToggle, disabled }: any) 
   </div>
 )
 
-const FeaturesSettings = ({ projectData, handleToggleChange, handleApprovalSourceToggle, handleSiteApprovalToggle, handleSubmit, loading, canEdit, projectUid, accessToken, onApiToggle, onExternalFeedToggle }: any) => {
+const FeaturesSettings = ({ projectData, handleToggleChange, handleApprovalSourceToggle, handleSiteApprovalToggle, handleSubmit, loading, canEdit, projectUid, accessToken, onApiToggle }: any) => {
   const approvalSettings = normalizeApprovalSettings(projectData.approvalSettings)
   return (
   <div className="space-y-4">
@@ -604,15 +605,6 @@ const FeaturesSettings = ({ projectData, handleToggleChange, handleApprovalSourc
       canEdit={canEdit}
       apiEnabled={projectData.apiEnabled}
       onApiToggle={onApiToggle}
-    />
-
-    <FeatureToggle
-      icon={Rss}
-      title="Open data feed"
-      description="Share this project's approved interventions at a public link that needs no key. Anyone with the project ID can read tree locations, species and photos. Private records and private answers are never shared."
-      checked={projectData.metadata?.externalApi?.enabled === true}
-      onToggle={() => onExternalFeedToggle(!(projectData.metadata?.externalApi?.enabled === true))}
-      disabled={!canEdit}
     />
 
     <SaveBar onClick={handleSubmit} loading={loading} disabled={!canEdit} />
@@ -705,7 +697,7 @@ const NAV_ITEMS = [
   { id: 'general', label: 'General settings', icon: Settings },
   { id: 'location', label: 'Location', icon: MapPin },
   { id: 'features', label: 'Features', icon: Shield },
-  { id: 'public-page', label: 'Impact Page', icon: Globe },
+  { id: 'domains', label: 'Email domains', icon: AtSign },
   { id: 'danger', label: 'Danger zone', icon: Trash2, danger: true },
 ]
 
@@ -752,12 +744,6 @@ const ProjectSettings = () => {
   const canDelete = canEdit && userRole === 'owner'
   // Settings now follow a single gate, including basic info (no separate platform lock).
   const canEditBasicInfo = canEdit
-  // The public page (and its embeddable widget) is the one exception to the
-  // platform lock: it changes nothing about the project's data, only whether
-  // already-published records are shown, so project owners and admins keep it
-  // on platform projects too. Matches the server, whose public page settings
-  // routes require project owner/admin and have no platform rule.
-  const canEditPublicPage = isImpersonatingSuperAdmin || isProjectOwnerAdmin || (isPlatformWorkspace && isWorkspaceOwner)
 
   const activeTab = NAV_ITEMS.some(i => i.id === tabParam) ? tabParam! : 'general'
   const setActiveTab = (id: string) => router.push(`/project/${projectUid}/settings?tab=${id}`)
@@ -820,18 +806,6 @@ const ProjectSettings = () => {
     }
   }
 
-  // The public page's hero cover falls back to this gallery when
-  // project.image is empty, so adding or removing a gallery image changes the
-  // published page. Ask Next to rebuild its static copy now; the timed
-  // revalidation is the fallback if this ping is lost.
-  const revalidatePublicPage = () => {
-    void fetch('/api/public-page/revalidate', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ slug: projectData.slug || undefined, uid: selectedProject?.uid }),
-    }).catch(() => undefined)
-  }
-
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!canEdit) {
       toast.error('You do not have permission to modify project images.')
@@ -857,7 +831,6 @@ const ProjectSettings = () => {
       if (saveResult.data) {
         setProjectImages(prev => [...prev, saveResult.data])
         toast.success('Image uploaded successfully')
-        revalidatePublicPage()
       } else {
         throw new Error('Failed to save image record')
       }
@@ -876,7 +849,6 @@ const ProjectSettings = () => {
       if (result.statusCode === 200 || result.statusCode === 201) {
         setProjectImages(prev => prev.filter(img => img.uid !== imageUid))
         toast.success('Image deleted')
-        revalidatePublicPage()
       } else {
         toast.error('Failed to delete image')
       }
@@ -954,26 +926,6 @@ const ProjectSettings = () => {
     } else {
       setProjectData((prev: any) => ({ ...prev, apiEnabled: !next }))
       toast.error(result?.message || 'Failed to update API access')
-    }
-  }
-
-  // Saved on its own, like the API switch: the server merges it into
-  // metadata, so it never touches the rest of the settings form.
-  const setExternalFeed = (enabled: boolean) =>
-    setProjectData((prev: any) => ({
-      ...prev,
-      metadata: { ...(prev.metadata || {}), externalApi: { ...(prev.metadata?.externalApi || {}), enabled } },
-    }))
-
-  const handleExternalFeedToggle = async (next: boolean) => {
-    if (!canEdit) { toast.error('You do not have permission to update project settings.'); return }
-    setExternalFeed(next)
-    const result = await updateProjectSettings(accessToken, { externalApiEnabled: next }, selectedProject.uid)
-    if (isApiOk(result)) {
-      toast.success(next ? 'Open data feed is on' : 'Open data feed is off')
-    } else {
-      setExternalFeed(!next)
-      toast.error(result?.message || 'Could not update the open data feed')
     }
   }
 
@@ -1079,16 +1031,12 @@ const ProjectSettings = () => {
       case 'location':
         return <LocationSettings handleLocationUpdate={handleLocationUpdate} existingGeoJSON={projectData.originalGeometry} loading={loading} canEdit={canEdit} />
       case 'features':
-        return <FeaturesSettings projectData={projectData} handleToggleChange={handleToggleChange} handleApprovalSourceToggle={handleApprovalSourceToggle} handleSiteApprovalToggle={handleSiteApprovalToggle} handleSubmit={handleSubmit} loading={loading} canEdit={canEdit} projectUid={selectedProject?.uid} accessToken={accessToken} onApiToggle={handleApiToggle} onExternalFeedToggle={handleExternalFeedToggle} />
-      case 'public-page':
-        return (
-          <PublicPageSection
-            accessToken={accessToken}
-            projectUid={selectedProject?.uid || ''}
-            projectSlug={projectData.slug}
-            canEdit={canEditPublicPage}
-          />
-        )
+        return <FeaturesSettings projectData={projectData} handleToggleChange={handleToggleChange} handleApprovalSourceToggle={handleApprovalSourceToggle} handleSiteApprovalToggle={handleSiteApprovalToggle} handleSubmit={handleSubmit} loading={loading} canEdit={canEdit} projectUid={selectedProject?.uid} accessToken={accessToken} onApiToggle={handleApiToggle} />
+      case 'domains':
+        // Gated on the project role alone, not `canEdit`: the platform
+        // workspace's read-only rule is about the public listing, and a school
+        // in that workspace still needs to manage who may join.
+        return <JoinDomainsSettings projectUid={selectedProject?.uid || ''} accessToken={accessToken} canManage={isProjectAdmin(userRole) || isImpersonatingSuperAdmin} />
       case 'danger':
         return <DangerZone projectData={projectData} showDeleteConfirm={showDeleteConfirm} setShowDeleteConfirm={setShowDeleteConfirm} handleDeleteProject={handleDeleteProject} canEdit={canEdit} canDelete={canDelete} />
       default:
@@ -1104,7 +1052,7 @@ const ProjectSettings = () => {
         <Alert className="rounded-none border-x-0 border-t-0">
           <Lock />
           <AlertDescription>
-            This project belongs to the platform workspace, so its settings are read-only{isProjectOwnerAdmin ? ', except the Impact Page' : ''}.
+            This project belongs to the platform workspace, so its settings are read-only.
             {isProjectOwnerAdmin
               ? ' You can edit them only while the project is in review.'
               : ' Only the platform workspace owner can change them.'}

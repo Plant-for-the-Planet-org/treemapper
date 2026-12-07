@@ -5,7 +5,6 @@ import Map, { Source, Layer } from 'react-map-gl/maplibre';
 import { AlertTriangle } from 'lucide-react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as turf from '@turf/turf';
-import SiteGridLayer from '@/components/map/SiteGridLayer';
 
 const STREET_STYLE = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
 
@@ -24,8 +23,6 @@ const SATELLITE_STYLE = {
 
 const MapComponent = ({
   geoJsonData,
-  // Optional site grids to draw over the outline (see lib/siteGrid.ts).
-  gridSites = [],
   width = '100%',
   height = '100%',
   initialViewState = {
@@ -135,7 +132,6 @@ const MapComponent = ({
             <Layer {...polygonOutlineLayer} />
           </Source>
         )}
-        {gridSites.length > 0 && <SiteGridLayer sites={gridSites} idPrefix="preview-grid" />}
       </Map>
 
       <div className="absolute bottom-2 right-2 bg-white bg-opacity-90 px-2 py-1 rounded text-xs text-gray-600">

@@ -61,7 +61,7 @@ const ROWS: { label: string; sub?: string; values: [Cell, Cell, Cell] }[] = [
     sub: 'Your raw data, out in full, whenever you want it',
     values: [true, true, true],
   },
-  { label: 'Impact Page', values: [true, true, true] },
+  { label: 'Public project page', values: [true, true, true] },
   { label: 'Team members and roles', values: ['Up to 5', 'Up to 20', 'Unlimited'] },
   { label: 'Onboarding and support', values: ['Community', 'Community', 'Included'] },
   { label: 'Priority feature development', values: ['—', 'Sponsor a build', 'Included'] },

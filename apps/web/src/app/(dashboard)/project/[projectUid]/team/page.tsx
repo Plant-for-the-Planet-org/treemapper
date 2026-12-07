@@ -57,6 +57,8 @@ function transformMembers(members: any[], treesByUid: Record<string, number>) {
         siteAccess: member.siteAccess || 'all_sites',
         restrictedSites: member.restrictedSites || [],
         trees: treesByUid[member.user.uid] ?? 0,
+        // 'invite' | 'link' | 'domain', or null for older rows and the creator.
+        joinSource: member.joinSource ?? null,
     }))
 }
 
@@ -442,6 +444,7 @@ const TeamsDashboard = () => {
                                                 </div>
                                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground pt-1">
                                                     <Badge variant={roleVariant(user.role)}>{user.role}</Badge>
+                                                    {user.joinSource === 'domain' && <Badge variant="outline">Joined by domain</Badge>}
                                                     <span>{formatNumber(user.trees).toUpperCase()} trees</span>
                                                     {relativeTime(user.lastActiveAt) && <span>{relativeTime(user.lastActiveAt)}</span>}
                                                 </div>
@@ -497,7 +500,12 @@ const TeamsDashboard = () => {
                                                         </div>
                                                     </div>
                                                 </TableCell>
-                                                <TableCell><Badge variant={roleVariant(user.role)}>{user.role}</Badge></TableCell>
+                                                <TableCell>
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <Badge variant={roleVariant(user.role)}>{user.role}</Badge>
+                                                        {user.joinSource === 'domain' && <Badge variant="outline">Joined by domain</Badge>}
+                                                    </div>
+                                                </TableCell>
                                                 <TableCell className="text-right text-sm font-medium text-foreground">{formatNumber(user.trees).toUpperCase()}</TableCell>
                                                 <TableCell className="text-center text-sm text-muted-foreground">{formatSiteAccess(user.siteAccess, user.restrictedSites)}</TableCell>
                                                 <TableCell className="text-sm text-muted-foreground">{relativeTime(user.lastActiveAt) || '—'}</TableCell>

@@ -7,8 +7,7 @@ import {
   IsObject,
   IsNumber,
   Min,
-  Max,
-  IsBoolean
+  Max
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsGeoJSON } from 'src/common/decorator/validation.decorators';
@@ -104,11 +103,4 @@ export class QuerySitesDto {
   @IsOptional()
   @IsEnum(['planted', 'planting', 'barren', 'reforestation'])
   status?: 'planted' | 'planting' | 'barren' | 'reforestation';
-}
-
-// Turn a site's grid on or off. Sending enabled: true rebuilds it.
-export class SetSiteGridDto {
-  @ApiProperty({ description: 'Show the grid for this site' })
-  @IsBoolean()
-  enabled: boolean;
 }

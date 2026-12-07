@@ -29,7 +29,7 @@ import InterventionDeleteContainer from 'src/components/previewIntervention/Inte
 import InterventionFixBanner from 'src/components/previewIntervention/InterventionFixBanner'
 import ExportGeoJSONButton from 'src/components/intervention/ExportGeoJSON'
 import InterventionAdditionalData from 'src/components/previewIntervention/InterventionAdditionalData'
-import { updateNewIntervention } from 'src/store/slice/appStateSlice'
+import { registerRatingEvent, updateNewIntervention } from 'src/store/slice/appStateSlice'
 import useLogManagement from 'src/hooks/realm/useLogManagement'
 import * as Application from 'expo-application'
 import i18next from 'i18next'
@@ -285,6 +285,10 @@ const InterventionPreviewView = () => {
     // save blocked by a missing project or an unfinished form returns above,
     // and the walkthrough keeps pointing at the button.
     guideEvent(GUIDE_FACTS.INTERVENTION_SAVED)
+    // A finished save is the happy moment for the store review card: the work
+    // is done and the user is heading back home. AppRatingGate decides whether
+    // a review is due and waits for the screen change before asking.
+    dispatch(registerRatingEvent())
     navigation.popToTop()
   }
 

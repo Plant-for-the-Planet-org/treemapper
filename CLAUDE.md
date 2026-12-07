@@ -88,11 +88,14 @@ Two things here are easy to assume wrong:
 
 One Postgres schema file, `apps/server/src/database/schema/index.ts` (~2200
 lines, 35 tables, 36 enums), is the source of truth. Migrations live in
-`apps/server/drizzle/migrations` (currently 0000-0011; `0008_mushy_blue_blade`
+`apps/server/drizzle/migrations` (currently 0000-0012; `0008_mushy_blue_blade`
 adds the `user_device` telemetry columns, `0010_elite_deathstrike` adds
 `user_device.sync_snapshot` for the per-status breakdown of a device's
-unsynced field work, and `0011_tricky_jasper_sitwell` adds
-`user_device.recent_errors`).
+unsynced field work, `0011_tricky_jasper_sitwell` adds
+`user_device.recent_errors`, and `0012_robust_red_wolf` adds
+`project_join_domain` plus `project_member.join_source`). Several feature
+branches each carry their own `0012`, so whichever merges second regenerates
+its migration.
 
 The spine is **workspace -> project -> site -> intervention -> tree ->
 tree_record**:
@@ -132,6 +135,42 @@ tree_record**:
 - Capability rules per intervention type (allows species, requires tree
   registration, expected GeoJSON type) live in **code**, not a table:
   `database/schema/interventionConfig.ts`.
+- **Every join gets all sites.** Accepting an email invite, a link invite, or
+  joining by email domain all write `siteAccess: 'all_sites'`; admins narrow it
+  afterwards. Link invites used to write `limited_access` with an empty list,
+  which reads as "no sites", and older rows made that way still exist.
+  `project_member.join_source` (`invite` / `link` / `domain`) records the path;
+  it is null on the creator's row and on rows from before it existed.
+
+## Join by email domain
+
+Slack-style: a project's owners and admins list email domains (Settings >
+Email domains), a TreeMapper **superadmin** approves each one (Workspace
+Settings > Domain Requests, shown only to superadmins, listing every
+workspace), and a user **not on a team yet** whose email is on an approved
+domain is offered the project in one click and joins as a contributor. Server
+code is `apps/server/src/projects/join-domains/`. The clients are three: the
+card on `/onboard` (brand-new users), `DomainJoinBanner` in the dashboard
+shell (users who already have a personal project), and a popup after login on
+mobile.
+
+- **Who qualifies is decided on the server**, in `findMatch`: a member of no
+  real project and owner/admin of no workspace. **Personal projects do not
+  count**, because the mobile app creates one by itself (and sets the user's
+  primary workspace) the first time it syncs field data that has no project,
+  often before the user has seen the offer. Clients only call
+  `GET /domain-join/match` and render what comes back; do not copy the rule
+  into a client. The web banner asks once per browser session for every
+  signed-in user, which is why the cheap membership count runs first.
+- **One domain, one project.** A partial unique index allows one pending or
+  approved row per domain across the whole platform. Matching is exact:
+  `students.school.org` is its own entry, not covered by `school.org`.
+- **Public mail providers are refused in code**, whatever a superadmin
+  decides (`join-domain.util.ts`, which also catches country copies such as
+  `yahoo.co.uk`). Apple's `privaterelay.appleid.com` is on the list because
+  thousands of unrelated people share it.
+- Someone an admin removed keeps a soft-deleted `project_member` row, and that
+  row is what stops the same project being offered again.
 
 ## Server surface
 
@@ -822,8 +861,15 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
 - Auth is `react-native-auth0` with the credentials kept in the native store.
   `api/sessionManager.ts` owns one shared `refreshSession()` used by both the
   proactive expiry check and the reactive 401 retry in `customFetch`, with an
-  in-flight promise so concurrent callers refresh once; a failed refresh force-
-  logs-out and wipes synced local data.
+  in-flight promise so concurrent callers refresh once. **A failed refresh logs
+  out only when Auth0 has rejected the session** (`isSessionDead`: no stored
+  credentials, or `RENEW_FAILED`), and that logout wipes synced local data.
+  Everything else keeps the user signed in on the cached token. That list is
+  an allowlist on purpose. "Log out unless offline" is the wrong test, because
+  field users with weak signal still show as connected while the request times
+  out, and on iOS a network failure arrives as `UNKNOWN_ERROR`, not
+  `NO_NETWORK`. Logging out in the field is the worst case: the user needs
+  signal for a browser sign-in before they can capture again.
 - Navigation is one big `createNativeStackNavigator` (`src/navigation/
   RootNavigator.tsx`, ~60 screens) over a bottom-tab home. Deep links come in
   through `applinks:treemapper.app` / `dev.treemapper.app`.
@@ -987,6 +1033,14 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
     (`src/gps/trackFilter.ts`) and keep the screen on while recording
     (`KeepScreenOn`). They record in the foreground only; patrols are the
     background-capable tracker.
+  - Averaging (`src/gps/averaging.ts`, the Average button on
+    `PinAccuracyBar`) is on every screen that marks a point. On the tree and
+    planned-tree screens it moves the pin, which is then confirmed. On
+    boundary and site corners, the plot centre and plot plants there is no
+    pin, so "Use this point" commits the point at once, the way a Garmin fix
+    does, through the same path as a tapped corner (spacing rule,
+    back-at-corner-A question, draft). Corners record `source: 'average'`.
+    Plot plants have no provenance field, so theirs is not recorded.
 - **Offline maps download from a server-built style, never a local file.**
   MapLibre downloads an area from a style *URL*, and on Android it fetches
   that URL through OkHttp, which drops a `file://` URL without an error: the
@@ -1025,6 +1079,21 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
     event), so the store also polls status while a screen is watching.
     Downloads do not survive an app restart on either platform; an unfinished
     area reads "Stopped" with a Continue button rather than resuming unasked.
+- **Store reviews use the store's own card and nothing else.**
+  `components/rating/AppRatingGate.tsx` requests it through
+  `expo-store-review` right after a save (`registerRatingEvent()` in
+  `InterventionPreviewView` and `TreeRemeasurementView`), once the rule in
+  `utils/helpers/appHelper/appRating.ts` says a review is due (a week since
+  first use, several active days, a few saves, months between asks). Do not
+  add a screen of our own before it: Google's In-App Review rules forbid any
+  question before or while the card shows, naming "Do you like the app?" as
+  the example, and Apple's guideline 5.6.1 disallows custom review prompts.
+  That is why the old "Enjoying TreeMapper?" pre-prompt and the sidebar
+  "Rate the app" entry are gone. Nor may the card be fired from a button: the
+  stores cap how often it appears and never say whether it did, so a tap can
+  do nothing. Testing: an iOS dev build shows it every time, TestFlight
+  never; Android shows it only in a build installed from Play (internal
+  testing track or internal app sharing).
 - 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
   unlike web, which is English-only.
 - Crash reporting is Bugsnag; analytics is PostHog; push is OneSignal.

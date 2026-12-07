@@ -98,14 +98,11 @@ export const AnalyticsEvents = {
   ANALYTICS_CONSENT_UPDATED: 'analytics_consent_updated',
 
   // ── Rating ────────────────────────────────────────────────────────────────
-  // The "Enjoying TreeMapper?" store-rating prompt. `action` is rate / feedback
-  // / dismiss and `source` is prompt (automatic) or menu (manual entry).
+  // The store review card was requested (AppRatingGate). `action` is
+  // 'requested'; `requested` says whether the native call was made. The store
+  // never reports whether the card showed or what was rated. Builds before
+  // 3.0.8 sent rate / feedback / dismiss from the retired pre-prompt.
   APP_RATING_PROMPT:      'app_rating_prompt',
-
-  // ── Onboarding ────────────────────────────────────────────────────────────
-  // The first-launch slides closed. `action` is sign_in / continue / skip and
-  // `slide` is the 1-based slide they left from.
-  ONBOARDING_FINISHED:    'onboarding_finished',
 
   // ── Content ───────────────────────────────────────────────────────────────
   GUIDE_OPENED:           'guide_opened',

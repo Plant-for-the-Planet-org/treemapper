@@ -33,6 +33,11 @@ const colorFor = (accuracy: number | null) =>
  * the same question asked of different readings, which is how a pin dropped on
  * a 60 m first fix was saved under a green "4 m" tile. The Average button sits
  * here because this is where the person decides the point is good enough.
+ *
+ * Screens that mark a point the moment the button is pressed (boundary and
+ * site corners, the plot centre, a plot plant) have no pin. They pass
+ * `source="gps"` with the live accuracy, so the bar shows the GPS the next mark
+ * and the Average sheet both read from, and averaging commits the point.
  */
 const PinAccuracyBar = ({ source, accuracy, readings, onAverage, style }: Props) => {
   const status = useGpsStatus()

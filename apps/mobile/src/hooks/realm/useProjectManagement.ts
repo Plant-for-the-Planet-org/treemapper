@@ -29,16 +29,11 @@ const useProjectManagement = () => {
           responseProjectIds.add(properties.id)
 
           const sites = []
-          // Grids arrive beside the sites, keyed by site uid, not inside each
-          // site: see siteGrids in the server's mobile.service.ts.
-          const siteGrids = properties.siteGrids || {}
           for (const site of properties.sites) {
             responseSiteIds.add(site.id)
-            const grid = siteGrids[site.id]
             sites.push({
               ...site,
               geometry: JSON.stringify(site.geometry),
-              grid: grid ? JSON.stringify(grid) : null,
             })
           }
 

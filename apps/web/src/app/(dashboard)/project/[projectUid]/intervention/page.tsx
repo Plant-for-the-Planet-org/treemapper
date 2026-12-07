@@ -1,9 +1,8 @@
 'use client'
 
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { getProjectIntervention, getProjectRecorders, getUserProjectSites } from '@shared-core/fetchApi/api.fetch';
-import { findCell, geometryAnchor, sitesWithGrid } from '@/lib/siteGrid';
 import { isProjectAdmin } from '@/lib/projectAccess';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import { useInterventionFilterStore } from '@shared-core/store/useInterventionFilterStore';
@@ -397,17 +396,6 @@ const TreeMapperUI = () => {
     fetchInterventionData(pagination.page);
   };
 
-  // Grid cells. Sites here come from the full sites list, which carries
-  // metadata, so the grid rides along with no extra request.
-  const gridSites = useMemo(() => sitesWithGrid(sites as any[]), [sites]);
-  const cellOf = useCallback((i: any): string | null => {
-    if (!i || gridSites.length === 0) return null;
-    const anchor = geometryAnchor(i.location) ?? geometryAnchor(i.originalGeometry);
-    if (!anchor) return null;
-    const hit = findCell(gridSites, anchor[0], anchor[1], i.site?.uid);
-    return hit?.inSite ? hit.label : null;
-  }, [gridSites]);
-
   const goNewIntervention = () => router.push(`/project/${projectUid}/new-intervention`);
 
   const activeFilterCount =
@@ -452,7 +440,6 @@ const TreeMapperUI = () => {
           onOpenBulkSpeciesEdit={() => setShowBulkSpeciesModal(true)}
           onOpenBulkStartDateEdit={() => setShowBulkStartDateModal(true)}
           lockedType={lockedType}
-          cellOf={gridSites.length > 0 ? cellOf : undefined}
         />
       </div>
 
@@ -468,7 +455,6 @@ const TreeMapperUI = () => {
             userDetails={{ id: userDetails?.user?.uid }}
             selectedProjectDetails={selectedProject || { uid: '' }}
             sites={sites}
-            gridCell={cellOf(selectedIntervention)}
             onBack={() => setMobileView('list')}
           />
         ) : (

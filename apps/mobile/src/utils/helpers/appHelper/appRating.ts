@@ -1,102 +1,74 @@
-import { Linking, Platform } from 'react-native'
-import * as StoreReview from 'expo-store-review'
-import { AppRatingState } from 'src/types/interface/slice.interface'
+import type { AppRatingState } from 'src/types/interface/slice.interface'
 
-// ── Store identifiers ────────────────────────────────────────────────────────
-// Android reads the applicationId; iOS needs the numeric App Store id from the
-// listing url (apps.apple.com/app/treemapper/id1524353784).
-export const ANDROID_PACKAGE = 'org.pftp.treemapper'
-export const IOS_APP_STORE_ID = '1524353784'
+// ── Store rules this follows ─────────────────────────────────────────────────
+// Only the store's own review card is shown (expo-store-review: Play In-App
+// Review on Android, StoreKit on iOS). Both stores rule out the rest:
+//   - Google: no question before or while the card shows, and that names
+//     "Do you like the app?" as the example. The old "Enjoying TreeMapper?"
+//     pre-prompt, which sent unhappy users to feedback instead, broke this.
+//   - Apple (guideline 5.6.1): use the provided API; custom review prompts are
+//     not allowed.
+//   - Neither card may be fired from a button: the store can stay silent
+//     (quota used up), so the tap looks dead.
+// The stores also cap how often the card really appears (Apple: 3 times in
+// 365 days; Google: an unpublished quota, roughly monthly) and never say
+// whether it showed. So this file only decides when it is worth asking.
+//
+// Testing: a dev build on iOS shows the card every time, TestFlight never
+// does. Android shows it only in a build installed from Play (internal
+// testing track or internal app sharing).
 
 // ── When to ask ──────────────────────────────────────────────────────────────
-// Two happy moments before the first ask, and at least ~45 days between asks so
-// someone who taps "Not now" is never nagged.
+// Agreed direction (26 Nov): after about a week of real use, at a happy moment.
+// The numbers below are the proposal; change them here and nowhere else.
+const DAY_MS = 24 * 60 * 60 * 1000
+// At least a week since the first launch that counted.
+export const MIN_DAYS_SINCE_FIRST_USE = 7
+// Opened on at least this many different days, so a single long first day
+// does not count as a week of use.
+export const MIN_ACTIVE_DAYS = 3
+// At least this many finished saves, so they have done real work with the app.
 export const MIN_POSITIVE_EVENTS = 2
-export const REPROMPT_INTERVAL_MS = 45 * 24 * 60 * 60 * 1000
+// Time between asks. Three asks a year at most, which is Apple's own cap, so
+// none is spent where the store would stay silent anyway.
+export const REPROMPT_INTERVAL_DAYS = 120
+// Wait after the save before asking, so the screen change has finished and
+// the card lands on a settled screen rather than mid-navigation.
+export const ASK_DELAY_MS = 1500
 
 export const defaultRatingState: AppRatingState = {
   eventCount: 0,
   lastAskedAt: 0,
+  firstSeenAt: 0,
+  activeDays: 0,
+  lastActiveDay: '',
   hasRated: false,
   dontAskAgain: false,
 }
 
+// Local calendar day as YYYY-MM-DD. Local, not UTC, because "a day of use" is
+// the user's day: in UTC a field day in Madagascar or Mexico straddles two.
+export function localDayKey(now: number): string {
+  const d = new Date(now)
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${mm}-${dd}`
+}
+
 /**
- * Decides whether the "Are you enjoying TreeMapper?" pre-prompt may show.
- * Pure so it can be unit-tested; `now` is passed in rather than read here.
+ * Whether the review card is due. Pure, so it can be checked without a device;
+ * `now` is passed in rather than read here.
  */
-export function shouldShowRatingPrompt(
+export function shouldAskForReview(
   rating: AppRatingState | undefined,
   now: number = Date.now(),
 ): boolean {
   const r = { ...defaultRatingState, ...(rating ?? {}) }
   if (r.hasRated || r.dontAskAgain) return false
+  if (r.firstSeenAt === 0) return false
+  if (now - r.firstSeenAt < MIN_DAYS_SINCE_FIRST_USE * DAY_MS) return false
+  if (r.activeDays < MIN_ACTIVE_DAYS) return false
   if (r.eventCount < MIN_POSITIVE_EVENTS) return false
-  if (r.lastAskedAt !== 0 && now - r.lastAskedAt < REPROMPT_INTERVAL_MS) return false
+  if (r.lastAskedAt !== 0 && now - r.lastAskedAt < REPROMPT_INTERVAL_DAYS * DAY_MS) return false
   return true
-}
-
-/**
- * Fires the OS in-app review flow (SKStoreReviewController on iOS, Play In-App
- * Review on Android). The OS decides whether it actually appears and returns
- * nothing, so this is best-effort. Resolves true only when the native call was
- * made, letting callers fall back to the store listing when it was not.
- */
-export async function requestNativeReview(): Promise<boolean> {
-  try {
-    const available = await StoreReview.isAvailableAsync()
-    const hasAction = await StoreReview.hasAction()
-    if (available && hasAction) {
-      await StoreReview.requestReview()
-      return true
-    }
-  } catch {
-    // A review prompt must never affect the app.
-  }
-  return false
-}
-
-/**
- * Every way we know of to reach a rating surface, best first: the native store
- * app on the write-review screen, then the same listing on the web, then the
- * in-app sheet.
- *
- * Deliberately no `Linking.canOpenURL`. On Android 11+ package visibility makes
- * it return false for `market://` unless the app declares a <queries> entry, so
- * it reports "cannot open" for a url that `openURL` opens perfectly well. The
- * manifest is generated by prebuild here, so that entry would need a config
- * plugin. Trying `openURL` and catching the throw is both simpler and truthful.
- */
-function storeUrls(): string[] {
-  return Platform.OS === 'ios'
-    ? [
-        `itms-apps://itunes.apple.com/app/id${IOS_APP_STORE_ID}?action=write-review`,
-        `https://apps.apple.com/app/id${IOS_APP_STORE_ID}?action=write-review`,
-      ]
-    : [
-        `market://details?id=${ANDROID_PACKAGE}`,
-        `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE}`,
-      ]
-}
-
-/**
- * Opens the store listing on the write-review screen. Used by the manual
- * "Rate the app" entry, where the person explicitly asked to rate and a
- * deterministic jump to the store beats the throttled native sheet.
- *
- * Returns whether anything actually opened, so the caller can tell a real
- * rating from a silent no-op. That matters more than it looks: the native
- * sheet does nothing at all in a build that was not installed from the store,
- * and reports no error when it declines to appear.
- */
-export async function openStoreListing(): Promise<boolean> {
-  for (const url of storeUrls()) {
-    try {
-      await Linking.openURL(url)
-      return true
-    } catch {
-      // No handler for this scheme; try the next one.
-    }
-  }
-  return requestNativeReview()
 }

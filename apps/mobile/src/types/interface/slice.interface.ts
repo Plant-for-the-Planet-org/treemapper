@@ -26,33 +26,33 @@ export interface AppInitialState {
   // Whether the person lets us tie analytics to their account. 'unset' until
   // they answer the first-launch prompt. Anonymous analytics run either way.
   analyticsConsent: AnalyticsConsent
-  // Drives the "Enjoying TreeMapper?" store-rating prompt. Device-level, so it
+  // Drives when the store's own review card is requested. Device-level, so it
   // survives logout like seenTours and analyticsConsent do.
   rating: AppRatingState
   // The person's own Simple/Full choice. null means "use the project default".
   // Device-level, so it survives logout like seenTours does.
   appModeOverride: AppMode | null
-  // The first-launch slides were shown (or skipped because this install
-  // already had an account or data). Device-level, survives logout.
-  onboardingSeen: boolean
-  // Show site grids on the home map. Device-level, survives logout. Optional
-  // because installs from before it rehydrate without the key: read
-  // `!== false`, so a missing value means on.
-  showSiteGrid?: boolean
 }
 
 export type AnalyticsConsent = 'unset' | 'granted' | 'denied'
 
 export interface AppRatingState {
-  // Count of "happy moments" (an intervention created, etc.) since install.
-  // The pre-prompt only appears once this crosses a threshold.
+  // Count of "happy moments" (an intervention saved, a tree remeasured).
   eventCount: number
-  // Epoch ms the pre-prompt was last shown. 0 = never shown.
+  // Epoch ms the review card was last requested. 0 = never. The store decides
+  // whether the card really showed and never tells us.
   lastAskedAt: number
-  // The person chose to rate (was sent to the store). Never ask again.
+  // Epoch ms of the first launch that recorded activity. 0 = not yet. Installs
+  // from before this field start counting from their first launch after it.
+  firstSeenAt: number
+  // Number of different calendar days the app was opened.
+  activeDays: number
+  // Local day key (YYYY-MM-DD) of the last counted day, so one day counts once.
+  lastActiveDay: string
+  // Set only by the retired "Enjoying TreeMapper?" pre-prompt: the person was
+  // sent to the store, or said they were not enjoying the app. Nothing writes
+  // these any more, but an old install that has one set is never asked again.
   hasRated: boolean
-  // The person opted out (said they were not enjoying it, or dismissed for
-  // good). The automatic prompt never appears again.
   dontAskAgain: boolean
 }
 
@@ -77,6 +77,19 @@ export interface SyncInfoData {
   id: string,
   error: string
 }
+// The project a new user may join through their email domain, as returned by
+// GET /domain-join/match. The server decides who qualifies.
+export interface DomainJoinMatch {
+  projectUid: string
+  projectName: string
+  projectImage: string | null
+  projectDescription: string | null
+  workspaceUid: string
+  workspaceName: string
+  domain: string
+  memberCount: number
+}
+
 export interface TempStateSlice {
   webAuthLoading: boolean
   synData: SyncInfoData[]
@@ -87,6 +100,12 @@ export interface TempStateSlice {
   handledInviteIds: string[],
   speciesUpdatedAt: number
   refreshProject: string
+  // True when the last successful project fetch held no project other than
+  // the user's personal one (the app makes that one on its own while syncing
+  // unassigned data). Domain join checks for an offer only then.
+  noTeamProjects: boolean
+  domainJoinMatch: DomainJoinMatch | null
+  domainJoinVisible: boolean
 }
 
 export interface OldSampleTree {

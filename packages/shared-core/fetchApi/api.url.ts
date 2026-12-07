@@ -65,6 +65,8 @@ export const postUrlApi = {
   addAdminSiteComment: `${baseUrl}/approval-board/projects`,
   addFieldWorkerSiteComment: `${baseUrl}/approval-board/sites`,
   generateProjectApiKey: `${baseUrl}/projects`,
+  addProjectJoinDomain: `${baseUrl}/projects`,
+  joinProjectByDomain: `${baseUrl}/domain-join/join`,
   // Forms (project-scoped)
   projectForms: `${baseUrl}/projects`,
   // Device management (project-scoped)
@@ -131,13 +133,11 @@ export const getUrlApi = {
   getWorkspaceSpeciesRequests: `${baseUrl}/species-requests/workspaces`,
   getWorkspaceSiteReviewQueue: `${baseUrl}/approval-board/workspaces`,
   projectApiKey: `${baseUrl}/projects`,
-  // Public project page settings and preview (project-scoped)
-  publicPageSettings: `${baseUrl}/projects`,
-  publicPagePreview: `${baseUrl}/projects`,
+  projectJoinDomains: `${baseUrl}/projects`,
+  domainJoinMatch: `${baseUrl}/domain-join/match`,
+  adminJoinDomains: `${baseUrl}/admin/join-domains`,
   // Monitoring plots (shared base for all verbs)
   monitoringPlots: `${baseUrl}/monitoring-plots`,
-  patrols: `${baseUrl}/patrols`,
-  satelliteCounts: `${baseUrl}/satellite-counts`,
   // Forms (project-scoped; shared base for all verbs)
   projectForms: `${baseUrl}/projects`,
   // Device management (project-scoped)
@@ -147,6 +147,7 @@ export const getUrlApi = {
 } as const;
 
 export const patchUrlApi = {
+  reviewJoinDomain: `${baseUrl}/admin/join-domains`,
   userMigrated: `${baseUrl}/users/migrated`,
   updateWorkspace: `${baseUrl}/workspace`,
   updateWorkspaceSettings: `${baseUrl}/workspace`,
@@ -164,8 +165,6 @@ export const patchUrlApi = {
   projectDeviceState: `${baseUrl}/projects`,
   // TreeMatch donation ignore flag (project-scoped)
   treematch: `${baseUrl}/treematch/projects`,
-  // Public project page settings (project-scoped)
-  publicPageSettings: `${baseUrl}/projects`,
 
 } as const;
 
@@ -176,6 +175,7 @@ export const deleteUrlApi = {
   deleteProject: `${baseUrl}/projects`,
   deleteProjectImage: `${baseUrl}/projects`,
   revokeProjectApiKey: `${baseUrl}/projects`,
+  removeProjectJoinDomain: `${baseUrl}/projects`,
   // Forms (project-scoped)
   projectForms: `${baseUrl}/projects`,
   // TreeMatch: discard an auto-match run (project-scoped)

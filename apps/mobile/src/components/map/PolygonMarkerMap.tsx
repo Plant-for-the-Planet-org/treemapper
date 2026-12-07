@@ -32,6 +32,9 @@ import KeepScreenOn from '../common/KeepScreenOn'
 import getUserLocation from 'src/utils/helpers/getUserLocation'
 import useFollowUser from 'src/hooks/useFollowUser'
 import { POOR_ACCURACY_M } from 'src/gps/constants'
+import { AveragedPosition, averagedFix } from 'src/gps/averaging'
+import PinAccuracyBar from './PinAccuracyBar'
+import AveragePositionModal from './AveragePositionModal'
 import {
   ALL_LOCATION_META_LABELS,
   CornerFix,
@@ -52,7 +55,6 @@ import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { useGuideSignal } from 'src/guide/guideStore'
-import useWaterCheck from 'src/hooks/useWaterCheck'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -122,6 +124,8 @@ const PolygonMarkerMap = (props: Props) => {
   // question is not put again at every corner of the same weak stretch.
   // Cleared as soon as the GPS is good again.
   const poorAcceptedRef = useRef(false)
+  // The Average sheet, for one careful corner.
+  const [showAverage, setShowAverage] = useState(false)
   const [trackGpsWeak, setTrackGpsWeak] = useState(false)
   const trackStatsRef = useRef<TrackStats | null>(null)
   const user = useSelector(
@@ -150,7 +154,6 @@ const PolygonMarkerMap = (props: Props) => {
 
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
-  const water = useWaterCheck(mapRef)
   // The map follows the walker so each corner can be marked where they stand,
   // without pressing locate first. A pan ends it; the locate button resumes it.
   const followUser = useFollowUser(cameraRef)
@@ -406,7 +409,7 @@ const PolygonMarkerMap = (props: Props) => {
     }
     // After the close-loop question on purpose: closing on corner A reuses a
     // corner that was already checked.
-    await water.guard(corner, () => addCoordinate(corner, fix))
+    await addCoordinate(corner, fix)
   }
 
 
@@ -458,6 +461,27 @@ const PolygonMarkerMap = (props: Props) => {
       deviceName,
       addInterventionMetadataEntry,
     )
+  }
+
+  // The averaged position becomes the next corner at once, like a Garmin fix:
+  // every mark on this screen is a corner, and there is no pin to confirm
+  // afterwards. It takes the same road as a tapped corner, so the spacing
+  // rule, the back-at-corner-A question and the draft all still apply.
+  const handleUseAverage = async (result: AveragedPosition) => {
+    setShowAverage(false)
+    const fix = averagedFix(result)
+    // While following, the camera is already on the person. Otherwise bring
+    // the corner into view, or it lands off screen and reads as nothing done.
+    if (!followUser.following) {
+      cameraRef.current?.easeTo({ center: result.coords, duration: 600 })
+    }
+    // Averaging leaves weak readings out, so this is rare, but a wide scatter
+    // can still give a loose result. Same question as any other weak corner.
+    if (fix.accuracy !== null && fix.accuracy >= POOR_ACCURACY_M && !poorAcceptedRef.current) {
+      setPoorCorner({ coordinate: result.coords, fix })
+      return
+    }
+    await commitCoordinate(result.coords, fix)
   }
 
   const isBackAtFirstCorner = (centerCoordinates: [number, number]) => {
@@ -641,7 +665,7 @@ const PolygonMarkerMap = (props: Props) => {
       showToast("Please click on your location")
       return
     }
-    await water.guard(point.coords, () => savePointLocation(point.coords, point.fix))
+    await savePointLocation(point.coords, point.fix)
   }
 
   const savePointLocation = async (centerCoordinates: number[], fix: CornerFix) => {
@@ -657,6 +681,8 @@ const PolygonMarkerMap = (props: Props) => {
     const pointProvenance: LocationProvenance = {
       source: fix.source,
       accuracy: fix.accuracy,
+      readings: fix.readings,
+      skipped: fix.skipped,
       mocked: fix.mocked,
       precise: getUserLocation().precise,
       capturedAt: Date.now(),
@@ -791,6 +817,22 @@ const PolygonMarkerMap = (props: Props) => {
           bottom={scaleSize(270)}
         />
       )}
+      {/* The same bar as the tree screen. There it describes the pin; here
+          there is no pin, so it shows the live GPS the next corner and the
+          Average sheet both read from. Hidden while walking, for the same
+          reason as the Garmin button. */}
+      {!isTracking && (
+        <PinAccuracyBar
+          source="gps"
+          accuracy={gpsAccuracy > 0 ? gpsAccuracy : null}
+          onAverage={() => setShowAverage(true)}
+          style={
+            !polygonComplete && coordinates.length === 0 && intervention_key === 'multi-tree-registration'
+              ? styles.pinBarHigh
+              : styles.pinBar
+          }
+        />
+      )}
       {/* padTop clears the corner banner, which only exists once a corner is
           marked. Both values carry 5 points of air so the card does not sit
           flush against what is above it. */}
@@ -879,7 +921,6 @@ const PolygonMarkerMap = (props: Props) => {
       }
       {!isTracking && <UserlocationMarker high={coordinates.length === 0 && intervention_key === 'multi-tree-registration'} stopAutoFocus={true} active={followUser.following} onLocate={() => setRecenterRequest(n => n + 1)} />
       }
-      {water.modal}
       <AlertModal
         visible={closeLoopModal}
         heading={"Back at corner A"}
@@ -965,6 +1006,11 @@ const PolygonMarkerMap = (props: Props) => {
         }}
         showSecondaryButton={true}
       />
+      <AveragePositionModal
+        visible={showAverage}
+        onCancel={() => setShowAverage(false)}
+        onUse={handleUseAverage}
+      />
     </View>
   )
 }
@@ -1012,6 +1058,17 @@ const styles = StyleSheet.create({
     bottom: 10,
     width: '100%',
     height: scaleSize(70),
+  },
+  // Just above the footer buttons (scaleSize(70) tall, 10 to 20 from the
+  // bottom), centred so it clears the locate and satellite buttons on the right.
+  pinBar: {
+    position: 'absolute',
+    bottom: scaleSize(70) + 28,
+  },
+  // Above the "Use point location" button as well, when that is showing.
+  pinBarHigh: {
+    position: 'absolute',
+    bottom: 90 + scaleSize(70) + 8,
   },
   btnWrapper: {
     flex: 1,

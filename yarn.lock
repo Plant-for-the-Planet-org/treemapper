@@ -4437,11 +4437,6 @@
   resolved "https://registry.yarnpkg.com/@react-native-masked-view/masked-view/-/masked-view-0.3.2.tgz#7064533a573e3539ec912f59c1f457371bf49dd9"
   integrity sha512-XwuQoW7/GEgWRMovOQtX3A4PrXhyaZm0lVUiY8qJDvdngjLms9Cpdck6SmGAUNqQwcj2EadHC1HwL0bEyoa/SQ==
 
-"@react-native-ml-kit/image-labeling@2.0.0":
-  version "2.0.0"
-  resolved "https://registry.yarnpkg.com/@react-native-ml-kit/image-labeling/-/image-labeling-2.0.0.tgz#08e143e00ae9ce0cb92bc8c7fd88dc3ffedada07"
-  integrity sha512-z7lozFOTc13dYpyKem6Dnbz63aj4JEs5NdwW59ytm0YyHPlYzcTTQbZ0exSLRiOQAlQPMfR59gX/9XMpafUXqQ==
-
 "@react-native/assets-registry@0.83.6":
   version "0.83.6"
   resolved "https://registry.yarnpkg.com/@react-native/assets-registry/-/assets-registry-0.83.6.tgz#36c4d986aa2903ab05c29589749618cfd9d2a258"
@@ -11749,13 +11744,6 @@ expo-system-ui@~55.0.18:
     "@react-native/normalize-colors" "0.83.6"
     debug "^4.3.2"
 
-expo-task-manager@~55.0.20:
-  version "55.0.20"
-  resolved "https://registry.yarnpkg.com/expo-task-manager/-/expo-task-manager-55.0.20.tgz#952fae5a597c93fd2295efef4f21cb894f6c81ad"
-  integrity sha512-yxiERbkqibZYDArQ1QKbezKn7YkCxLyaDeiIO8DcyOqopBvUmXDkF3b7FtesW+YnAlg3g223geV8YiW1I4Suew==
-  dependencies:
-    unimodules-app-loader "~55.0.5"
-
 expo-web-browser@~55.0.16:
   version "55.0.16"
   resolved "https://registry.yarnpkg.com/expo-web-browser/-/expo-web-browser-55.0.16.tgz#1e900d80382f04a6538332cf3dd1f35d1d7d408a"
@@ -18467,11 +18455,6 @@ unicorn-magic@^0.3.0:
   version "0.3.0"
   resolved "https://registry.yarnpkg.com/unicorn-magic/-/unicorn-magic-0.3.0.tgz#4efd45c85a69e0dd576d25532fbfa22aa5c8a104"
   integrity sha512-+QBBXBCvifc56fsbuxZQ6Sic3wqqc3WWaqxs58gvJrcOuN83HGTCwz3oS5phzU9LthRNE9VrJCFCLUgHeeFnfA==
-
-unimodules-app-loader@~55.0.5:
-  version "55.0.5"
-  resolved "https://registry.yarnpkg.com/unimodules-app-loader/-/unimodules-app-loader-55.0.5.tgz#3542667367932ef1cb3fa6f52c6dd4120dab3ed8"
-  integrity sha512-2eLjtaAVQTK3EeiUAgRbfEnX78f6cMtw5Js8Ri4OcEdkrozsmvG3Wu8YVfr6kfhea17FHZkKZmO1m4dL/Ky2Bg==
 
 union-value@^1.0.1:
   version "1.0.1"

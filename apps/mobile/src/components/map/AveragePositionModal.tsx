@@ -15,8 +15,14 @@ interface Props {
 }
 
 // Readings needed before the point may be used. Fewer than this is a single
-// reading with extra steps.
-const MIN_READINGS = 5
+// reading with extra steps. 3, not 5 (changed 2026-12-07): an iPhone standing
+// still can report only one reading every ten seconds or so, and at 5 the
+// sheet often ran out of time (MAX_S) before the point could be used. The
+// accuracy shown is still honest at 3, because averaging.ts counts readings
+// close together in time as one. The "you seem to be moving" check still waits
+// for 5 readings (MOVING_MIN_READINGS), since on fewer it misfires on people
+// standing still.
+const MIN_READINGS = 3
 // Where the progress bar fills. Past about half a minute each extra second
 // buys very little, because the error drifts slowly (see averaging.ts).
 const TARGET_S = 30
@@ -91,11 +97,23 @@ const AveragePositionModal = ({ visible, onCancel, onUse }: Props) => {
         ? Colors.TEXT_COLOR
         : Colors.LIGHT_RED
 
+  // The words must agree with the button. "Good" and "Done" used to follow the
+  // clock alone, so a phone getting one reading every ten seconds or so (iOS
+  // indoors, or standing still) was told to use a point it could not use: "Good"
+  // with 3 readings at 37 s, and "Done" with the button still off at 60 s.
   const statusLine = () => {
-    if (!collecting && elapsedS >= MAX_S) return i18next.t('label.gps_average_done')
-    if (total === 0) return i18next.t('label.gps_average_waiting')
+    const timedOut = !collecting && elapsedS >= MAX_S
+    if (total === 0) {
+      return timedOut ? i18next.t('label.gps_average_too_few') : i18next.t('label.gps_average_waiting')
+    }
     if (!result) return i18next.t('label.gps_average_all_weak')
     if (result.moving) return i18next.t('label.gps_average_moving')
+    if (!canUse) {
+      return timedOut
+        ? i18next.t('label.gps_average_too_few')
+        : i18next.t('label.gps_average_need_more', { min: MIN_READINGS })
+    }
+    if (timedOut) return i18next.t('label.gps_average_done')
     if (progress >= 1) return i18next.t('label.gps_average_good')
     return i18next.t('label.gps_average_hold_still')
   }

@@ -3,13 +3,10 @@ import { RealmProvider as Provider } from '@realm/react'
 import schema from './schema'
 import { runRealmMigrations } from './migrations'
 import Realm from 'realm'
-// 33: Patrol, PatrolPoint, PatrolPhoto and ProjectSite.grid. Added on this
-// branch as 30 and 31, but earlier feature builds had already used 30, 31 and
-// 32 for different schemas (see migrations.ts), and a device that ran one of
-// those cannot open this file at 30 or 31: Realm refuses a version lower than
-// the one on disk, and a same number with a different schema. Only ever move
-// this number up, and past every number any build has shipped with.
-const schemaVersion = 33
+// 29: unchanged from production (3.0.7). This release adds no Realm object
+// or field, so phones open their file as it is and no migration runs. Raise
+// this only together with a schema change, and only ever upward.
+const schemaVersion = 29
 
 const onMigration = (oldRealm: Realm, newRealm: Realm) => {
   runRealmMigrations({ oldRealm, newRealm })

@@ -2,7 +2,7 @@
   "expo": {
     "name": "TreeMapper",
     "slug": "treemapper",
-    "version": "3.0.7",
+    "version": "3.0.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -41,7 +41,7 @@
             "targetSdkVersion": 36
           },
           "ios": {
-            "deploymentTarget": "15.5"
+            "deploymentTarget": "15.1"
           }
         }
       ],
@@ -54,10 +54,7 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "We need access to location to be able to register trees on planted location and to record the route of a patrol.",
-          "isIosBackgroundLocationEnabled": true,
-          "isAndroidBackgroundLocationEnabled": false,
-          "isAndroidForegroundServiceEnabled": true
+          "locationAlwaysAndWhenInUsePermission": "We need access to location to be able to register trees on planted location."
         }
       ],
       [
@@ -103,7 +100,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "org.pftp.treemapper",
-      "buildNumber": "307",
+      "buildNumber": "308",
       "associatedDomains": [
         "applinks:dev.treemapper.app",
         "applinks:treemapper.app"
@@ -126,12 +123,11 @@
       "infoPlist": {
         "NSCameraUsageDescription": "To take pictures of the trees you have planted, please allow access to your camera.",
         "NSFaceIDUsageDescription": "Allows App to use Face ID for a simpler sign in.",
-        "NSLocationWhenInUseUsageDescription": "We need access to precise location to be able to register trees and to record the route of a patrol, also while the phone is locked.",
+        "NSLocationWhenInUseUsageDescription": "We need access to precise location to be able to register trees.",
         "ITSAppUsesNonExemptEncryption": false,
         "LSMinimumSystemVersion": "12.0",
         "UIBackgroundModes": [
-          "remote-notification",
-          "location"
+          "remote-notification"
         ],
         "UISupportedInterfaceOrientations~ipad": [
           "UIInterfaceOrientationPortrait",
@@ -151,7 +147,7 @@
         "ACCESS_COARSE_LOCATION"
       ],
       "package": "org.pftp.treemapper",
-      "versionCode": 70,
+      "versionCode": 72,
       "intentFilters": [
         {
           "action": "VIEW",

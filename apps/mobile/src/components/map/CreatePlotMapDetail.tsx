@@ -26,11 +26,14 @@ import i18next from 'src/locales/index'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { useGuideSignal } from 'src/guide/guideStore'
-import useWaterCheck from 'src/hooks/useWaterCheck'
 import useFollowUser from 'src/hooks/useFollowUser'
 import AlertModal from '../common/AlertModal'
 import getUserLocation from 'src/utils/helpers/getUserLocation'
 import { CornerFix, LocationProvenance } from 'src/gps/provenance'
+import { POOR_ACCURACY_M } from 'src/gps/constants'
+import { AveragedPosition, averagedFix } from 'src/gps/averaging'
+import PinAccuracyBar from './PinAccuracyBar'
+import AveragePositionModal from './AveragePositionModal'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -60,7 +63,6 @@ const CreatePlotMapDetail = (props: Props) => {
   const { showNewDimensionModal, isEdit, plot_shape, radius, length, width, plotId, initialPolygon, isMarking, plantId, plantedTrees, recenterRequest = 0, onFollowingChange } = props
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
-  const water = useWaterCheck(mapRef)
   // Follows the user while the centre (or a plant) is being placed, so they
   // can walk to the spot and mark it. A pan ends it; the locate button
   // resumes it. Placing the centre ends it too, so the drawn plot can be
@@ -70,6 +72,9 @@ const CreatePlotMapDetail = (props: Props) => {
   const centreFixRef = useRef<CornerFix | null>(null)
   // A centre waiting on the poor-accuracy question.
   const [poorCentre, setPoorCentre] = useState<{ coords: [number, number]; fix: CornerFix } | null>(null)
+  // The Average sheet, for a careful centre or plant position.
+  const [showAverage, setShowAverage] = useState(false)
+  const gpsAccuracy = useSelector((state: RootState) => state.gpsState.accuracy)
 
   useEffect(() => {
     onFollowingChange?.(followUser.following)
@@ -216,7 +221,7 @@ const CreatePlotMapDetail = (props: Props) => {
   const handleContinuePress = async (coordinate?: [number, number], garminDevice?: string | null) => {
     if (coordinate) {
       const fix: CornerFix = { source: 'garmin', accuracy: null, mocked: false, garminDevice: garminDevice ?? null }
-      await water.guard(coordinate, () => drawPlotAt(coordinate, fix))
+      await drawPlotAt(coordinate, fix)
       return
     }
     // While following, the centre is the latest live reading; otherwise the
@@ -227,7 +232,7 @@ const CreatePlotMapDetail = (props: Props) => {
       setPoorCentre({ coords: point.coords, fix: point.fix })
       return
     }
-    await water.guard(point.coords, () => drawPlotAt(point.coords, point.fix))
+    await drawPlotAt(point.coords, point.fix)
   }
 
   const drawPlotAt = (centerCoordinates: number[], fix: CornerFix | null) => {
@@ -273,7 +278,7 @@ const CreatePlotMapDetail = (props: Props) => {
       toast.show('Selected point is close to already existing point')
       return
     }
-    await water.guard(centerCoordinates, () => savePlantLocation(centerCoordinates))
+    await savePlantLocation(centerCoordinates)
   }
 
   const savePlantLocation = async (centerCoordinates: number[]) => {
@@ -308,6 +313,26 @@ const CreatePlotMapDetail = (props: Props) => {
     }
   }
 
+  // Like the watch, the averaged position feeds whichever point this screen is
+  // marking, at once: the plot centre, or one plant inside the plot. A plant
+  // keeps no record of how it was measured (there is no field for it), so
+  // averaging only makes its position steadier.
+  const handleUseAverage = async (result: AveragedPosition) => {
+    setShowAverage(false)
+    if (isMarking) {
+      await setSampleMarker(result.coords)
+      return
+    }
+    const fix = averagedFix(result)
+    // Averaging leaves weak readings out, so this is rare, but a wide scatter
+    // can still give a loose result. Same question as any other weak centre.
+    if (fix.accuracy !== null && fix.accuracy >= POOR_ACCURACY_M) {
+      setPoorCentre({ coords: result.coords, fix })
+      return
+    }
+    drawPlotAt(result.coords, fix)
+  }
+
   // The record of how the centre was measured (src/gps/provenance.ts).
   const centreProvenance = (): LocationProvenance | null => {
     const fix = centreFixRef.current
@@ -315,6 +340,8 @@ const CreatePlotMapDetail = (props: Props) => {
     return {
       source: fix.source,
       accuracy: fix.accuracy,
+      readings: fix.readings,
+      skipped: fix.skipped,
       mocked: fix.mocked,
       precise: getUserLocation().precise,
       capturedAt: Date.now(),
@@ -447,6 +474,17 @@ const CreatePlotMapDetail = (props: Props) => {
       )}
       {plotCoordinates.length === 0 || isMarking ? <ActiveMarkerIcon /> : null}
       {isEdit ? <ActiveMarkerIcon /> : null}
+      {/* The same bar as the tree screen, shown while a point is being
+          marked: the centre, a new centre in edit, or a plant. With no pin
+          here, it shows the live GPS the Average sheet reads from. */}
+      {(isMarking || plotCoordinates.length === 0 || (isEdit && updatedCoords.length === 0)) && (
+        <PinAccuracyBar
+          source="gps"
+          accuracy={gpsAccuracy > 0 ? gpsAccuracy : null}
+          onAverage={() => setShowAverage(true)}
+          style={styles.pinBar}
+        />
+      )}
 
       {plotCoordinates.length > 0 && !isMarking && !isEdit ? (
         <GuideTarget id={GUIDE_TARGETS.PLOT_MAP_CONFIRM} style={styles.btnFooter}>
@@ -505,7 +543,6 @@ const CreatePlotMapDetail = (props: Props) => {
           />
         </View>
       ) : null}
-      {water.modal}
       <AlertModal
         visible={poorCentre !== null}
         heading={i18next.t('label.poor_accuracy')}
@@ -517,10 +554,15 @@ const CreatePlotMapDetail = (props: Props) => {
           const held = poorCentre
           setPoorCentre(null)
           if (held) {
-            void water.guard(held.coords, () => drawPlotAt(held.coords, held.fix))
+            void drawPlotAt(held.coords, held.fix)
           }
         }}
         showSecondaryButton={true}
+      />
+      <AveragePositionModal
+        visible={showAverage}
+        onCancel={() => setShowAverage(false)}
+        onUse={handleUseAverage}
       />
     </View>
   );
@@ -559,6 +601,12 @@ const styles = StyleSheet.create({
     bottom: 30,
     width: '100%',
     height: scaleSize(70),
+  },
+  // Just above the marking button (scaleSize(70) tall, 30 from the bottom),
+  // centred so it clears the locate button on the right.
+  pinBar: {
+    position: 'absolute',
+    bottom: 30 + scaleSize(70) + 8,
   },
   btnWrapper: {
     flex: 1,

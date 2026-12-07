@@ -13,16 +13,12 @@ build:
     #   NEXT_PUBLIC_AUTH0_CLIENT_ID -> apps/web/src/lib/auth/auth0-config.ts
     #   NEXT_PUBLIC_CDN_BASE        -> apps/web/src/lib/cdn.ts
     #   NEXT_PUBLIC_MODE            -> apps/web/src/lib/cdn.ts
-    #   NEXT_PUBLIC_SATELLITE_COUNT_ENABLED -> apps/web/src/lib/satellite-count/api.ts
-    #     (the server also needs TREE_ANALYSIS_API_URL and TREE_ANALYSIS_API_KEY
-    #     as runtime config vars; those do work with `heroku config:set`)
     #
     # The API base URL is deliberately absent. Web and server share one dyno,
     # so the client calls the relative path /api/server/*, which next.config.ts
     # rewrites to the local Nest server. Do not point it at an absolute origin.
     NEXT_PUBLIC_AUTH0_CLIENT_ID: "8EyITuZvf63r8J8mjuYoaJ5Z1GJVm3zc"
     NEXT_PUBLIC_CDN_BASE: "https://cdn.treemapper.app"
-    NEXT_PUBLIC_MODE: "development"
-    NEXT_PUBLIC_SATELLITE_COUNT_ENABLED: "true"
+    NEXT_PUBLIC_MODE: "production"
 run:
   web: yarn start 

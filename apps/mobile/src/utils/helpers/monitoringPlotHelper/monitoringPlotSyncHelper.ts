@@ -79,12 +79,7 @@ const traceFail = (message: string, extra?: unknown) => {
  * tell a dead link from a refused upload from a missing file. Each exit now names
  * the step it failed at.
  */
-export const uploadPlotImageDetailed = async (
-  uri?: string,
-  // Storage folder. Plot photos go to 'tree'; patrols reuse this upload with
-  // their own folder.
-  folder = 'tree',
-): Promise<PhotoUploadAttempt> => {
+export const uploadPlotImageDetailed = async (uri?: string): Promise<PhotoUploadAttempt> => {
   if (!uri) {
     traceFail('no file uri on the photo row')
     return { reason: 'The photo has no file on this device.' }
@@ -100,7 +95,7 @@ export const uploadPlotImageDetailed = async (
       // The extension decides the stored key's extension, so send the real name.
       fileName: fileNameOf(filePath),
       fileType: mimeType,
-      folder,
+      folder: 'tree',
     })
     // Check the link itself, not the envelope. The signed-url route swallows its
     // own errors and returns { success: false, data: null }, which the response

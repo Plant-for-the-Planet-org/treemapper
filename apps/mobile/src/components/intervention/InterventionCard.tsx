@@ -31,8 +31,6 @@ interface Props {
    * row fighting over the same id.
    */
   isTourTarget?: boolean
-  // Site grid cell, e.g. "D4", when the intervention sits in a gridded site.
-  gridCell?: string | null
 }
 const OVERSWIPE_DIST = 20;
 
@@ -104,7 +102,7 @@ const InterventionCard = (props: Props) => {
                   <SyncIcon width={15} height={15} />
                 )}
               </View>
-              <Text style={styles.metaLabel}>{props.gridCell ? `${item.location.type} · ${props.gridCell}` : item.location.type}</Text>
+              <Text style={styles.metaLabel}>{item.location.type}</Text>
               <DividerDot width={20} height={20} size={20} color={Colors.TEXT_COLOR} />
               <InterventionMetaInfo item={item} />
               <Text style={styles.metaLabel}>

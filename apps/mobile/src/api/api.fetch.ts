@@ -456,6 +456,20 @@ export const acceptLinkInvite = async (params: any) => {
   return result;
 };
 
+// The project a new user may join through their email domain. The server
+// decides eligibility; `response.data.match` is null when there is no offer.
+export const getDomainJoinMatch = async () => {
+  const uri = `${getUrlMobileApi.getDomainJoinMatch}`;
+  const result = await fetchGetCall(uri, true);
+  return result;
+};
+
+export const joinProjectByDomain = async (projectUid: string) => {
+  const uri = `${postUrlNewApi.joinProjectByDomain}`;
+  const result = await fetchPostCall(uri, { projectUid, source: 'mobile' });
+  return result;
+};
+
 export const registerUserDevice = async (params: DeviceRegistrationParams) => {
   const uri = `${postUrlNewApi.registerDevice}`;
   const result = await fetchPostCall(uri, params);
@@ -562,10 +576,3 @@ export const deletePlotGroupOnServer = async (projectUid: string, groupUid: stri
   return result;
 };
 
-// One whole patrol, after it ended. Idempotent on clientId (the Realm
-// patrol_id), so a retry after a lost response is safe.
-export const uploadPatrol = async (projectUid: string, params: any) => {
-  const uri = `${postUrlNewApi.patrols}/${projectUid}/upload`;
-  const result = await fetchPostCall(uri, params);
-  return result;
-};

@@ -31,14 +31,8 @@ import {
 
 interface Props {
   interventionUid: string;
-  projectUid?: string;
   polygon: PolygonGeometry;
 }
-
-// DeepForest scores real crowns low on Esri imagery: at 0.3 it found about a
-// third of the trees in a test olive grove, 0.2 roughly twice as many for a
-// modest rise in false points, which the review step removes.
-const DEFAULT_MIN_SCORE = 0.2;
 
 const fmtM = (m: number) => (m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(1)} m`);
 
@@ -49,7 +43,7 @@ const qualityClass: Record<string, string> = {
   'too-coarse': 'bg-destructive/10 text-destructive border-destructive/20',
 };
 
-export default function SatelliteCountCapture({ interventionUid, projectUid, polygon }: Props) {
+export default function SatelliteCountCapture({ interventionUid, polygon }: Props) {
   const mapRef = useRef<MapRef>(null);
   const bbox = useMemo<BBox>(() => geometryBBox(polygon), [polygon]);
   const center = useMemo(() => [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2] as const, [bbox]);
@@ -63,7 +57,7 @@ export default function SatelliteCountCapture({ interventionUid, projectUid, pol
   const [zoom, setZoom] = useState(() => recommendedZoom(zoomOptions(bbox)));
   const [metadata, setMetadata] = useState<ImageryMetadata | null>(null);
   const [metadataLoading, setMetadataLoading] = useState(false);
-  const [minScore, setMinScore] = useState(DEFAULT_MIN_SCORE);
+  const [minScore, setMinScore] = useState(0.3);
 
   const [capturing, setCapturing] = useState<{ done: number; total: number } | null>(null);
   const [capture, setCapture] = useState<(CaptureResult & { url: string }) | null>(null);
@@ -156,9 +150,8 @@ export default function SatelliteCountCapture({ interventionUid, projectUid, pol
     setSubmitting(true);
     setError(null);
     try {
-      if (!projectUid) throw new Error('No project selected.');
       const aoi = polygonFeature(polygon);
-      const status = await submitAnalysis(projectUid, capture.blob, aoi, {
+      const status = await submitAnalysis(capture.blob, aoi, {
         bounds: capture.window.bounds,
         min_score: minScore,
       });
@@ -339,7 +332,7 @@ export default function SatelliteCountCapture({ interventionUid, projectUid, pol
             <input
               type="number" min={0.05} max={0.95} step={0.05}
               value={minScore}
-              onChange={e => setMinScore(Math.min(0.95, Math.max(0.05, +e.target.value || DEFAULT_MIN_SCORE)))}
+              onChange={e => setMinScore(Math.min(0.95, Math.max(0.05, +e.target.value || 0.3)))}
               className="w-20 h-8 rounded-md border border-border bg-background px-2 text-sm"
             />
           </label>
