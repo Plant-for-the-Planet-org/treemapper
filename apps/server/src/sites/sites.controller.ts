@@ -18,7 +18,7 @@ import { ProjectPermissions } from '../projects/decorators/project-permissions.d
 import { ProjectPermissionsGuard } from '../projects/guards/project-permissions.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { GrantAccessDto, RevokeAccessDto, SiteService } from './sites.service';
-import { CreateSiteDto, QuerySitesDto, SetSiteGridDto, UpdateSiteDto } from './dto/site.dto';
+import { CreateSiteDto, QuerySitesDto, UpdateSiteDto } from './dto/site.dto';
 import { Membership } from 'src/projects/decorators/membership.decorator';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
 
@@ -171,31 +171,6 @@ async updateSite(
     status: 'success',
     message: 'Site updated successfully',
     data: site,
-  };
-}
-
-// Turn the site grid on (build it from the current outline) or off. Sending
-// enabled: true again rebuilds it. See site-grid.ts.
-@Put('/:siteUid/grid')
-@ProjectRoles('owner', 'admin')
-@UseGuards(ProjectPermissionsGuard)
-async setSiteGrid(
-  @Membership() membership: ProjectGuardResponse,
-  @Param('siteUid') siteUid: string,
-  @Body() body: SetSiteGridDto,
-) {
-  const grid = await this.siteService.setSiteGrid(
-    membership.projectId,
-    siteUid,
-    body.enabled,
-    membership.userId,
-  );
-  return {
-    statusCode: 200,
-    message: body.enabled ? 'Grid turned on' : 'Grid turned off',
-    error: null,
-    data: { grid },
-    code: 'success',
   };
 }
 

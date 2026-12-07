@@ -11,7 +11,6 @@ import { appRealm } from 'src/db/RealmProvider'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import auth0 from './auth0Client'
 import NetInfo from '@react-native-community/netinfo'
-import { endActivePatrolOnLogout } from 'src/patrol/patrolTracking'
 
 // Wipe the local data a logout should clear. Mirrors the realm hooks
 // (deleteAllSyncedIntervention / deleteAllProjects / deleteAllUserSpecies) but
@@ -48,7 +47,6 @@ export const forceLogout = async () => {
   } catch (err) {
     console.error('Auth0 clearCredentials failed', err)
   }
-  await endActivePatrolOnLogout()
   clearLocalRealmData()
   store.dispatch(resetProjectState())
   store.dispatch(updateUserLogin(false))

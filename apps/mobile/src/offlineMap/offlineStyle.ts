@@ -15,8 +15,7 @@ const BaseMapStyle = require('assets/mapStyle/mapStyleOutput.json')
 // second time. Offline tiles are stored under their URL template, tile size
 // and scheme, and the live map only finds them with no signal when it asks
 // with exactly the same ones. One area holds both: the satellite photos, and
-// the vector basemap with its label fonts, which the "Map" view draws and the
-// water check (utils/map/waterCheck.ts) reads in both views.
+// the vector basemap with its label fonts, which the "Map" view draws.
 
 const imagery = SatelliteLayer.sources.imagery
 const esri = BaseMapStyle.sources.esri

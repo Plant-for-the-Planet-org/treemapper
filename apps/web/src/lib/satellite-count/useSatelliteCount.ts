@@ -21,30 +21,24 @@ export interface SatelliteCountState {
   status: AnalysisStatus | null;
   /** problem reaching the backend or an expired job */
   statusError: string | null;
-  /** current saved, human-reviewed count (from the server) */
+  /** last saved, human-reviewed result */
   review: ReviewedCollection | null;
-  /** problem loading the saved count */
-  reviewError: string | null;
   refresh: () => void;
 }
 
 /**
  * Tracks the satellite count of one intervention: a pending backend job
  * (polled in the background, so the user can close the modal and come back)
- * and the saved review, read from the TreeMapper server. `onReady` fires once
- * when a job finishes.
+ * and the saved review. `onReady` fires once when a job finishes.
  */
 export function useSatelliteCount(
   interventionUid: string,
-  projectUid: string,
   onReady?: (status: AnalysisStatus) => void,
 ): SatelliteCountState {
   const [pending, setPending] = useState<PendingJob | null>(null);
   const [status, setStatus] = useState<AnalysisStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [review, setReview] = useState<ReviewedCollection | null>(null);
-  const [reviewError, setReviewError] = useState<string | null>(null);
-  const loadSeq = useRef(0);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const lastState = useRef<string | null>(null);
@@ -57,24 +51,7 @@ export function useSatelliteCount(
       setStatusError(null);
       lastState.current = null;
     }
-    // a slower, older request must not overwrite a newer one
-    const seq = ++loadSeq.current;
-    loadReview(projectUid, interventionUid)
-      .then(r => {
-        if (seq !== loadSeq.current) return;
-        setReview(r);
-        setReviewError(null);
-      })
-      .catch(err => {
-        if (seq !== loadSeq.current) return;
-        setReviewError(err instanceof Error ? err.message : 'Could not load the saved satellite count');
-      });
-  }, [interventionUid, projectUid]);
-
-  // never show one intervention's count on another while the new one loads
-  useEffect(() => {
-    setReview(null);
-    setReviewError(null);
+    setReview(loadReview(interventionUid));
   }, [interventionUid]);
 
   useEffect(() => {
@@ -89,7 +66,7 @@ export function useSatelliteCount(
   const poll = useCallback(async () => {
     if (!pending) return;
     try {
-      const s = await getAnalysisStatus(projectUid, pending.jobId);
+      const s = await getAnalysisStatus(pending.jobId);
       setStatus(s);
       setStatusError(null);
       if (s.status === 'succeeded' && lastState.current && lastState.current !== 'succeeded') {
@@ -120,5 +97,5 @@ export function useSatelliteCount(
   const active = !!pending && (!status || status.status === 'queued' || status.status === 'running');
   usePolling(poll, POLL_MS, active);
 
-  return { pending, status, statusError, review, reviewError, refresh: load };
+  return { pending, status, statusError, review, refresh: load };
 }

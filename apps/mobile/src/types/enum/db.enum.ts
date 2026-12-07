@@ -36,7 +36,4 @@ export enum RealmSchema {
   ProjectForm = 'ProjectForm',
   FormPrefill = 'FormPrefill',
   MapDraft = 'MapDraft',
-  Patrol = 'Patrol',
-  PatrolPoint = 'PatrolPoint',
-  PatrolPhoto = 'PatrolPhoto',
 }

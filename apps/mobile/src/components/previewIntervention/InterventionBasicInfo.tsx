@@ -13,7 +13,6 @@ import PenIcon from 'assets/images/svg/PenIcon.svg'
 import { useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { RootStackParamList } from 'src/types/type/navigation.type'
-import useSiteGrids, { interventionGridCell } from 'src/hooks/useSiteGrids'
 
 interface Props {
   data: InterventionData
@@ -24,8 +23,6 @@ const InterventionBasicInfo = (props: Props) => {
   const { userType } = props
   const { intervention_key, entire_site, status, intervention_end_date, intervention_date, project_id, site_id, project_name, site_name, intervention_title, hid, location, intervention_id, planted_species, sample_trees } = props.data
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
-  const gridSites = useSiteGrids()
-  const gridCell = interventionGridCell(gridSites, location as any, site_id)
 
   const [isEditable, setIsEditable] = useState(false)
 
@@ -230,14 +227,6 @@ const InterventionBasicInfo = (props: Props) => {
             </View>
             <Text style={styles.cardLabel}>{site_name || "No Site Selected"}</Text>
           </Pressable>
-        ) : null}
-        {gridCell ? (
-          <View style={styles.cardWrapper}>
-            <View style={styles.projectWrapper}>
-              <Text style={styles.cardTitle}>{i18next.t('label.site_grid_cell')}</Text>
-            </View>
-            <Text style={styles.cardLabel}>{gridCell}</Text>
-          </View>
         ) : null}
         {plantedSpecies()}
       </View>

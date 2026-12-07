@@ -88,14 +88,13 @@ export default function SatelliteCountModal({ open, onOpenChange, intervention, 
   const succeeded = !!pending && status?.id === pending.jobId && status.status === 'succeeded';
   useEffect(() => {
     if (!succeeded || !pending) { setResult(null); return; }
-    if (!projectUid) { setResultError('No project selected.'); return; }
     let cancelled = false;
     setResultError(null);
-    getAnalysisResult(projectUid, pending.jobId)
+    getAnalysisResult(pending.jobId)
       .then(r => { if (!cancelled) setResult(r); })
       .catch(err => { if (!cancelled) setResultError(err instanceof Error ? err.message : 'Could not load the result'); });
     return () => { cancelled = true; };
-  }, [succeeded, pending?.jobId, projectUid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [succeeded, pending?.jobId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resultPoints = useMemo(() => (result ? pointsFromResult(result) : []), [result]);
   const savedPoints = useMemo(() => (review ? pointsFromReview(review) : []), [review]);
@@ -194,7 +193,7 @@ export default function SatelliteCountModal({ open, onOpenChange, intervention, 
         {statusError && !pending && (
           <p className="mx-4 mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{statusError}</p>
         )}
-        <SatelliteCountCapture interventionUid={intervention.uid} projectUid={projectUid} polygon={polygon} />
+        <SatelliteCountCapture interventionUid={intervention.uid} polygon={polygon} />
       </>
     );
   }

@@ -1,4 +1,3 @@
-import type { SiteGridConfig } from '@/lib/siteGrid';
 // Shared types for the project overview map.
 
 export interface MapIntervention {
@@ -20,8 +19,6 @@ export interface MapIntervention {
     description?: string;
     image?: string;
     owner?: { displayName: string | null; image: string | null } | null;
-    // Uid of the site the intervention belongs to, if any.
-    siteUid?: string | null;
 }
 
 export interface MapTree {
@@ -73,8 +70,6 @@ export interface SiteFeature {
         status?: string;
         area?: number | null;
         centroid?: GeoJSON.Point;
-        // Present only when the site's grid is on (see lib/siteGrid.ts).
-        grid?: SiteGridConfig | null;
     };
     geometry: GeoJSON.Polygon | GeoJSON.MultiPolygon;
 }

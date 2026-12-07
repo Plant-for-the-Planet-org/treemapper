@@ -29,7 +29,6 @@ import { useGuideSignal } from 'src/guide/guideStore'
 import AlertModal from '../common/AlertModal'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
-import useWaterCheck from 'src/hooks/useWaterCheck'
 import GpsStatusChip from './GpsStatusChip'
 import InfoModal from '../common/InfoModal'
 import useFollowUser from 'src/hooks/useFollowUser'
@@ -88,7 +87,6 @@ const SiteCreationMap = (props: Props) => {
 
     const cameraRef = useRef<CameraRef>(null)
     const mapRef = useRef<MapRef>(null)
-    const water = useWaterCheck(mapRef)
     // Follows the walker so a corner is marked where they stand, without
     // pressing locate first. A pan ends it; the locate button resumes it.
     const followUser = useFollowUser(cameraRef)
@@ -304,7 +302,7 @@ const SiteCreationMap = (props: Props) => {
             return
         }
         const corner = coordinate as [number, number]
-        await water.guard(corner, () => addCorner(corner, fix))
+        await addCorner(corner, fix)
     }
 
     const addCorner = async (corner: [number, number], fix: CornerFix | null) => {
@@ -528,7 +526,6 @@ const SiteCreationMap = (props: Props) => {
                 onPressPrimaryBtn={() => setRejectReason(null)}
                 showSecondaryButton={false}
             />
-            {water.modal}
             <InfoModal isVisible={showGpsInfo} toggleModal={setShowGpsInfo} />
         </View>
     )

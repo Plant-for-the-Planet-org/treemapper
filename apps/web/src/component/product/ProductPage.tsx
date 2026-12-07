@@ -19,7 +19,6 @@ import { Hero } from './Hero';
 import { Interventions } from './Interventions';
 import { MonitoringPlots } from './MonitoringPlots';
 import { OpenSource } from './OpenSource';
-import { PlatformStats } from './PlatformStats';
 import { Pricing } from './Pricing';
 import { SignInDialog } from './SignInDialog';
 import { SiteNav } from './SiteNav';
@@ -116,7 +115,6 @@ export default function ProductPage() {
       <main>
         <Hero onOpenDashboard={openDashboard} />
         <TrustedBy />
-        <PlatformStats />
         <WhatIsTreeMapper onStartFree={openDashboard} />
         <WhatYouCanDo />
         <MonitoringPlots />

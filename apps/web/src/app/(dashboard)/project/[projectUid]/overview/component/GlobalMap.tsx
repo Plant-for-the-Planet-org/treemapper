@@ -34,16 +34,11 @@ import {
     Minimize2,
     Scan,
     ListFilter,
-    Grid3x3,
     PanelLeftClose,
     PanelLeftOpen,
-    Pentagon,
-    Undo2,
 } from 'lucide-react';
 import * as turf from '@turf/turf';
 import { cn } from '@/lib/utils';
-import SiteGridLayer from '@/components/map/SiteGridLayer';
-import { cellBounds, findCell, parseCellLabel, parseSiteGrid, type SiteWithGrid } from '@/lib/siteGrid';
 import type {
     MapIntervention,
     MapTree,
@@ -91,28 +86,6 @@ import {
     fetchTreeRecords,
     fetchInterventionDetail,
 } from './map/api';
-import { useLandmarks } from './landmarks/useLandmarks';
-import type { Landmark } from './landmarks/api';
-import LandmarkMarkers from './landmarks/LandmarkMarkers';
-import LandmarkPanel from './landmarks/LandmarkPanel';
-import LandmarkFormDialog, { type LandmarkFormState, type LandmarkFormValues } from './landmarks/LandmarkFormDialog';
-import LandmarkShapesLayer, { LANDMARK_SHAPES_FILL_LAYER } from './landmarks/LandmarkShapesLayer';
-import LandmarkDraftLayer from './landmarks/LandmarkDraftLayer';
-import {
-    type LngLat,
-    MIN_AREA_CORNERS,
-    MAX_AREA_CORNERS,
-    cornersToPolygon,
-    selfIntersects,
-    landmarkAnchor,
-    landmarkBounds,
-} from './landmarks/geometry';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -144,22 +117,7 @@ const INTERACTIVE_LAYER_IDS = [
     'interventions-points-circle',
     'interventions-centroids-circle',
     'trees-points-circle',
-    LANDMARK_SHAPES_FILL_LAYER,
 ];
-
-// A click this close (in screen pixels) to the first corner closes the area.
-const CLOSE_AREA_PX = 12;
-
-// What the next map click does instead of selecting features:
-//   point  - place a new point landmark
-//   area   - add a corner to a new area landmark
-//   move   - move an existing point landmark
-//   redraw - add a corner to a new shape for an existing area landmark
-type LandmarkPlacing =
-    | { mode: 'point' }
-    | { mode: 'area' }
-    | { mode: 'move'; uid: string }
-    | { mode: 'redraw'; uid: string };
 
 // Sources whose features are interventions (used for the hover tooltip).
 const INTERVENTION_SOURCES = new Set(['interventions-polygons', 'interventions-points', 'interventions-centroids']);
@@ -213,58 +171,6 @@ const TypeSwatch: React.FC<{ type: string; size?: number; muted?: boolean }> = (
                 border: muted ? '2px dashed #A1A1AA' : `2px solid ${color}`,
             }}
         />
-    );
-};
-
-// "Go to cell": type a grid cell name like D4 and the map flies to it. With
-// more than one gridded site, the picked site wins, then the first site whose
-// grid has a cell of that name touching the site.
-const GridCellSearch: React.FC<{
-    gridSites: SiteWithGrid[];
-    preferSiteUid: string | null;
-    onGo: (hit: { siteUid: string; label: string; bounds: [number, number, number, number] }) => void;
-    onClear: () => void;
-}> = ({ gridSites, preferSiteUid, onGo, onClear }) => {
-    const [value, setValue] = useState('');
-    const [error, setError] = useState(false);
-    if (gridSites.length === 0) return null;
-
-    const go = () => {
-        const ordered = preferSiteUid
-            ? [...gridSites.filter(s => s.uid === preferSiteUid), ...gridSites.filter(s => s.uid !== preferSiteUid)]
-            : gridSites;
-        let fallback: { siteUid: string; label: string; bounds: [number, number, number, number] } | null = null;
-        for (const s of ordered) {
-            const cell = parseCellLabel(s.grid, value);
-            if (!cell) continue;
-            const bounds = cellBounds(s.grid, cell.col, cell.row);
-            const mid = findCell([s], (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2);
-            const hit = { siteUid: s.uid, label: mid?.label ?? value.trim().toUpperCase(), bounds };
-            if (mid?.inSite) { setError(false); onGo(hit); return; }
-            fallback ??= hit;
-        }
-        if (fallback) { setError(false); onGo(fallback); return; }
-        setError(true);
-    };
-
-    return (
-        <div className="relative" title="Go to a grid cell, like D4">
-            <Grid3x3 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-            <Input
-                value={value}
-                onChange={e => { setValue(e.target.value); setError(false); if (!e.target.value) onClear(); }}
-                onKeyDown={e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') { setValue(''); onClear(); } }}
-                placeholder="Go to cell"
-                aria-label="Go to grid cell"
-                aria-invalid={error}
-                className={cn(TOOLBAR_BUTTON, 'w-[130px] pl-9 uppercase placeholder:normal-case', error && 'border-destructive')}
-            />
-            {error && (
-                <div className="absolute left-0 top-full mt-1 whitespace-nowrap rounded-md bg-background px-2 py-1 text-xs text-destructive shadow-sm border border-border">
-                    No cell with that name
-                </div>
-            )}
-        </div>
     );
 };
 
@@ -550,18 +456,12 @@ const MapControls: React.FC<{
     hasSites: boolean;
     showSiteBoundaries: boolean;
     onShowSiteBoundaries: (v: boolean) => void;
-    hasLandmarks: boolean;
-    showLandmarks: boolean;
-    onShowLandmarks: (v: boolean) => void;
-    hasGrid: boolean;
-    showGrid: boolean;
-    onShowGrid: (v: boolean) => void;
     onFit: () => void;
     isFullscreen: boolean;
     onToggleFullscreen: () => void;
     onZoomIn: () => void;
     onZoomOut: () => void;
-}> = ({ basemap, onBasemap, hasSites, showSiteBoundaries, onShowSiteBoundaries, hasLandmarks, showLandmarks, onShowLandmarks, hasGrid, showGrid, onShowGrid, onFit, isFullscreen, onToggleFullscreen, onZoomIn, onZoomOut }) => (
+}> = ({ basemap, onBasemap, hasSites, showSiteBoundaries, onShowSiteBoundaries, onFit, isFullscreen, onToggleFullscreen, onZoomIn, onZoomOut }) => (
     <div className="flex flex-col items-end gap-2">
         <div className={CONTROL_GROUP}>
             <Popover>
@@ -598,35 +498,9 @@ const MapControls: React.FC<{
                             <Switch checked={showSiteBoundaries} onCheckedChange={onShowSiteBoundaries} />
                         </label>
                     )}
-                    {hasLandmarks && (
-                        <label className="flex items-center justify-between gap-2 pt-3 border-t border-border cursor-pointer">
-                            <span className="text-sm text-foreground">Landmarks</span>
-                            <Switch checked={showLandmarks} onCheckedChange={onShowLandmarks} />
-                        </label>
-                    )}
-                    {hasGrid && (
-                        <label className="flex items-center justify-between gap-2 pt-3 border-t border-border cursor-pointer">
-                            <span className="text-sm text-foreground">Site grid</span>
-                            <Switch checked={showGrid} onCheckedChange={onShowGrid} />
-                        </label>
-                    )}
                 </PopoverContent>
             </Popover>
         </div>
-        {hasGrid && (
-            <div className={CONTROL_GROUP}>
-                <button
-                    type="button"
-                    onClick={() => onShowGrid(!showGrid)}
-                    className={cn(CONTROL_BUTTON, showGrid && 'bg-amber-50 text-amber-700 hover:bg-amber-100')}
-                    aria-pressed={showGrid}
-                    aria-label={showGrid ? 'Hide site grid' : 'Show site grid'}
-                    title={showGrid ? 'Hide site grid' : 'Show site grid'}
-                >
-                    <Grid3x3 className="w-[18px] h-[18px]" />
-                </button>
-            </div>
-        )}
         <div className={CONTROL_GROUP}>
             <button type="button" onClick={onFit} className={CONTROL_BUTTON} aria-label="Fit to project" title="Fit to project">
                 <Scan className="w-[18px] h-[18px]" />
@@ -662,9 +536,7 @@ const InterventionSidebar: React.FC<{
     onHidSearch: (v: string) => void;
     total: number;
     onCollapse: () => void;
-    // Grid cell name for an intervention, or null. Omitted when no site has a grid.
-    cellOf?: (intervention: MapIntervention) => string | null;
-}> = ({ interventions, selectedId, onSelect, hidSearch, onHidSearch, total, onCollapse, cellOf }) => {
+}> = ({ interventions, selectedId, onSelect, hidSearch, onHidSearch, total, onCollapse }) => {
     const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -761,15 +633,6 @@ const InterventionSidebar: React.FC<{
                                                 <span>trees</span>
                                             </span>
                                             {hasArea && <span>{resolveArea(i)}</span>}
-                                            {(() => {
-                                                const cell = cellOf?.(i);
-                                                return cell ? (
-                                                    <span className="flex items-center gap-1" title="Grid cell">
-                                                        <Grid3x3 className="h-3 w-3" />
-                                                        <span className="font-medium text-foreground/80">{cell}</span>
-                                                    </span>
-                                                ) : null;
-                                            })()}
                                         </div>
                                     </div>
                                 </div>
@@ -943,11 +806,9 @@ const InterventionPanel: React.FC<{
     isLoading?: boolean;
     projectUid: string;
     siteName?: string | null;
-    // Grid cell the intervention sits in, e.g. "D4", when its site has a grid.
-    gridCell?: string | null;
     onClose: () => void;
     onSelectTree: (tree: MapTree) => void;
-}> = ({ intervention, trees, isLoading = false, projectUid, siteName, gridCell, onClose, onSelectTree }) => {
+}> = ({ intervention, trees, isLoading = false, projectUid, siteName, onClose, onSelectTree }) => {
     // No "supporting donations" list here: which donations paid for a given
     // intervention is TTC's data, and TreeMapper deliberately keeps no
     // per-intervention donor read, so there is nothing truthful to show.
@@ -1038,18 +899,7 @@ const InterventionPanel: React.FC<{
                             {getInterventionLabel(intervention.type)}
                         </h2>
                     </div>
-                    {(siteName || gridCell) && (
-                        <div className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-                            {siteName && <span>{siteName}</span>}
-                            {siteName && gridCell && <span aria-hidden>·</span>}
-                            {gridCell && (
-                                <span className="inline-flex items-center gap-1" title="Grid cell">
-                                    <Grid3x3 className="w-3.5 h-3.5" />
-                                    Cell {gridCell}
-                                </span>
-                            )}
-                        </div>
-                    )}
+                    {siteName && <div className="text-[13px] text-muted-foreground">{siteName}</div>}
                     <div className="flex items-center gap-2">
                         <SyncStatus status={intervention.status} captureStatus={intervention.captureStatus} />
                         <span className="text-xs text-muted-foreground">
@@ -1690,19 +1540,11 @@ const ProjectMap: React.FC<{
     token: string;
     /** Optional overlay rendered at the map's top-right (e.g. the live-activity toggle). */
     mapTopRight?: React.ReactNode;
-    /** Owner/admin only: shows the add/edit/move/delete landmark controls. */
-    canManageLandmarks?: boolean;
-    /** Show only this site's interventions and frame the map on it (Sites page, full screen). */
-    focusSiteUid?: string | null;
-}> = ({ projectId, token, mapTopRight, canManageLandmarks = false, focusSiteUid = null }) => {
+}> = ({ projectId, token, mapTopRight }) => {
     const [interventions, setInterventions] = useState<MapIntervention[]>([]);
     const [trees, setTrees] = useState<MapTree[]>([]);
     const [sites, setSites] = useState<SiteFeatureCollection>({ type: 'FeatureCollection', features: [] });
-    const [sitesLoaded, setSitesLoaded] = useState(false);
     const [showSiteBoundaries, setShowSiteBoundaries] = useState(true);
-    // Site grids are on by default where an admin turned one on.
-    const [showGrid, setShowGrid] = useState(true);
-    const [gridHighlight, setGridHighlight] = useState<{ siteUid: string; label: string } | null>(null);
     const [basemap, setBasemap] = useState<BasemapKey>('satellite');
     const [selectedSiteId, setSelectedSiteId] = useState<number | null>(null);
     const [bounds, setBounds] = useState<ProjectMapBounds | null>(null);
@@ -1762,27 +1604,6 @@ const ProjectMap: React.FC<{
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<MapError | null>(null);
 
-    // Landmarks: named places (nursery, meeting point, school...), each a
-    // point or a drawn area. Owners/admins add one by clicking or drawing on
-    // the map.
-    const {
-        landmarks,
-        create: createLandmark,
-        update: updateLandmark,
-        remove: removeLandmark,
-    } = useLandmarks(projectId, token);
-    const [showLandmarks, setShowLandmarks] = useState(true);
-    const [selectedLandmarkUid, setSelectedLandmarkUid] = useState<string | null>(null);
-    // While set, map clicks place, move or draw a landmark instead of
-    // selecting features.
-    const [placing, setPlacing] = useState<LandmarkPlacing | null>(null);
-    // Corners of the area being drawn (open ring, no closing point).
-    const [draftCorners, setDraftCorners] = useState<LngLat[]>([]);
-    const [draftError, setDraftError] = useState<string | null>(null);
-    const drawingArea = placing?.mode === 'area' || placing?.mode === 'redraw';
-    const [landmarkForm, setLandmarkForm] = useState<LandmarkFormState | null>(null);
-    const [landmarkError, setLandmarkError] = useState<string | null>(null);
-
     const loadInterventions = useCallback(async () => {
         try {
             setIsLoading(true);
@@ -1812,8 +1633,6 @@ const ProjectMap: React.FC<{
         } catch (err) {
             // Boundaries are supplementary; never block the map on a sites failure.
             console.warn('Failed to load site boundaries:', err);
-        } finally {
-            setSitesLoaded(true);
         }
     }, [projectId, token]);
 
@@ -1845,22 +1664,7 @@ const ProjectMap: React.FC<{
 
     useEffect(() => { loadSites(); }, [loadSites]);
 
-    // Focused on one site: frame that site once, instead of the whole project.
-    // A site the map cannot draw (e.g. still pending review) falls back to the
-    // project frame below.
-    const focusSiteId = useMemo(
-        () => (focusSiteUid ? sites.features.find(s => s.properties.uid === focusSiteUid)?.id ?? null : null),
-        [focusSiteUid, sites.features],
-    );
-    const focusFramedRef = useRef(false);
     useEffect(() => {
-        if (!mapLoaded || focusSiteId == null || focusFramedRef.current) return;
-        focusFramedRef.current = true;
-        handleSelectSite(focusSiteId);
-    }, [mapLoaded, focusSiteId, handleSelectSite]);
-
-    useEffect(() => {
-        if (focusSiteUid && (!sitesLoaded || focusSiteId != null)) return;
         if (mapLoaded && bounds && interventions.length > 0) {
             try {
                 mapRef.current?.fitBounds(bounds.bounds, {
@@ -1870,36 +1674,30 @@ const ProjectMap: React.FC<{
                 });
             } catch { /* ignore */ }
         }
-    }, [mapLoaded, bounds, interventions.length, focusSiteUid, sitesLoaded, focusSiteId]);
-
-    // Interventions in scope: the whole project, or only the focused site.
-    const scopedInterventions = useMemo(
-        () => (focusSiteUid ? interventions.filter(i => i.siteUid === focusSiteUid) : interventions),
-        [interventions, focusSiteUid],
-    );
+    }, [mapLoaded, bounds, interventions.length]);
 
     // Interventions inside the date range (start date). The overview already
     // receives only public, approved interventions from the server.
     const datedInterventions = useMemo(() => {
-        if (!dateRange) return scopedInterventions;
+        if (!dateRange) return interventions;
         const from = dateRange.from.getTime();
         const to = dateRange.to.getTime();
-        return scopedInterventions.filter(i => {
+        return interventions.filter(i => {
             const t = new Date(i.interventionStartDate).getTime();
             return isFinite(t) && t >= from && t <= to;
         });
-    }, [scopedInterventions, dateRange]);
+    }, [interventions, dateRange]);
 
     // Legend rows: the types this project uses, most common first, counted
     // inside the date range.
     const typeCounts = useMemo(() => {
         const counts: Record<string, number> = {};
-        scopedInterventions.forEach(i => { counts[i.type] = 0; });
+        interventions.forEach(i => { counts[i.type] = 0; });
         datedInterventions.forEach(i => { counts[i.type] = (counts[i.type] ?? 0) + 1; });
         return Object.entries(counts)
             .map(([type, count]) => ({ type, count }))
             .sort((a, b) => b.count - a.count || getInterventionLabel(a.type).localeCompare(getInterventionLabel(b.type)));
-    }, [scopedInterventions, datedInterventions]);
+    }, [interventions, datedInterventions]);
 
     const toggleType = useCallback((type: string) => {
         setHiddenTypes(prev => {
@@ -1988,33 +1786,6 @@ const ProjectMap: React.FC<{
         .filter((l): l is { id: number; name: string; point: [number, number] } => !!l.point && !!l.name),
     [sites.features]);
 
-    const gridSites = useMemo<SiteWithGrid[]>(() => sites.features
-        .map(s => ({ uid: s.properties.uid, name: s.properties.name, grid: parseSiteGrid(s.properties.grid) }))
-        .filter((s): s is SiteWithGrid => !!s.grid?.enabled),
-    [sites.features]);
-    const selectedSiteUid = useMemo(
-        () => sites.features.find(s => s.id === selectedSiteId)?.properties.uid ?? null,
-        [sites.features, selectedSiteId],
-    );
-
-    // Grid cell name for a point, e.g. "D4", or null outside every grid.
-    const gridCellAt = useCallback((lng: number, lat: number): string | null => {
-        const hit = findCell(gridSites, lng, lat, selectedSiteUid);
-        return hit?.inSite ? hit.label : null;
-    }, [gridSites, selectedSiteUid]);
-
-    const goToGridCell = useCallback((hit: { siteUid: string; label: string; bounds: [number, number, number, number] }) => {
-        setShowGrid(true);
-        setGridHighlight({ siteUid: hit.siteUid, label: hit.label });
-        try {
-            mapRef.current?.fitBounds(hit.bounds, {
-                padding: { top: 120, bottom: 120, left: 120, right: 120 },
-                duration: 1000,
-                maxZoom: 17,
-            });
-        } catch { /* ignore */ }
-    }, []);
-
     const siteNameOf = useCallback((intervention: MapIntervention): string | null => {
         try {
             const pt = turf.point(getMarkerPosition(intervention));
@@ -2082,8 +1853,6 @@ const ProjectMap: React.FC<{
     const selectIntervention = useCallback((intervention: MapIntervention | null) => {
         const prevId = prevSelectedIdRef.current;
         const map = mapRef.current;
-        // The right pane shows one thing at a time.
-        setSelectedLandmarkUid(null);
         if (!intervention) {
             setMapState(s => ({ ...s, selectedInterventionId: null, selectedTreeId: null, showTreeDetails: false }));
             setTrees([]);
@@ -2133,117 +1902,14 @@ const ProjectMap: React.FC<{
         return () => clearTimeout(t);
     }, [polygonGeoJSON, pointGeoJSON, basemap, mapLoaded, mapState.selectedInterventionId]);
 
-    const selectLandmark = useCallback((landmark: Landmark) => {
-        selectIntervention(null);
-        setSelectedLandmarkUid(landmark.uid);
-        const box = landmarkBounds(landmark.location);
-        if (box) {
-            mapRef.current?.fitBounds(box, { padding: 80, maxZoom: 18, duration: 600 });
-            return;
-        }
-        const anchor = landmarkAnchor(landmark.location);
-        if (anchor) mapRef.current?.easeTo({ center: anchor, duration: 600 });
-    }, [selectIntervention]);
-
-    const startPlacing = useCallback((next: LandmarkPlacing | null) => {
-        setPlacing(next);
-        setDraftCorners([]);
-        setDraftError(null);
-    }, []);
-
-    // Close the drawn area: a new one opens the form, a redraw saves at once.
-    const finishArea = useCallback(() => {
-        if (!placing || (placing.mode !== 'area' && placing.mode !== 'redraw')) return;
-        if (draftCorners.length < MIN_AREA_CORNERS) {
-            setDraftError(`An area needs at least ${MIN_AREA_CORNERS} corners`);
-            return;
-        }
-        if (selfIntersects(draftCorners)) {
-            setDraftError('The edges cross. Undo a corner and try again.');
-            return;
-        }
-        const geometry = cornersToPolygon(draftCorners);
-        if (placing.mode === 'area') {
-            setLandmarkForm({ mode: 'create', geometry });
-        } else {
-            updateLandmark(placing.uid, { geometry })
-                .catch((err: unknown) => setLandmarkError(
-                    err instanceof Error ? err.message : 'Failed to redraw the landmark',
-                ));
-        }
-        startPlacing(null);
-    }, [placing, draftCorners, updateLandmark, startPlacing]);
-
-    const undoCorner = useCallback(() => {
-        setDraftCorners(c => c.slice(0, -1));
-        setDraftError(null);
-    }, []);
-
-    // Keyboard while placing: Escape leaves; while drawing an area, Enter
-    // finishes and Backspace removes the last corner.
-    useEffect(() => {
-        if (!placing) return;
-        const onKey = (e: KeyboardEvent) => {
-            const target = e.target as HTMLElement | null;
-            if (target?.closest('input, textarea, [contenteditable="true"]')) return;
-            if (e.key === 'Escape') startPlacing(null);
-            else if (drawingArea && e.key === 'Enter') { e.preventDefault(); finishArea(); }
-            else if (drawingArea && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); undoCorner(); }
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [placing, drawingArea, finishArea, undoCorner, startPlacing]);
-
     const handleMapLoad = useCallback(() => {
         setMapLoaded(true);
     }, []);
 
     const handleMapClick = useCallback((event: any) => {
-        // Placement mode captures the click instead of selecting features.
-        if (placing) {
-            const { lng, lat } = event.lngLat ?? {};
-            if (!isFinite(lng) || !isFinite(lat)) return;
-            if (placing.mode === 'area' || placing.mode === 'redraw') {
-                // A click on the first corner closes the shape.
-                const map = mapRef.current;
-                if (map && draftCorners.length >= MIN_AREA_CORNERS) {
-                    const first = map.project(draftCorners[0]);
-                    const dx = first.x - (event.point?.x ?? Infinity);
-                    const dy = first.y - (event.point?.y ?? Infinity);
-                    if (Math.hypot(dx, dy) <= CLOSE_AREA_PX) {
-                        finishArea();
-                        return;
-                    }
-                }
-                if (draftCorners.length >= MAX_AREA_CORNERS) {
-                    setDraftError(`An area can have at most ${MAX_AREA_CORNERS} corners`);
-                    return;
-                }
-                setDraftCorners(c => [...c, [lng, lat]]);
-                setDraftError(null);
-                return;
-            }
-            const point: GeoJSON.Point = { type: 'Point', coordinates: [lng, lat] };
-            if (placing.mode === 'point') {
-                setLandmarkForm({ mode: 'create', geometry: point });
-            } else {
-                updateLandmark(placing.uid, { geometry: point })
-                    .catch((err: unknown) => setLandmarkError(
-                        err instanceof Error ? err.message : 'Failed to move the landmark',
-                    ));
-            }
-            startPlacing(null);
-            return;
-        }
         const feature = event.features?.[0];
         if (!feature) return;
         const layerId = feature.layer?.id;
-        // Area landmark click: open its card.
-        if (layerId === LANDMARK_SHAPES_FILL_LAYER) {
-            const landmark = landmarks.find(l => l.uid === feature.properties?.landmarkUid);
-            if (landmark) selectLandmark(landmark);
-            return;
-        }
         // Sample tree click: open the tree detail and recenter on it.
         if (layerId === 'trees-points-circle') {
             const treeId = feature.properties?.id;
@@ -2266,7 +1932,7 @@ const ProjectMap: React.FC<{
         } else {
             selectIntervention(intervention);
         }
-    }, [interventions, trees, mapState.selectedInterventionId, selectIntervention, placing, updateLandmark, draftCorners, finishArea, startPlacing, landmarks, selectLandmark]);
+    }, [interventions, trees, mapState.selectedInterventionId, selectIntervention]);
 
     const handleMouseMove = useCallback((event: any) => {
         lastPointRef.current = { x: event.point?.x ?? 0, y: event.point?.y ?? 0 };
@@ -2487,11 +2153,7 @@ const ProjectMap: React.FC<{
     // Prefer the freshly fetched detail (richer: owner, resolved image) but fall
     // back to the bulk list item while the detail call is loading.
     const detailIntervention = detail?.intervention ?? selectedIntervention;
-    const selectedLandmark = useMemo(
-        () => landmarks.find(l => l.uid === selectedLandmarkUid) ?? null,
-        [landmarks, selectedLandmarkUid],
-    );
-    const rightPaneOpen = !!detailIntervention || !!selectedLandmark;
+    const rightPaneOpen = !!detailIntervention;
 
     // The right detail pane is a grid column, so opening/closing it changes the
     // map's span (and width). maplibre tracks size via ResizeObserver, but nudge
@@ -2604,13 +2266,12 @@ const ProjectMap: React.FC<{
                     onHidSearch={setHidSearch}
                     total={interventions.length}
                     onCollapse={() => toggleSidebar(false)}
-                    cellOf={gridSites.length > 0 ? (i) => { const [lng, lat] = getMarkerPosition(i); return gridCellAt(lng, lat); } : undefined}
                 />
             )}
 
             {/* Center: map */}
             <div
-                className={cn('relative h-full rounded-2xl overflow-hidden bg-muted', mapSpanClass(sidebarOpen, rightPaneOpen))}
+                className={cn('relative h-full rounded-2xl overflow-hidden bg-muted', mapSpanClass(sidebarOpen, !!detailIntervention))}
             >
             <Map
                 ref={mapRef}
@@ -2623,9 +2284,7 @@ const ProjectMap: React.FC<{
                 }}
                 style={MAP_CONTAINER_STYLE}
                 interactiveLayerIds={INTERACTIVE_LAYER_IDS}
-                cursor={placing ? 'crosshair' : hoverPointer ? 'pointer' : 'grab'}
-                // A double-click while drawing should not zoom the map.
-                doubleClickZoom={!drawingArea}
+                cursor={hoverPointer ? 'pointer' : 'grab'}
                 onClick={handleMapClick}
                 onMouseMove={handleMouseMove}
                 onMouseLeave={handleMouseLeave}
@@ -2640,10 +2299,6 @@ const ProjectMap: React.FC<{
                     pointGeoJSON={pointGeoJSON}
                     hasSelection={mapState.selectedInterventionId != null}
                 />
-
-                {showGrid && gridSites.length > 0 && (
-                    <SiteGridLayer sites={gridSites} highlight={gridHighlight} idPrefix="overview-grid" />
-                )}
 
                 {/* Pulsing ring on a selected point intervention */}
                 {selectedPulseGeoJSON.features.length > 0 && (
@@ -2693,7 +2348,7 @@ const ProjectMap: React.FC<{
                         <SiteLabel
                             name={l.name}
                             active={selectedSiteId === l.id}
-                            onClick={() => handleSelectSite(selectedSiteId === l.id && !focusSiteUid ? null : l.id)}
+                            onClick={() => handleSelectSite(selectedSiteId === l.id ? null : l.id)}
                         />
                     </Marker>
                 ))}
@@ -2704,27 +2359,6 @@ const ProjectMap: React.FC<{
                         <ClusterBubble cluster={c} onClick={() => expandCluster(c)} />
                     </Marker>
                 ))}
-
-                {/* Area landmarks: fill and outline, under the icons */}
-                {showLandmarks && (
-                    <LandmarkShapesLayer landmarks={landmarks} selectedUid={selectedLandmarkUid} />
-                )}
-
-                {/* The area being drawn */}
-                {drawingArea && (
-                    <LandmarkDraftLayer corners={draftCorners} invalid={selfIntersects(draftCorners)} />
-                )}
-
-                {/* Landmarks: DOM markers (few in number), toggled in the
-                    layers panel. Click opens the detail pane. */}
-                {showLandmarks && landmarks.length > 0 && (
-                    <LandmarkMarkers
-                        landmarks={landmarks}
-                        selectedUid={selectedLandmarkUid}
-                        onSelect={selectLandmark}
-                        interactive={!placing}
-                    />
-                )}
 
                 <ScaleControl position="bottom-left" unit="metric" />
             </Map>
@@ -2777,59 +2411,12 @@ const ProjectMap: React.FC<{
                             <span className="tabular-nums">{formatNum(filteredInterventions.length)}</span>
                         </Button>
                     )}
-                    {!focusSiteUid && (
-                        <SiteSelect
-                            sites={sites.features}
-                            selectedSiteId={selectedSiteId}
-                            onSelectSite={handleSelectSite}
-                        />
-                    )}
-                    <GridCellSearch
-                        gridSites={gridSites}
-                        preferSiteUid={selectedSiteUid}
-                        onGo={goToGridCell}
-                        onClear={() => setGridHighlight(null)}
+                    <SiteSelect
+                        sites={sites.features}
+                        selectedSiteId={selectedSiteId}
+                        onSelectSite={handleSelectSite}
                     />
                     <DateFilter range={dateRange} onChange={setDateRange} />
-                    {canManageLandmarks && !placing && (
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button variant="outline" className={cn(TOOLBAR_BUTTON, 'gap-2 px-3')}>
-                                    <MapPin className="w-4 h-4 text-muted-foreground" />
-                                    Add landmark
-                                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="w-56">
-                                <DropdownMenuItem
-                                    onSelect={() => {
-                                        selectIntervention(null);
-                                        startPlacing({ mode: 'point' });
-                                    }}
-                                    className="items-start gap-2.5 py-2"
-                                >
-                                    <MapPin className="w-4 h-4 mt-0.5" />
-                                    <span className="grid gap-0.5">
-                                        <span className="text-sm">Point</span>
-                                        <span className="text-xs text-muted-foreground">One spot, like a school</span>
-                                    </span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onSelect={() => {
-                                        selectIntervention(null);
-                                        startPlacing({ mode: 'area' });
-                                    }}
-                                    className="items-start gap-2.5 py-2"
-                                >
-                                    <Pentagon className="w-4 h-4 mt-0.5" />
-                                    <span className="grid gap-0.5">
-                                        <span className="text-sm">Area</span>
-                                        <span className="text-xs text-muted-foreground">Draw a shape, like a nursery plot</span>
-                                    </span>
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    )}
                 </div>
                 <div className="flex-1 min-h-0 flex items-start">
                     <div className="pointer-events-auto max-h-full overflow-y-auto rounded-[10px]">
@@ -2848,74 +2435,6 @@ const ProjectMap: React.FC<{
                 </div>
             </div>
 
-            {/* Placement hint: shown while a click will place, move or draw a landmark */}
-            {placing && (
-                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5">
-                    <div className="flex items-center gap-1.5 bg-popover text-popover-foreground border border-border rounded-full shadow-lg pl-4 pr-1.5 py-1.5">
-                        <span className="text-sm whitespace-nowrap">
-                            {placing.mode === 'point' && 'Click the map to place the landmark'}
-                            {placing.mode === 'move' && 'Click the map to move the landmark'}
-                            {drawingArea && (draftCorners.length < MIN_AREA_CORNERS
-                                ? `Click to add corners (${draftCorners.length}/${MIN_AREA_CORNERS})`
-                                : 'Click the first corner or press Enter to finish')}
-                        </span>
-                        {drawingArea && (
-                            <>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={undoCorner}
-                                    disabled={draftCorners.length === 0}
-                                    className="rounded-full text-muted-foreground"
-                                    title="Undo last corner (Backspace)"
-                                >
-                                    <Undo2 className="w-3.5 h-3.5" />
-                                </Button>
-                                <Button
-                                    size="xs"
-                                    onClick={finishArea}
-                                    disabled={draftCorners.length < MIN_AREA_CORNERS}
-                                    className="rounded-full"
-                                >
-                                    Finish
-                                </Button>
-                            </>
-                        )}
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={() => startPlacing(null)}
-                            className="rounded-full text-muted-foreground"
-                            title="Cancel (Esc)"
-                        >
-                            <X className="w-3.5 h-3.5" />
-                        </Button>
-                    </div>
-                    {draftError && (
-                        <div className="flex items-center gap-1.5 bg-popover text-popover-foreground border border-destructive/30 rounded-full shadow-lg px-3 py-1">
-                            <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                            <span className="text-xs">{draftError}</span>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* Landmark action errors (e.g. a failed move) */}
-            {landmarkError && (
-                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-popover text-popover-foreground border border-destructive/30 rounded-lg shadow-lg px-3 py-2">
-                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-                    <span className="text-sm">{landmarkError}</span>
-                    <button
-                        type="button"
-                        onClick={() => setLandmarkError(null)}
-                        className="text-muted-foreground hover:text-foreground"
-                        aria-label="Dismiss"
-                    >
-                        <X className="w-3.5 h-3.5" />
-                    </button>
-                </div>
-            )}
-
             {/* Top-right overlay slot (e.g. live-activity toggle) */}
             {mapTopRight && (
                 <div className="absolute top-3 right-3 z-20">
@@ -2931,12 +2450,6 @@ const ProjectMap: React.FC<{
                     hasSites={sites.features.length > 0}
                     showSiteBoundaries={showSiteBoundaries}
                     onShowSiteBoundaries={setShowSiteBoundaries}
-                    hasLandmarks={landmarks.length > 0}
-                    showLandmarks={showLandmarks}
-                    onShowLandmarks={setShowLandmarks}
-                    hasGrid={gridSites.length > 0}
-                    showGrid={showGrid}
-                    onShowGrid={setShowGrid}
                     onFit={() => (selectedSiteId != null ? handleSelectSite(selectedSiteId) : fitProject())}
                     isFullscreen={isFullscreen}
                     onToggleFullscreen={toggleFullscreen}
@@ -2949,31 +2462,13 @@ const ProjectMap: React.FC<{
             {/* Right: detail pane (a 1-col grid cell, shown when something is
                 selected). Drills intervention -> tree -> records in place; the
                 map's col-span shrinks to make room. */}
-            {rightPaneOpen && (
+            {detailIntervention && (
                 <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     className="col-span-1 h-full bg-card text-card-foreground border border-border rounded-2xl overflow-hidden flex flex-col"
                 >
-                    {selectedLandmark ? (
-                        <LandmarkPanel
-                            key={selectedLandmark.uid}
-                            landmark={selectedLandmark}
-                            gridCell={(() => { const a = landmarkAnchor(selectedLandmark.location); return a ? gridCellAt(a[0], a[1]) : null; })()}
-                            canManage={canManageLandmarks}
-                            onClose={() => setSelectedLandmarkUid(null)}
-                            onEdit={() => setLandmarkForm({ mode: 'edit', landmark: selectedLandmark })}
-                            onReshape={() => startPlacing(
-                                selectedLandmark.location.type === 'Polygon'
-                                    ? { mode: 'redraw', uid: selectedLandmark.uid }
-                                    : { mode: 'move', uid: selectedLandmark.uid },
-                            )}
-                            onDelete={async () => {
-                                await removeLandmark(selectedLandmark.uid);
-                                setSelectedLandmarkUid(null);
-                            }}
-                        />
-                    ) : selectedTree && mapState.showTreeDetails ? (
+                    {selectedTree && mapState.showTreeDetails ? (
                         <TreeTooltip
                             key={selectedTree.id}
                             tree={selectedTree}
@@ -2986,14 +2481,13 @@ const ProjectMap: React.FC<{
                                 setMapState(prev => ({ ...prev, selectedTreeId: null, showTreeDetails: false }));
                             }}
                         />
-                    ) : detailIntervention ? (
+                    ) : (
                         <InterventionPanel
                             intervention={detailIntervention}
                             trees={detail?.trees ?? trees}
                             isLoading={isLoadingDetail}
                             projectUid={projectId}
                             siteName={siteNameOf(detailIntervention)}
-                            gridCell={(() => { const [lng, lat] = getMarkerPosition(detailIntervention); return gridCellAt(lng, lat); })()}
                             onClose={() => selectIntervention(null)}
                             onSelectTree={(tree) => {
                                 setMapState(prev => ({ ...prev, selectedTreeId: tree.id, showTreeDetails: true }));
@@ -3004,29 +2498,9 @@ const ProjectMap: React.FC<{
                                 }
                             }}
                         />
-                    ) : null}
+                    )}
                 </motion.div>
             )}
-
-            {/* Create / edit landmark form */}
-            <LandmarkFormDialog
-                state={landmarkForm}
-                onClose={() => setLandmarkForm(null)}
-                onSubmit={async (values: LandmarkFormValues) => {
-                    if (!landmarkForm) return;
-                    if (landmarkForm.mode === 'create') {
-                        const created = await createLandmark({
-                            ...values,
-                            geometry: landmarkForm.geometry,
-                        });
-                        setLandmarkForm(null);
-                        setSelectedLandmarkUid(created.uid);
-                    } else {
-                        await updateLandmark(landmarkForm.landmark.uid, values);
-                        setLandmarkForm(null);
-                    }
-                }}
-            />
         </div>
     );
 };

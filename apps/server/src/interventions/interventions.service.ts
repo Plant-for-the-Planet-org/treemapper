@@ -3213,9 +3213,6 @@ async interventionEdit(
             totalSampleTreeCount: intervention.totalSampleTreeCount,
             description: intervention.description,
             image: intervention.image,
-            // Lets the web map show one site's interventions (Sites page, full
-            // screen) without a second endpoint.
-            siteUid: sql<string | null>`(SELECT s.uid FROM site s WHERE s.id = ${intervention.siteId})`,
           })
           .from(intervention)
           .where(

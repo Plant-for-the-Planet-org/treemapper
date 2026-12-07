@@ -1,49 +1,15 @@
-import React, { useEffect, useState } from 'react'
-import { useDispatch, useSelector } from 'react-redux'
-import { useRealm } from '@realm/react'
+import React from 'react'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import BottomTabStack from './BottomTabStack'
 import Screens from 'src/screens'
 import { RootStackParamList } from 'src/types/type/navigation.type'
-import { RootState } from 'src/store'
-import { markOnboardingSeen } from 'src/store/slice/appStateSlice'
-import { RealmSchema } from 'src/types/enum/db.enum'
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
-/**
- * Onboarding is for fresh installs only. An install that is signed in or
- * already holds field data is an existing user who just updated the app, so
- * they skip it and are marked as having seen it. Decided once at mount, so a
- * sign-in mid-session never swaps the first screen under them.
- */
-const useShowOnboarding = () => {
-  const realm = useRealm()
-  const dispatch = useDispatch()
-  // Older installs rehydrate without this field, hence the fallback.
-  const seen = useSelector((state: RootState) => state.appState.onboardingSeen ?? false)
-  const isLoggedIn = useSelector((state: RootState) => state.appState.isLoggedIn)
-  const [show] = useState(() => {
-    if (seen) return false
-    if (isLoggedIn) return false
-    return realm.objects(RealmSchema.Intervention).length === 0
-  })
-
-  useEffect(() => {
-    if (!seen && !show) dispatch(markOnboardingSeen())
-  }, [seen, show, dispatch])
-
-  return show
-}
-
 const RootNavigator = () => {
-  const showOnboarding = useShowOnboarding()
   return (
-    <Stack.Navigator
-      screenOptions={{ headerShown: false }}
-      initialRouteName={showOnboarding ? 'Onboarding' : 'Home'}>
+    <Stack.Navigator screenOptions={{ headerShown: false }} initialRouteName='Home'>
       <Stack.Screen name="Home" component={BottomTabStack} />
-      <Stack.Screen name="Onboarding" component={Screens.Onboarding} options={{ gestureEnabled: false }} />
       <Stack.Screen name="TakePicture" component={Screens.TakePicture} />
       <Stack.Screen name="PolygonMarker" component={Screens.PolygonMarker} />
       <Stack.Screen name="ManageSpecies" component={Screens.ManageSpecies} />
@@ -104,10 +70,6 @@ const RootNavigator = () => {
       <Stack.Screen name="FormDetail" component={Screens.FormDetail} />
       <Stack.Screen name="LegacyForms" component={Screens.LegacyForms} />
       <Stack.Screen name="LegacyFormSync" component={Screens.LegacyFormSync} />
-      <Stack.Screen name="Patrols" component={Screens.Patrols} />
-      <Stack.Screen name="ActivePatrol" component={Screens.ActivePatrol} />
-      <Stack.Screen name="PatrolPhoto" component={Screens.PatrolPhoto} />
-      <Stack.Screen name="PatrolDetail" component={Screens.PatrolDetail} />
       <Stack.Screen
         name="HomeSideDrawer"
         component={Screens.HomeSideDrawer}
