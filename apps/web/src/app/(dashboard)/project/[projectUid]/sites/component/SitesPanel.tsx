@@ -80,6 +80,7 @@ export const SitesPanel = ({
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground/60" size={14} />
           <Input
             placeholder="Search sites..."
+            aria-label="Search sites"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-8 h-8 text-xs"
