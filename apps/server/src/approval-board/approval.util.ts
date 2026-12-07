@@ -76,7 +76,7 @@ export function publishedInterventionFilter(): SQL | undefined {
 /**
  * Published, and actually done: planned interventions (status 'planning')
  * are left out. Use this for anything that counts or publishes work, such as
- * KPIs. A plan is an intention, so it
+ * KPIs, the Impact Page and the external feed. A plan is an intention, so it
  * must not add trees to a total. The team's own project map still uses
  * publishedInterventionFilter so planners can see their plans.
  */

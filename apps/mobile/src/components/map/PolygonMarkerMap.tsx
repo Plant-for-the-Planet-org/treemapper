@@ -55,6 +55,7 @@ import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { useGuideSignal } from 'src/guide/guideStore'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -154,6 +155,7 @@ const PolygonMarkerMap = (props: Props) => {
 
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
   // The map follows the walker so each corner can be marked where they stand,
   // without pressing locate first. A pan ends it; the locate button resumes it.
   const followUser = useFollowUser(cameraRef)
@@ -409,7 +411,7 @@ const PolygonMarkerMap = (props: Props) => {
     }
     // After the close-loop question on purpose: closing on corner A reuses a
     // corner that was already checked.
-    await addCoordinate(corner, fix)
+    await water.guard(corner, () => addCoordinate(corner, fix))
   }
 
 
@@ -665,7 +667,7 @@ const PolygonMarkerMap = (props: Props) => {
       showToast("Please click on your location")
       return
     }
-    await savePointLocation(point.coords, point.fix)
+    await water.guard(point.coords, () => savePointLocation(point.coords, point.fix))
   }
 
   const savePointLocation = async (centerCoordinates: number[], fix: CornerFix) => {
@@ -921,6 +923,7 @@ const PolygonMarkerMap = (props: Props) => {
       }
       {!isTracking && <UserlocationMarker high={coordinates.length === 0 && intervention_key === 'multi-tree-registration'} stopAutoFocus={true} active={followUser.following} onLocate={() => setRecenterRequest(n => n + 1)} />
       }
+      {water.modal}
       <AlertModal
         visible={closeLoopModal}
         heading={"Back at corner A"}

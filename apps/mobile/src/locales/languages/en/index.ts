@@ -24,6 +24,9 @@ import Other from './user/other.json'
 import Tour from './user/tour.json'
 import Analytics from './user/analytics.json'
 import SimpleMode from './user/simpleMode.json'
+import Onboarding from './user/onboarding.json'
+import Patrol from './user/patrol.json'
+import SiteGrid from './user/siteGrid.json'
 import OfflineMaps from './user/offlineMaps.json'
 export default {
   ...WelcomeScreen,
@@ -52,5 +55,8 @@ export default {
   ...Tour,
   ...Analytics,
   ...SimpleMode,
+  ...Onboarding,
+  ...Patrol,
+  ...SiteGrid,
   ...OfflineMaps,
 };

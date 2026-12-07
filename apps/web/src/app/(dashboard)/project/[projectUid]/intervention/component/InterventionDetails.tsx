@@ -17,7 +17,8 @@ import {
   CloudCheck,
   MapPin,
   Satellite,
-  Loader2
+  Loader2,
+  Grid3x3,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { deleteIntervention, editIntervention } from '@shared-core/fetchApi/api.fetch';
@@ -41,13 +42,13 @@ import SatelliteCountModal from './SatelliteCountModal';
 import { InterventionMetadata } from './InterventionMetadata';
 import { useSatelliteCount } from '@/lib/satellite-count/useSatelliteCount';
 import { extractPolygon } from '@/lib/satellite-count/mercator';
+import { SATELLITE_COUNT_ENABLED } from '@/lib/satellite-count/api';
 
-// Satellite Count is off in the UI. The feature is complete and still wired up
-// below, but it talks to the tree-count analysis service
-// (NEXT_PUBLIC_TREE_ANALYSIS_API_URL) which is not deployed, and a reviewed
-// count is only saved to the browser's localStorage. Flip this to true to bring
-// the button, the status line and the modal back; nothing else needs changing.
-const SHOW_SATELLITE_COUNT = false;
+// Satellite Count needs the tree-count analysis service (treemapper-analysis),
+// so it only shows where NEXT_PUBLIC_SATELLITE_COUNT_ENABLED is true. A reviewed
+// count is saved on the server (intervention_satellite_count) and kept apart
+// from the intervention's own tree count.
+const SHOW_SATELLITE_COUNT = SATELLITE_COUNT_ENABLED;
 
 interface Site {
   id: string | number;
@@ -155,6 +156,8 @@ interface InterventionDetailsProps {
   selectedProjectDetails: ProjectDetails;
   sites?: Site[];
   onBack?: () => void;
+  // Grid cell the intervention sits in, e.g. "D4", when its site has a grid.
+  gridCell?: string | null;
 }
 
 // Reusable collapsible card section (Species / Sample Trees / Technical).
@@ -199,7 +202,8 @@ export const InterventionDetails = ({
   userDetails,
   selectedProjectDetails,
   sites = [],
-  onBack
+  onBack,
+  gridCell,
 }: InterventionDetailsProps) => {
   const [showLocationDialog, setShowLocationDialog] = useState(false);
   const [showImageDialog, setShowImageDialog] = useState(false);
@@ -224,7 +228,7 @@ export const InterventionDetails = ({
   // Satellite count: needs a polygon; the job is tracked in the background so
   // the user can close the modal while the backend is counting.
   const hasPolygon = useMemo(() => !!extractPolygon(intervention.originalGeometry), [intervention.originalGeometry]);
-  const satellite = useSatelliteCount(intervention.uid, () => {
+  const satellite = useSatelliteCount(intervention.uid, selectedProject, () => {
     if (SHOW_SATELLITE_COUNT && !showSatelliteCount) {
       toast.success(`Satellite count for ${intervention.hid} is ready to review`, {
         onClick: () => setShowSatelliteCount(true),
@@ -371,7 +375,7 @@ export const InterventionDetails = ({
                   <><CloudAlert className="h-3 w-3" /> Not synced</>
                 )}
               </Badge>
-              {SHOW_SATELLITE_COUNT && hasPolygon && (
+              {SHOW_SATELLITE_COUNT && hasPolygon && canManage && (
                 <Button variant="outline" size="sm" onClick={() => setShowSatelliteCount(true)}>
                   {satelliteRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Satellite className="h-4 w-4" />}
                   Satellite Count
@@ -421,8 +425,10 @@ export const InterventionDetails = ({
               <button
                 type="button"
                 onClick={() => setShowSatelliteCount(true)}
-                className="flex items-center gap-1.5 hover:underline underline-offset-4"
-                title="Open satellite count"
+                // saving is owner/admin only, so others see the count but cannot open the editor
+                disabled={!canManage}
+                className="flex items-center gap-1.5 enabled:hover:underline underline-offset-4 disabled:cursor-default"
+                title={canManage ? 'Open satellite count' : 'Satellite count'}
               >
                 <Satellite className="h-4 w-4 text-muted-foreground" />
                 {satelliteReady ? (
@@ -457,6 +463,12 @@ export const InterventionDetails = ({
                   <span className={cn('truncate', !intervention.site && 'text-muted-foreground')}>
                     {intervention.site?.name || 'Not assigned'}
                   </span>
+                  {gridCell && (
+                    <span className="flex items-center gap-1 shrink-0 text-muted-foreground" title="Grid cell">
+                      <Grid3x3 className="h-3.5 w-3.5" />
+                      Cell <span className="font-medium text-foreground">{gridCell}</span>
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -656,7 +668,7 @@ export const InterventionDetails = ({
       </Dialog>
 
       {/* Satellite Count */}
-      {SHOW_SATELLITE_COUNT && hasPolygon && (
+      {SHOW_SATELLITE_COUNT && hasPolygon && canManage && (
         <SatelliteCountModal
           open={showSatelliteCount}
           onOpenChange={setShowSatelliteCount}

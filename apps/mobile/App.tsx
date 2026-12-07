@@ -1,4 +1,6 @@
 import 'src/utils/initializeServices'
+// Defines the background location task. Must load before the app renders.
+import 'src/patrol/patrolTracking'
 import React, { useEffect } from 'react'
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native'
 import { PostHogProvider } from 'posthog-react-native'

@@ -22,6 +22,8 @@ import CommonStrings from './user/commonData.json'
 import Plots from './monitoringPlots/plots.json'
 import Other from './user/other.json'
 import SimpleMode from './user/simpleMode.json'
+import Onboarding from './user/onboarding.json'
+import SiteGrid from './user/siteGrid.json'
 import OfflineMaps from './user/offlineMaps.json'
 export default {
   ...WelcomeScreen,
@@ -48,5 +50,7 @@ export default {
   ...Plots,
   ...Other,
   ...SimpleMode,
+  ...Onboarding,
+  ...SiteGrid,
   ...OfflineMaps,
 };

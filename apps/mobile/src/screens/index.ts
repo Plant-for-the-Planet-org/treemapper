@@ -45,6 +45,7 @@ import DeleteAccount from './DeleteAccount'
 import CreateProjectScreen from './CreateProject'
 import GuideView from './GuideView'
 import GuidedToursView from './GuidedToursView'
+import OnboardingView from './OnboardingView'
 import NotificationView from './NotificationView'
 import NotificationDetailView from './NotificationDetailView'
 import LanguageSettingsView from './LanguageSettingsView'
@@ -55,6 +56,10 @@ import FormsView from './FormsView'
 import FormDetailView from './FormDetailView'
 import LegacyFormsView from './LegacyFormsView'
 import LegacyFormSyncView from './LegacyFormSyncView'
+import PatrolsView from './PatrolsView'
+import ActivePatrolView from './ActivePatrolView'
+import PatrolPhotoView from './PatrolPhotoView'
+import PatrolDetailView from './PatrolDetailView'
 
 export default {
   HomeMapView: HomeMapView,
@@ -108,6 +113,7 @@ export default {
   CreateProject:CreateProjectScreen,
   Guide: GuideView,
   GuidedTours: GuidedToursView,
+  Onboarding: OnboardingView,
   Notification: NotificationView,
   NotificationDetail: NotificationDetailView,
   Language: LanguageSettingsView,
@@ -118,4 +124,8 @@ export default {
   FormDetail: FormDetailView,
   LegacyForms: LegacyFormsView,
   LegacyFormSync: LegacyFormSyncView,
+  Patrols: PatrolsView,
+  ActivePatrol: ActivePatrolView,
+  PatrolPhoto: PatrolPhotoView,
+  PatrolDetail: PatrolDetailView,
 }

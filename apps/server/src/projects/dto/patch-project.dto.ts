@@ -19,11 +19,13 @@ import { ApprovalSettingsDto } from './update-project.dto';
  * Body of PATCH /projects/:id.
  *
  * The route used to take `any`. Two things went wrong with that:
- * - `slug` was unchecked, so it could be set to another project's uid. A
- *   slug now has the slug shape, and project uids contain `_`, so the two
- *   can never meet.
- * - `metadata` replaced the whole column, wiping every setting stored in it.
- *   It is not accepted here any more, and nothing in the web sends it.
+ * - `slug` was unchecked, so it could be set to another project's uid. The
+ *   Impact Page resolves `/p/<slug or uid>`, so that took over another
+ *   project's public address. A slug now has the slug shape, and project
+ *   uids contain `_`, so the two can never meet.
+ * - `metadata` replaced the whole column, wiping Impact Page settings and the
+ *   external feed switch. It is not accepted here any more; those settings
+ *   have their own routes, and nothing in the web sends it.
  *
  * Fields mirror what `prepareUpdateData` handles and what the web sends;
  * unknown fields are refused by the global ValidationPipe.
@@ -91,6 +93,9 @@ export class PatchProjectDto {
 
   @IsOptional() @IsBoolean()
   apiEnabled?: boolean;
+
+  @IsOptional() @IsBoolean()
+  externalApiEnabled?: boolean;
 
   @IsOptional() @IsObject()
   originalGeometry?: Record<string, any>;

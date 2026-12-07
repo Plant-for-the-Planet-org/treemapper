@@ -1,3 +1,4 @@
+import { SiteGridConfig, parseSiteGrid } from '../sites/site-grid';
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 // import { sites, projects, users, projectMembers, scientificSpecies, interventions, trees, images, projectSpecies } from '../database/schema'; // Adjust import path as needed
@@ -1069,6 +1070,15 @@ export class MobileService {
         return acc;
       }, {} as Record<number, SiteResponse[]>);
 
+      const siteGridsByProject: Record<number, Record<string, SiteGridConfig>> = {};
+      for (const siteRecord of allSites) {
+        const grid = parseSiteGrid((siteRecord.metadata as any)?.grid);
+        if (!grid?.enabled) continue;
+        const visible = (filteredSitesByProject[siteRecord.projectId] || []).some((s) => s.id === siteRecord.uid);
+        if (!visible) continue;
+        (siteGridsByProject[siteRecord.projectId] ??= {})[siteRecord.uid] = grid;
+      }
+
       // Rest of your mapping logic remains the same...
       const response: any[] = userProjects.map(({ project: proj, projectMember: pm }) => ({
         id: proj.uid,
@@ -1131,7 +1141,11 @@ export class MobileService {
           paymentDefaults: '',
           minTreeCount: '',
           revisionPeriodicityLevel: '',
-          sites: filteredSitesByProject[proj.id] || []
+          sites: filteredSitesByProject[proj.id] || [],
+          // Site uid -> grid, for sites whose grid is on. Kept out of each site
+          // object on purpose: older app builds spread a site straight into a
+          // Realm object, and an unknown key there would break their sync.
+          siteGrids: siteGridsByProject[proj.id] || {},
         }
       }))
 

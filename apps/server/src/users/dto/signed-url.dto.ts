@@ -14,6 +14,8 @@ export const UPLOAD_FOLDERS = [
   'profile',
   'species',
   'feedback',
+  'patrol',
+  'landmark',
 ] as const;
 
 export class CreatePresignedUrlDto {

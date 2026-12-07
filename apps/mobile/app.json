@@ -41,7 +41,7 @@
             "targetSdkVersion": 36
           },
           "ios": {
-            "deploymentTarget": "15.1"
+            "deploymentTarget": "15.5"
           }
         }
       ],
@@ -54,7 +54,10 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "We need access to location to be able to register trees on planted location."
+          "locationAlwaysAndWhenInUsePermission": "We need access to location to be able to register trees on planted location and to record the route of a patrol.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [
@@ -123,11 +126,12 @@
       "infoPlist": {
         "NSCameraUsageDescription": "To take pictures of the trees you have planted, please allow access to your camera.",
         "NSFaceIDUsageDescription": "Allows App to use Face ID for a simpler sign in.",
-        "NSLocationWhenInUseUsageDescription": "We need access to precise location to be able to register trees.",
+        "NSLocationWhenInUseUsageDescription": "We need access to precise location to be able to register trees and to record the route of a patrol, also while the phone is locked.",
         "ITSAppUsesNonExemptEncryption": false,
         "LSMinimumSystemVersion": "12.0",
         "UIBackgroundModes": [
-          "remote-notification"
+          "remote-notification",
+          "location"
         ],
         "UISupportedInterfaceOrientations~ipad": [
           "UIInterfaceOrientationPortrait",
