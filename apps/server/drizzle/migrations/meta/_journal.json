@@ -85,13 +85,6 @@
       "when": 1792123486469,
       "tag": "0011_tricky_jasper_sitwell",
       "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "7",
-      "when": 1796189429989,
-      "tag": "0012_mute_peter_parker",
-      "breakpoints": true
     }
   ]
 }
