@@ -351,7 +351,7 @@ export default function GeoJSONUpload({
             getStatusColor()
           )}
         >
-          <input {...getInputProps()} />
+          <input {...getInputProps({ 'aria-label': 'Upload location file' })} />
 
           <div className="space-y-3">
             <div className="flex justify-center">{getStatusIcon()}</div>

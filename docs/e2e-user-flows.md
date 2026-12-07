@@ -79,6 +79,12 @@ recording a single tree from the list's top bar, validation, a failed save and
 "Try Again", the observer gate, planning mode, an unknown species, and a multi
 tree polygon from a GeoJSON file. See [F4](#f4-record-a-single-tree-intervention).
 
+`apps/web/e2e/mocked/specs/sites.spec.ts` covers F6 in Layer 1: creating a
+site from a GeoJSON or KML file, refused and broken files, a failed create,
+editing the name or the geometry, granting site access, the list's search,
+filter and sort, and the contributor gate. See
+[F6](#f6-create-and-edit-a-site-from-a-file).
+
 Tests 2 to 5 in [e2e-testing-plan.md, "First five
 tests"](./e2e-testing-plan.md#first-five-tests) map to F1, F2, the legacy
 links part of F2, and F10 here. Tests 3 and 4 (F2) are written. Test 2 (F1) has
@@ -176,7 +182,7 @@ Build these once, in the order the flows need them.
 | A second workspace with a project in it (not yet; only the cross-workspace switch needs it) | `e2e/mocked/mocks/session.ts` | F2 scenario 3 |
 | Overview mocks: KPIs, recent additions, map data (**done**: `mockOverview(api)`, any project uid) | `e2e/mocked/mocks/overview.ts` | F1, F2 |
 | A pending invite and its status mock (**done**: `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
-| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; interventions and members not yet) | `e2e/mocked/mocks/*.ts` (`interventions.ts`) | F4 to F9 |
+| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions and project members not yet) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`) | F4 to F9 |
 | A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL)`, `mockPresign(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
 | Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; F4 builds its GeoJSON in the spec, see F4) | `e2e/mocked/files/`, or a buffer passed to `setInputFiles` (made up, never real coordinates of a real project) | F4, F6, F7 |
 | `page.clock` for the 5s retry loop, the 2s post-success timers and the 30s overview poll | in the spec | F3, F8 |
@@ -712,12 +718,54 @@ Scenario 8 in the strategy doc; it fits the mocked layer.
 
 **Edge cases**
 
-- Save fails with 403: the UI still shows the new name (see Bugs; write it as
-  `test.fail()` or skip until fixed).
+- Save fails with 403: the UI still shows the new name. Reviewed and judged
+  not a bug (2026-12-03), so there is no test for it.
 - Contributor: no "Add Site" in the top bar, but `/newsite` by URL still works.
 
 **Prerequisites:** Polygon GeoJSON, KML and Point GeoJSON in
 `e2e/mocked/files/`, a site and member data builder.
+
+**Status** (Layer 1 in `mocked/specs/sites.spec.ts`, mocks in
+`mocked/mocks/sites.ts`; no Layer 2 yet, see below)
+
+| Scenario | Layer 1 (mocked) |
+|---|---|
+| 1. Happy path with GeoJSON | **Done**, from the top bar's "Add Site". Checks the exact body (the server DTO forbids unknown fields), the chosen status, the toast, the return to the list, and that the refetched list shows the new site |
+| 2. Same with KML | **Done**. The geometry is compared with `toEqual`, so any altitude fails it |
+| 3. A Point file | **Done** |
+| 4. A broken JSON file | **Done**, plus "Try Again" then a good file |
+| 5. Edit name | **Done**. The body is exactly `{ name, description }`. A long description cut to two sentences is **done** as `test.fail()` (#1159) |
+| 6. Site access grant | **Done**. One grant call with `{ memberUid }`, a list refetch, and the member moves to "Has Access" |
+| 7. Sites list filters | **Done**: search, status filter, sort by area both ways, newest first by default |
+| Extra: a failed create | **Done**. The server sends a 201 with `statusCode: 500` in the body; the toast shows and the form keeps its values |
+| Extra: a new file while editing | **Done**. The `PUT` body carries `geoJSON` |
+| Edge: contributor | **Done** for "no Add Site". `/newsite` by URL is not tested: the server lets a contributor with the `add_site` extra permission create a site, so the intended UI is unclear |
+| Edge: save fails with 403, UI keeps the new name | Not tested: reviewed and judged not a bug |
+
+Not covered: drawing on the map, revoke access, the TTC sync buttons
+(platform workspace only), and the area limit (`maxAreaHa` is never read).
+
+**Layer 2:** worth one test later (create from a GeoJSON file and read it
+back), but there is no site delete route, so each run leaves a site behind,
+and a project in `platform-projects` with `OLD_BACKEND_URL` set pushes the new
+site to TTC. Settle cleanup before writing it.
+
+What writing it taught, for later flows:
+
+- **StrictMode doubles list loads in dev.** The sites page fetches its list
+  twice on mount under `npm run dev`, but once in the CI build. Never assert an
+  exact count of a page's load calls. Count from just before the action, or
+  prove the refetch by what the list shows.
+- **`router.back()` leaves the app on a deep link.** The new site page goes
+  back after a save. Opened by URL, as most tests do, that lands on a blank
+  page and the toast is gone. Start from the list when a test needs what comes
+  after the save.
+- **A server error can arrive as a 201.** `createSite` catches its errors and
+  returns them as the body. Mock it with `rawResponse({ status: 201, ... })`
+  to keep the real wire shape; `fail()` would send a real 500.
+- **The site description is cut before it is edited.** The list keeps only the
+  first two sentences, and the edit sends that text back. Mock descriptions are
+  one sentence so the guard test is not hit by it (see Bugs).
 
 ---
 
@@ -1101,10 +1149,9 @@ normal test for the rest of the page.
 | F8 | Role select, "Remove user" and "Save changes" in the member modal are not gated on owner or admin | `team/component/UserDetailsModal.tsx` |
 | F9 | "Start review", "Approve" and "Reject" show for every role; `isAdmin` only hides the internal note checkbox | `approvals/component/ApprovalModal.tsx` |
 | F9 | The "Internal note" flag is never sent to the API | `approvals/component/ApprovalBoard.tsx` |
-| F6 | Site edit is optimistic and ignores the response; the Edit button is not role gated | `sites/page.tsx`, `SiteDetails.tsx` |
 | F6 | Site delete makes no API call; the delete dialog is never opened | `sites/page.tsx` |
-| F6 | Sites status filter values (`planning`, `completed`) do not match site types (`planted`, `reforestation`) | `sites/component/SitesPanel.tsx`, `newsite/page.tsx` |
 | F6 | `maxAreaHa` is declared but never read, so no area limit is enforced | `component/GeoJSONfileupload.tsx` |
+| F6 | **Seen in a test** (`sites.spec.ts`, `test.fail()`), #1159. Editing a site sends back the description the list cut to its first two sentences, so saving a name change can overwrite a longer description. A two-sentence one also gains a double space | `sites/page.tsx`, `truncateDescription` and `handleSave` |
 | F7 | A file over 10MB shows an error but still continues | `bulkupload/component/InfoSection.tsx` |
 | F7 | `AVERAGE PLANT WIDTH` is read for width, but validation checks `AVERAGE PLANT DIAMETER` | `bulkupload/component/UploadSuccess.tsx`, `DataValidation.tsx` |
 | F5 | Intervention delete ignores the response; bulk assign site shows no error when one request fails | `intervention/component/InterventionDetails.tsx`, `BulkUpdateModal.tsx` |
