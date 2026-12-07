@@ -88,11 +88,14 @@ Two things here are easy to assume wrong:
 
 One Postgres schema file, `apps/server/src/database/schema/index.ts` (~2200
 lines, 35 tables, 36 enums), is the source of truth. Migrations live in
-`apps/server/drizzle/migrations` (currently 0000-0011; `0008_mushy_blue_blade`
+`apps/server/drizzle/migrations` (currently 0000-0012; `0008_mushy_blue_blade`
 adds the `user_device` telemetry columns, `0010_elite_deathstrike` adds
 `user_device.sync_snapshot` for the per-status breakdown of a device's
-unsynced field work, and `0011_tricky_jasper_sitwell` adds
-`user_device.recent_errors`).
+unsynced field work, `0011_tricky_jasper_sitwell` adds
+`user_device.recent_errors`, and `0012_robust_red_wolf` adds
+`project_join_domain` plus `project_member.join_source`). Several feature
+branches each carry their own `0012`, so whichever merges second regenerates
+its migration.
 
 The spine is **workspace -> project -> site -> intervention -> tree ->
 tree_record**:
@@ -132,6 +135,42 @@ tree_record**:
 - Capability rules per intervention type (allows species, requires tree
   registration, expected GeoJSON type) live in **code**, not a table:
   `database/schema/interventionConfig.ts`.
+- **Every join gets all sites.** Accepting an email invite, a link invite, or
+  joining by email domain all write `siteAccess: 'all_sites'`; admins narrow it
+  afterwards. Link invites used to write `limited_access` with an empty list,
+  which reads as "no sites", and older rows made that way still exist.
+  `project_member.join_source` (`invite` / `link` / `domain`) records the path;
+  it is null on the creator's row and on rows from before it existed.
+
+## Join by email domain
+
+Slack-style: a project's owners and admins list email domains (Settings >
+Email domains), a TreeMapper **superadmin** approves each one (Workspace
+Settings > Domain Requests, shown only to superadmins, listing every
+workspace), and a user **not on a team yet** whose email is on an approved
+domain is offered the project in one click and joins as a contributor. Server
+code is `apps/server/src/projects/join-domains/`. The clients are three: the
+card on `/onboard` (brand-new users), `DomainJoinBanner` in the dashboard
+shell (users who already have a personal project), and a popup after login on
+mobile.
+
+- **Who qualifies is decided on the server**, in `findMatch`: a member of no
+  real project and owner/admin of no workspace. **Personal projects do not
+  count**, because the mobile app creates one by itself (and sets the user's
+  primary workspace) the first time it syncs field data that has no project,
+  often before the user has seen the offer. Clients only call
+  `GET /domain-join/match` and render what comes back; do not copy the rule
+  into a client. The web banner asks once per browser session for every
+  signed-in user, which is why the cheap membership count runs first.
+- **One domain, one project.** A partial unique index allows one pending or
+  approved row per domain across the whole platform. Matching is exact:
+  `students.school.org` is its own entry, not covered by `school.org`.
+- **Public mail providers are refused in code**, whatever a superadmin
+  decides (`join-domain.util.ts`, which also catches country copies such as
+  `yahoo.co.uk`). Apple's `privaterelay.appleid.com` is on the list because
+  thousands of unrelated people share it.
+- Someone an admin removed keeps a soft-deleted `project_member` row, and that
+  row is what stops the same project being offered again.
 
 ## Server surface
 
@@ -614,8 +653,15 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
 - Auth is `react-native-auth0` with the credentials kept in the native store.
   `api/sessionManager.ts` owns one shared `refreshSession()` used by both the
   proactive expiry check and the reactive 401 retry in `customFetch`, with an
-  in-flight promise so concurrent callers refresh once; a failed refresh force-
-  logs-out and wipes synced local data.
+  in-flight promise so concurrent callers refresh once. **A failed refresh logs
+  out only when Auth0 has rejected the session** (`isSessionDead`: no stored
+  credentials, or `RENEW_FAILED`), and that logout wipes synced local data.
+  Everything else keeps the user signed in on the cached token. That list is
+  an allowlist on purpose. "Log out unless offline" is the wrong test, because
+  field users with weak signal still show as connected while the request times
+  out, and on iOS a network failure arrives as `UNKNOWN_ERROR`, not
+  `NO_NETWORK`. Logging out in the field is the worst case: the user needs
+  signal for a browser sign-in before they can capture again.
 - Navigation is one big `createNativeStackNavigator` (`src/navigation/
   RootNavigator.tsx`, ~60 screens) over a bottom-tab home. Deep links come in
   through `applinks:treemapper.app` / `dev.treemapper.app`.

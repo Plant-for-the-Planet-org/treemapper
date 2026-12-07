@@ -6,7 +6,7 @@ import {
   Settings, Users, MapPin, Shield, Trash2, Save, Leaf,
   Globe, Info, FileText, Upload, AlertTriangle, Lock,
   Check, Loader2, Video, AlertCircle, Image as ImageIcon, ImagePlus, X,
-  Key, Copy, RefreshCw,
+  Key, Copy, RefreshCw, AtSign,
 } from 'lucide-react'
 
 import UnifiedMapComponent from '@/component/MapSelect'
@@ -29,6 +29,8 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { isProjectAdmin } from '@/lib/projectAccess'
+import JoinDomainsSettings from './component/JoinDomainsSettings'
 
 // ---------- Approval settings helpers ----------
 
@@ -692,6 +694,7 @@ const NAV_ITEMS = [
   { id: 'general', label: 'General settings', icon: Settings },
   { id: 'location', label: 'Location', icon: MapPin },
   { id: 'features', label: 'Features', icon: Shield },
+  { id: 'domains', label: 'Email domains', icon: AtSign },
   { id: 'danger', label: 'Danger zone', icon: Trash2, danger: true },
 ]
 
@@ -989,6 +992,11 @@ const ProjectSettings = () => {
         return <LocationSettings handleLocationUpdate={handleLocationUpdate} existingGeoJSON={projectData.originalGeometry} loading={loading} canEdit={canEdit} />
       case 'features':
         return <FeaturesSettings projectData={projectData} handleToggleChange={handleToggleChange} handleApprovalSourceToggle={handleApprovalSourceToggle} handleSiteApprovalToggle={handleSiteApprovalToggle} handleSubmit={handleSubmit} loading={loading} canEdit={canEdit} projectUid={selectedProject?.uid} accessToken={accessToken} onApiToggle={handleApiToggle} />
+      case 'domains':
+        // Gated on the project role alone, not `canEdit`: the platform
+        // workspace's read-only rule is about the public listing, and a school
+        // in that workspace still needs to manage who may join.
+        return <JoinDomainsSettings projectUid={selectedProject?.uid || ''} accessToken={accessToken} canManage={isProjectAdmin(userRole) || isImpersonatingSuperAdmin} />
       case 'danger':
         return <DangerZone projectData={projectData} showDeleteConfirm={showDeleteConfirm} setShowDeleteConfirm={setShowDeleteConfirm} handleDeleteProject={handleDeleteProject} canEdit={canEdit} />
       default:

@@ -518,6 +518,43 @@ export const revokeProjectApiKey = async (token: string, prid: string) => {
   return result;
 };
 
+// ---- Join by email domain ----------------------------------------------------
+// A project's owners and admins list email domains; a superadmin approves each
+// one; a new user whose email is on an approved domain is offered the project.
+
+export const getProjectJoinDomains = async (token: string, prid: string) => {
+  const uri = `${getUrlApi.projectJoinDomains}/${prid}/join-domains`;
+  return await fetchGetCall(uri, token);
+};
+
+export const addProjectJoinDomain = async (token: string, prid: string, domain: string) => {
+  const uri = `${postUrlApi.addProjectJoinDomain}/${prid}/join-domains`;
+  return await fetchPostCall(uri, { domain }, token);
+};
+
+export const removeProjectJoinDomain = async (token: string, prid: string, domainUid: string) => {
+  const uri = `${deleteUrlApi.removeProjectJoinDomain}/${prid}/join-domains/${domainUid}`;
+  return await fetchDeleteCall(uri, token);
+};
+
+export const getDomainJoinMatch = async (token: string) => {
+  return await fetchGetCall(getUrlApi.domainJoinMatch, token);
+};
+
+export const joinProjectByDomain = async (token: string, projectUid: string) => {
+  return await fetchPostCall(postUrlApi.joinProjectByDomain, { projectUid, source: 'web' }, token);
+};
+
+export const getAdminJoinDomains = async (token: string, status: 'pending' | 'approved' | 'rejected' | 'all' = 'pending') => {
+  const uri = `${getUrlApi.adminJoinDomains}?status=${status}`;
+  return await fetchGetCall(uri, token);
+};
+
+export const reviewJoinDomain = async (token: string, domainUid: string, decision: 'approve' | 'reject', note?: string) => {
+  const uri = `${patchUrlApi.reviewJoinDomain}/${domainUid}`;
+  return await fetchPatchCall(uri, note ? { decision, note } : { decision }, token);
+};
+
 
 
 

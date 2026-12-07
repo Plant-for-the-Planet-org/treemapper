@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter, useParams } from 'next/navigation'
 import {
-  Activity, ArrowLeft, Check, CheckSquare, ChevronDown, FolderOpen, Leaf, Settings, Users,
+  Activity, ArrowLeft, AtSign, Check, CheckSquare, ChevronDown, FolderOpen, Leaf, Settings, Users,
 } from 'lucide-react'
 import { useToken } from '@/context/useTokenContext'
 import { useUserStore } from '@shared-core/store/useUserStore'
@@ -18,6 +18,13 @@ const SECTIONS = [
   { id: 'approvals', label: 'Approvals', icon: CheckSquare },
   { id: 'species', label: 'Species', icon: Leaf },
   { id: 'activity', label: 'Activity & Audit', icon: Activity },
+]
+
+// Platform-wide, not about the workspace in view: domain requests from every
+// project wait here for a superadmin. Hidden while impersonating, because the
+// API refuses superadmin actions during impersonation.
+const SUPERADMIN_SECTIONS = [
+  { id: 'domains', label: 'Domain Requests', icon: AtSign },
 ]
 
 export default function WorkspaceSidebar() {
@@ -53,6 +60,8 @@ export default function WorkspaceSidebar() {
   const wsUid = workspaceUid ?? selectedWorkspace?.uid
   const activeSection = pathname.match(/^\/workspace\/[^/]+\/([^/]+)/)?.[1] ?? 'general'
   const canSwitch = adminWorkspaces.length > 1
+  const isSuperAdmin = currentUser?.type === 'superadmin' && !currentUser?.impersonated
+  const sections = isSuperAdmin ? [...SECTIONS, ...SUPERADMIN_SECTIONS] : SECTIONS
 
   const backToDashboard = () => {
     router.push(selectedProject?.uid ? `/project/${selectedProject.uid}/overview` : '/')
@@ -115,7 +124,7 @@ export default function WorkspaceSidebar() {
 
       <nav className="flex-1 p-4">
         <ul className="space-y-1">
-          {SECTIONS.map(section => {
+          {sections.map(section => {
             const Icon = section.icon
             const isActive = activeSection === section.id
             return (

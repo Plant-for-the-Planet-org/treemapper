@@ -807,6 +807,7 @@ export class ProjectsService {
         extraPermissions: projectMember.extraPermissions,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
+        joinSource: projectMember.joinSource,
         user: {
           name: user.displayName,
           email: user.email,
@@ -1309,6 +1310,7 @@ export class ProjectsService {
             uid: generateUid('projmem'),
             projectRole: invite.invite.projectRole,
             joinedAt: new Date(),
+            joinSource: 'invite',
           })
           // Someone removed earlier still owns a soft deleted row, and
           // (project_id, user_id) is unique, so re-joining has to revive that
@@ -1324,6 +1326,7 @@ export class ProjectsService {
               siteAccess: 'all_sites',
               restrictedSites: [],
               extraPermissions: null,
+              joinSource: 'invite',
             },
           })
           .returning();
@@ -2054,8 +2057,11 @@ export class ProjectsService {
             projectRole: invite.invite.projectRole,
             joinedAt: new Date(),
             bulkInviteId: invite.invite.id,
-            siteAccess: 'limited_access',
-            restrictedSites: []
+            // Every new member gets all of the project's sites, whichever way
+            // they join. Admins can narrow it afterwards.
+            siteAccess: 'all_sites',
+            restrictedSites: [],
+            joinSource: 'link',
           })
           // See the single-invite accept: a removed member's row is revived,
           // never duplicated.
@@ -2068,9 +2074,10 @@ export class ProjectsService {
               joinedAt: new Date(),
               updatedAt: new Date(),
               bulkInviteId: invite.invite.id,
-              siteAccess: 'limited_access',
+              siteAccess: 'all_sites',
               restrictedSites: [],
               extraPermissions: null,
+              joinSource: 'link',
             },
           })
           .returning();

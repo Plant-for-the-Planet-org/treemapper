@@ -66,6 +66,19 @@ export interface SyncInfoData {
   id: string,
   error: string
 }
+// The project a new user may join through their email domain, as returned by
+// GET /domain-join/match. The server decides who qualifies.
+export interface DomainJoinMatch {
+  projectUid: string
+  projectName: string
+  projectImage: string | null
+  projectDescription: string | null
+  workspaceUid: string
+  workspaceName: string
+  domain: string
+  memberCount: number
+}
+
 export interface TempStateSlice {
   webAuthLoading: boolean
   synData: SyncInfoData[]
@@ -76,6 +89,12 @@ export interface TempStateSlice {
   handledInviteIds: string[],
   speciesUpdatedAt: number
   refreshProject: string
+  // True when the last successful project fetch held no project other than
+  // the user's personal one (the app makes that one on its own while syncing
+  // unassigned data). Domain join checks for an offer only then.
+  noTeamProjects: boolean
+  domainJoinMatch: DomainJoinMatch | null
+  domainJoinVisible: boolean
 }
 
 export interface OldSampleTree {

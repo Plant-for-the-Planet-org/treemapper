@@ -25,6 +25,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { getMobileUserDetails } from '../../api/api.fetch'
 import { updateUserDetails } from '../../store/slice/userStateSlice'
 import ProjectInviteModal from './DeepLinkModal'
+import DomainJoinModal from './DomainJoinModal'
 import SyncMonitoringPlot from '../monitoringPlot/SyncMonitoringPlot'
 import { TourTarget } from '@wrack/react-native-tour-guide'
 import { useTourAction } from 'src/hooks/useInterventionTour'
@@ -315,6 +316,7 @@ const HomeHeader = (props: Props) => {
         <SyncMonitoringPlot isLoggedIn={isLoggedIn} tokenValid={tokenValid} />
       </View>
       <ProjectInviteModal />
+      <DomainJoinModal />
       <View style={styles.sectionWrapper} />
       {userType && <TourTarget id={TOUR_TARGETS.PROJECT_PICKER}>
         <Pressable style={[styles.iconWrapper, styles.commonIcon]} onPress={toggleProjectModal}>

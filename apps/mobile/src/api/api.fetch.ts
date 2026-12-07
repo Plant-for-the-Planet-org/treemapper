@@ -453,6 +453,20 @@ export const acceptLinkInvite = async (params: any) => {
   return result;
 };
 
+// The project a new user may join through their email domain. The server
+// decides eligibility; `response.data.match` is null when there is no offer.
+export const getDomainJoinMatch = async () => {
+  const uri = `${getUrlMobileApi.getDomainJoinMatch}`;
+  const result = await fetchGetCall(uri, true);
+  return result;
+};
+
+export const joinProjectByDomain = async (projectUid: string) => {
+  const uri = `${postUrlNewApi.joinProjectByDomain}`;
+  const result = await fetchPostCall(uri, { projectUid, source: 'mobile' });
+  return result;
+};
+
 export const registerUserDevice = async (params: DeviceRegistrationParams) => {
   const uri = `${postUrlNewApi.registerDevice}`;
   const result = await fetchPostCall(uri, params);

@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit'
-import { SyncInfoData, TempStateSlice } from 'src/types/interface/slice.interface'
+import { DomainJoinMatch, SyncInfoData, TempStateSlice } from 'src/types/interface/slice.interface'
 
 const initialState: TempStateSlice = {
   webAuthLoading: false,
@@ -11,6 +11,9 @@ const initialState: TempStateSlice = {
   inviteId: '',
   handledInviteIds: [],
   refreshProject: '',
+  noTeamProjects: false,
+  domainJoinMatch: null,
+  domainJoinVisible: false,
 }
 
 const tempStateSlice = createSlice({
@@ -53,9 +56,18 @@ const tempStateSlice = createSlice({
     updateRefeshProject(state) {
       state.refreshProject = new Date().toISOString()
     },
+    updateNoTeamProjects(state, action: PayloadAction<boolean>) {
+      state.noTeamProjects = action.payload
+    },
+    updateDomainJoinMatch(state, action: PayloadAction<DomainJoinMatch | null>) {
+      state.domainJoinMatch = action.payload
+    },
+    updateDomainJoinVisible(state, action: PayloadAction<boolean>) {
+      state.domainJoinVisible = action.payload
+    },
   },
 })
 
-export const { updateSpeciesWriting, updateWebAuthLoading, initSyncData, updateSelectedSpeciesId, updateSpeciesDownloading, updateSpeciesUpdatedAt, updateInviteId, markInviteHandled, updateRefeshProject } = tempStateSlice.actions
+export const { updateSpeciesWriting, updateWebAuthLoading, initSyncData, updateSelectedSpeciesId, updateSpeciesDownloading, updateSpeciesUpdatedAt, updateInviteId, markInviteHandled, updateRefeshProject, updateNoTeamProjects, updateDomainJoinMatch, updateDomainJoinVisible } = tempStateSlice.actions
 
 export default tempStateSlice.reducer

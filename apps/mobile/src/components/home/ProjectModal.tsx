@@ -26,6 +26,8 @@ import { updateMapBounds } from 'src/store/slice/mapBoundSlice'
 import { BottomSheetBackdropProps, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
 import i18next from 'src/locales/index'
 import { updateLastProject, updateProjectModal } from 'src/store/slice/displayMapSlice'
+import { updateDomainJoinVisible, updateNoTeamProjects } from 'src/store/slice/tempStateSlice'
+import { hasTeamProject } from 'src/utils/helpers/domainJoinStorage'
 import { ProjectInterface } from 'src/types/interface/app.interface'
 import { getRandomPointInPolygon } from 'src/utils/helpers/generatePointInPolygon'
 import { makeInterventionGeoJson } from 'src/utils/helpers/interventionFormHelper'
@@ -73,6 +75,7 @@ const ProjectModal = (props: Props) => {
   const isLoggedIn = useSelector((state: RootState) => state.appState.isLoggedIn)
   const refetchProject = useSelector((state: RootState) => state.appState.refetchProject)
   const refreshProject = useSelector((state: RootState) => state.tempState.refreshProject)
+  const domainJoinMatch = useSelector((state: RootState) => state.tempState.domainJoinMatch)
 
   const { addAllProjects } = useProjectManagement()
   const { addNewLog } = useLogManagement()
@@ -153,6 +156,11 @@ const ProjectModal = (props: Props) => {
       loadProjects()
       return
     }
+
+    // An authoritative list with no team project (empty, or only the personal
+    // one) is the signal DomainJoinModal waits for before asking the server
+    // whether this user can join a project by email domain.
+    dispatch(updateNoTeamProjects(!hasTeamProject(responseData)))
 
     // responseData is authoritative here (including an empty array, which means
     // the account has no projects). Sync mirrors it into Realm: it updates and
@@ -251,6 +259,20 @@ const ProjectModal = (props: Props) => {
     closeModal()
     navigation.navigate('CreateProject' as any)
   }, [closeModal, navigation])
+
+  // Reopens the domain-join offer, even after the user chose "Not now".
+  const openDomainJoin = useCallback(() => {
+    closeModal()
+    dispatch(updateDomainJoinVisible(true))
+  }, [closeModal, dispatch])
+
+  const domainJoinButton = domainJoinMatch ? (
+    <TouchableOpacity style={styles.joinButton} onPress={openDomainJoin}>
+      <Text style={styles.joinButtonText} numberOfLines={1}>
+        {i18next.t('label.domain_join_row', { projectName: domainJoinMatch.projectName })}
+      </Text>
+    </TouchableOpacity>
+  ) : null
 
   const createNewSite = useCallback(() => {
     closeModal()
@@ -372,8 +394,9 @@ const ProjectModal = (props: Props) => {
         {'No Projects Found'}
       </Text>
       <Text style={styles.emptyStateMessage}>
-        'You haven't created any projects yet. Create your first project to get started.
+        You haven't created any projects yet. Create your first project to get started.
       </Text>
+      {domainJoinButton}
       <TouchableOpacity style={styles.createButton} onPress={createNewProject}>
         <AddIcon height={16} width={16} fill={Colors.WHITE} />
         <Text style={styles.createButtonText}>
@@ -461,6 +484,9 @@ const ProjectModal = (props: Props) => {
               emptyProjectListRender()
             ) : (
               <>
+                {/* A user whose only project is the personal one can still
+                    have an offer waiting. */}
+                {domainJoinButton}
                 <Text style={styles.projectLabel}>{i18next.t('label.select_project')}</Text>
                 <CustomDropDownPicker
                   label={`${i18next.t("label.project")}`}
@@ -640,6 +666,23 @@ const styles = StyleSheet.create({
     fontSize: Typography.FONT_SIZE_16,
     fontFamily: Typography.FONT_FAMILY_BOLD,
     marginLeft: 8,
+  },
+  joinButton: {
+    borderColor: Colors.NEW_PRIMARY,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 15,
+    paddingHorizontal: 25,
+    borderRadius: 10,
+    minWidth: 200,
+    maxWidth: '100%',
+    marginBottom: 12,
+  },
+  joinButtonText: {
+    color: Colors.NEW_PRIMARY,
+    fontSize: Typography.FONT_SIZE_16,
+    fontFamily: Typography.FONT_FAMILY_BOLD,
   },
   createSiteButton: {
     padding: 8,
