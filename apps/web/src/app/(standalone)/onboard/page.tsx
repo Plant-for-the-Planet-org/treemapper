@@ -1,11 +1,14 @@
 'use client'
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { ScreenOne } from './components/screenOne';
 import { ScreenTwo } from './components/screenTwo';
+import { JoinProjectCard } from './components/joinProjectCard';
+import type { DomainJoinMatch } from '@/lib/domainJoin';
+import Spinner from '@/component/Spinner';
 import { toast } from 'react-toastify'
-import { startOnboarding } from '@shared-core/fetchApi/api.fetch';
+import { startOnboarding, getDomainJoinMatch, joinProjectByDomain } from '@shared-core/fetchApi/api.fetch';
 import { useToken } from '@/context/useTokenContext'
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useUserStore } from '@shared-core/store/useUserStore';
@@ -26,6 +29,47 @@ const Onboarding = () => {
     selectedPlan: ''
   });
   const { accessToken } = useToken()
+
+  // Join by email domain. A new user whose email is on a domain a project has
+  // claimed (and a superadmin approved) is offered that project before the
+  // "create your own" flow. The server decides who qualifies; `undefined` means
+  // the check has not come back yet, `null` means there is nothing to offer.
+  const [domainMatch, setDomainMatch] = useState<DomainJoinMatch | null | undefined>(forProject ? null : undefined)
+  const [skippedJoin, setSkippedJoin] = useState(false)
+  const [joining, setJoining] = useState(false)
+  const [joinError, setJoinError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (forProject || !accessToken) return
+    let cancelled = false
+    getDomainJoinMatch(accessToken)
+      .then(res => {
+        if (cancelled) return
+        setDomainMatch(res?.statusCode === 200 ? res.data?.match ?? null : null)
+      })
+      .catch(() => { if (!cancelled) setDomainMatch(null) })
+    return () => { cancelled = true }
+  }, [forProject, accessToken])
+
+  const handleJoinByDomain = async () => {
+    if (!domainMatch) return
+    setJoining(true)
+    setJoinError(null)
+    try {
+      const res = await joinProjectByDomain(accessToken, domainMatch.projectUid)
+      if (res?.statusCode === 200) {
+        // A full load, so the dashboard bootstrap reads the user's new primary
+        // project and workspace instead of routing back here.
+        window.location.replace(`/project/${domainMatch.projectUid}/overview`)
+        return
+      }
+      setJoinError(res?.message || 'Could not join the project. Please try again.')
+    } catch {
+      setJoinError('Could not join the project. Please try again.')
+    }
+    setJoining(false)
+  }
+
   const handleScreenOneNext = (data) => {
     setScreenOneData(data);
     setCurrentScreen(2);
@@ -88,8 +132,21 @@ const Onboarding = () => {
   return (
     <div className="min-h-full bg-gray-50 flex items-center justify-center p-4">
       <div className="w-full max-w-4xl">
+        {domainMatch === undefined ? (
+          <div className="flex justify-center py-24"><Spinner /></div>
+        ) : (
         <AnimatePresence mode="wait">
-          {currentScreen === 1 && (
+          {domainMatch && !skippedJoin && (
+            <JoinProjectCard
+              key="join"
+              match={domainMatch}
+              joining={joining}
+              error={joinError}
+              onJoin={handleJoinByDomain}
+              onSkip={() => setSkippedJoin(true)}
+            />
+          )}
+          {(!domainMatch || skippedJoin) && currentScreen === 1 && (
             <ScreenOne
               key="screen1"
               onNext={handleScreenOneNext}
@@ -99,7 +156,7 @@ const Onboarding = () => {
               loading={loading}
             />
           )}
-          {currentScreen === 2 && (
+          {(!domainMatch || skippedJoin) && currentScreen === 2 && (
             <ScreenTwo
               key="screen2"
               onNext={handleScreenTwoNext}
@@ -108,6 +165,7 @@ const Onboarding = () => {
             />
           )}
         </AnimatePresence>
+        )}
       </div>
     </div>
   );

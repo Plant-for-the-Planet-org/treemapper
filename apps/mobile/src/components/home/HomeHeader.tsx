@@ -25,6 +25,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { getMobileUserDetails } from '../../api/api.fetch'
 import { updateUserDetails } from '../../store/slice/userStateSlice'
 import ProjectInviteModal from './DeepLinkModal'
+import DomainJoinModal from './DomainJoinModal'
 import SyncMonitoringPlot from '../monitoringPlot/SyncMonitoringPlot'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
@@ -322,6 +323,7 @@ const HomeHeader = (props: Props) => {
         <SyncMonitoringPlot isLoggedIn={isLoggedIn} tokenValid={tokenValid} />
       </View>
       <ProjectInviteModal />
+      <DomainJoinModal />
       <View style={styles.sectionWrapper} />
       {userType && <GuideTarget id={GUIDE_TARGETS.PROJECT_PICKER}>
         <Pressable style={[styles.iconWrapper, styles.commonIcon]} onPress={toggleProjectModal}>

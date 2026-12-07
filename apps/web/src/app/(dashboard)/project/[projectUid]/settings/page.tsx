@@ -6,7 +6,7 @@ import {
   Settings, Users, MapPin, Shield, Trash2, Save, Leaf,
   Globe, Info, FileText, Upload, AlertTriangle, Lock, Rss,
   Check, Loader2, Video, AlertCircle, Image as ImageIcon, ImagePlus, X,
-  Key, Copy, RefreshCw,
+  Key, Copy, RefreshCw, AtSign,
 } from 'lucide-react'
 
 import UnifiedMapComponent from '@/component/MapSelect'
@@ -31,6 +31,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils'
 import { assertOk, isApiOk } from '@/lib/apiResult'
 import PublicPageSection from './component/PublicPageSection'
+import { isProjectAdmin } from '@/lib/projectAccess'
+import JoinDomainsSettings from './component/JoinDomainsSettings'
 
 // ---------- Approval settings helpers ----------
 
@@ -706,6 +708,7 @@ const NAV_ITEMS = [
   { id: 'location', label: 'Location', icon: MapPin },
   { id: 'features', label: 'Features', icon: Shield },
   { id: 'public-page', label: 'Impact Page', icon: Globe },
+  { id: 'domains', label: 'Email domains', icon: AtSign },
   { id: 'danger', label: 'Danger zone', icon: Trash2, danger: true },
 ]
 
@@ -1089,6 +1092,11 @@ const ProjectSettings = () => {
             canEdit={canEditPublicPage}
           />
         )
+      case 'domains':
+        // Gated on the project role alone, not `canEdit`: the platform
+        // workspace's read-only rule is about the public listing, and a school
+        // in that workspace still needs to manage who may join.
+        return <JoinDomainsSettings projectUid={selectedProject?.uid || ''} accessToken={accessToken} canManage={isProjectAdmin(userRole) || isImpersonatingSuperAdmin} />
       case 'danger':
         return <DangerZone projectData={projectData} showDeleteConfirm={showDeleteConfirm} setShowDeleteConfirm={setShowDeleteConfirm} handleDeleteProject={handleDeleteProject} canEdit={canEdit} canDelete={canDelete} />
       default:

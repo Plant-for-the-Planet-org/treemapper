@@ -10,6 +10,7 @@ import { TopBarActionsProvider } from '@/component/header/TopBarActions';
 import { TokenProvider } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import ImpersonationBanner from '@/component/header/ImpersonationBanner';
+import DomainJoinBanner from '@/component/header/DomainJoinBanner';
 import useHomeStore from '@shared-core/store/useHomeStore';
 import Spinner from '../../component/Spinner';
 import { useEffect, useState, useCallback } from 'react';
@@ -474,6 +475,9 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
               {showSidebar && (variant === 'workspace' ? <WorkspaceSidebar /> : <DashboardSidebar {...navigationHandlers} />)}
               <SidebarInset className="flex flex-col overflow-hidden min-h-0">
                 <ImpersonationBanner />
+                {/* Join by email domain, for users not on a team yet. Project
+                    pages only, and not while an invite is being handled. */}
+                {showSidebar && variant !== 'workspace' && !inviteFound && <DomainJoinBanner />}
                 <TopBarActionsProvider>
                   {showSidebar && variant !== 'workspace' && <DashboardTopBar />}
                   {/* The one scroll area for page content. The shell above is

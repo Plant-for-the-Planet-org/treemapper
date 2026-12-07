@@ -202,6 +202,11 @@ export const memberStatusEnum = pgEnum('member_status', [
   'suspended',
   'pending'
 ]);
+// A project email domain must be approved by a superadmin before it matches anyone.
+export const joinDomainStatusEnum = pgEnum('join_domain_status', ['pending', 'approved', 'rejected']);
+// How a member came into a project. Null on rows written before this existed,
+// and on the project creator's own row.
+export const memberJoinSourceEnum = pgEnum('member_join_source', ['invite', 'link', 'domain']);
 
 
 export const interventionTypeEnum = pgEnum('intervention_type', [
@@ -873,6 +878,7 @@ export const projectMember = pgTable('project_member', {
   restrictedSites: text('restricted_sites').array().default([]),
   extraPermissions: text('extra_permissions').array(),
   bulkInviteId: integer('bulk_invite_id').references(() => bulkInvite.id, { onDelete: 'set null' }),
+  joinSource: memberJoinSourceEnum('join_source'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }), // 🔧 ADD: Soft delete
@@ -935,6 +941,39 @@ export const bulkInvite = pgTable('bulk_invite', {
     sql`discarded_by_id IS NULL OR discarded_at IS NOT NULL`),
   validEmailDomains: check('valid_email_domains',
     sql`array_length(email_domain_restrictions, 1) IS NULL OR array_length(email_domain_restrictions, 1) > 0`),
+}));
+
+// An email domain a project claims for one-click join. A new user whose
+// verified email is on an approved domain is offered the project the first time
+// they sign in. Every domain needs a superadmin's approval before it matches,
+// and a domain can be live (pending or approved) on only one project at a time,
+// so one domain always leads to one project. Stored lowercase, without the "@".
+export const projectJoinDomain = pgTable('project_join_domain', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  projectId: integer('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+  domain: text('domain').notNull(),
+  status: joinDomainStatusEnum('status').notNull().default('pending'),
+  requestedById: integer('requested_by_id').references(() => user.id, { onDelete: 'set null' }),
+  reviewedById: integer('reviewed_by_id').references(() => user.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewNote: text('review_note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  liveDomainUnique: uniqueIndex('project_join_domain_live_unique')
+    .on(table.domain)
+    .where(sql`deleted_at IS NULL AND status IN ('pending', 'approved')`),
+  projectIdx: index('project_join_domain_project_idx')
+    .on(table.projectId)
+    .where(sql`deleted_at IS NULL`),
+  statusIdx: index('project_join_domain_status_idx')
+    .on(table.status)
+    .where(sql`deleted_at IS NULL`),
+  domainLowercase: check('project_join_domain_lowercase', sql`domain = lower(domain)`),
+  reviewedHasTimestamp: check('project_join_domain_reviewed_at',
+    sql`status = 'pending' OR reviewed_at IS NOT NULL`),
 }));
 
 

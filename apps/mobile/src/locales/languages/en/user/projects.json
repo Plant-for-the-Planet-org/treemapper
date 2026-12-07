@@ -8,5 +8,20 @@
   "dropdownpicker_placeholder": "Select an item",
   "dropdownpicker_search_placeholder": "Search for ...",
   "dropdownpicker_selected_items_count": "{count} items have been selected",
-  "dropdownpicker_nothing_to_show": "No items found!"
+  "dropdownpicker_nothing_to_show": "No items found!",
+  "domain_join_title": "Join your team's project",
+  "domain_join_desc": "People with an @{{domain}} email can join this project.",
+  "domain_join_project_label": "Project",
+  "domain_join_workspace_label": "Organization",
+  "domain_join_members_label": "Members",
+  "domain_join_role_label": "Your role",
+  "domain_join_role_value": "Contributor, with access to all sites",
+  "domain_join_join": "Join project",
+  "domain_join_joining": "Joining...",
+  "domain_join_not_now": "Not now",
+  "domain_join_close": "Close",
+  "domain_join_success": "You have joined {{projectName}}",
+  "domain_join_error": "Could not join the project. Please try again.",
+  "domain_join_no_longer": "This project is no longer open to you. Ask a project admin for an invite.",
+  "domain_join_row": "Join {{projectName}}"
 }
