@@ -15,8 +15,11 @@ import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 const MULTI_TREE_TYPES = ['multi-tree-registration', 'enrichment-planting'];
 
-// How long a project's external payload is reused, in milliseconds.
-const EXTERNAL_INTERVENTIONS_TTL_MS = 5 * 60 * 1000;
+// How long a project's external payload is reused, in milliseconds. The
+// agreed limit for consumers (pp.eco) is data at most 15 minutes old: up to
+// 10 here plus up to 5 in Cloudflare or a browser (the controller's
+// Cache-Control). Change the two together.
+const EXTERNAL_INTERVENTIONS_TTL_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class ExternalService {

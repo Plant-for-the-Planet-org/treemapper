@@ -27,10 +27,11 @@ export class ExternalController {
   ): Promise<SuccessResponse<any[]> | ErrorResponse> {
     try {
       const data = await this.externalService.getProjectInterventions(projectUid);
-      // Same 5 minutes the server caches it for. Lets browsers reuse the
-      // response, and lets Cloudflare serve it if a cache rule covers this
-      // path, so repeat loads never reach the dyno. Set only on success, so
-      // a 404 or 429 is never cached.
+      // 5 minutes on top of the service's 10-minute cache keeps consumers
+      // within the agreed 15 minutes. Lets browsers reuse the response, and
+      // lets Cloudflare serve it if a cache rule covers this path, so repeat
+      // loads never reach the dyno. Set only on success, so a 404 or 429 is
+      // never cached.
       reply.header('Cache-Control', 'public, max-age=300, s-maxage=300');
       return ResponseUtil.fetched(data, 'Interventions retrieved successfully', 'interventions_fetched');
     } catch (error: any) {
