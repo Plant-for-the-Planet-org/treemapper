@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useId } from 'react'
 import { Check, ChartColumn, ExternalLink, EyeOff, UserRoundCheck, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useUserStore } from '@shared-core/store/useUserStore'
@@ -41,18 +41,23 @@ function Choice({
   detail: string
   onChoose: () => void
 }) {
+  const detailId = useId()
+
   return (
-    <button
-      type="button"
-      onClick={onChoose}
-      className="flex flex-col items-start gap-1 border border-border bg-background p-4 text-left transition-colors hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-    >
-      <span className="flex items-center gap-2 font-medium text-foreground">
-        <Icon className="size-4 text-primary" aria-hidden />
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        onClick={onChoose}
+        aria-describedby={detailId}
+        className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border-2 border-tm-green bg-background px-5 text-sm font-medium text-tm-green transition-colors hover:bg-tm-green hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tm-green/40 focus-visible:ring-offset-2"
+      >
+        <Icon className="size-4" aria-hidden />
         {title}
-      </span>
-      <span className="text-xs leading-relaxed text-muted-foreground">{detail}</span>
-    </button>
+      </button>
+      <p id={detailId} className="px-2 text-center text-xs leading-relaxed text-muted-foreground">
+        {detail}
+      </p>
+    </div>
   )
 }
 
@@ -96,7 +101,7 @@ export function AnalyticsConsent() {
     <Dialog open={open}>
       <DialogContent
         showCloseButton={false}
-        className="gap-5 sm:max-w-[520px]"
+        className="gap-5 rounded-[16px] sm:max-w-[520px]"
         onOpenAutoFocus={focusDialog}
         onEscapeKeyDown={keepOpen}
         onPointerDownOutside={keepOpen}
@@ -104,8 +109,8 @@ export function AnalyticsConsent() {
       >
         <DialogHeader className="gap-2">
           <DialogTitle className="flex items-center gap-2.5 text-lg">
-            <span className="bg-primary/10 p-1.5">
-              <ChartColumn className="size-4 text-primary" aria-hidden />
+            <span className="bg-tm-green/10 p-1.5">
+              <ChartColumn className="size-4 text-tm-green" aria-hidden />
             </span>
             Help us improve TreeMapper
           </DialogTitle>
@@ -120,7 +125,7 @@ export function AnalyticsConsent() {
             <ul className="space-y-2 text-sm text-foreground">
               {COUNTED.map(item => (
                 <li key={item} className="flex items-center gap-2">
-                  <Check className="size-4 shrink-0 text-primary" aria-hidden />
+                  <Check className="size-4 shrink-0 text-tm-green" aria-hidden />
                   {item}
                 </li>
               ))}
@@ -131,7 +136,7 @@ export function AnalyticsConsent() {
             <ul className="space-y-2 text-sm text-foreground">
               {NEVER_COLLECTED.map(item => (
                 <li key={item} className="flex items-center gap-2">
-                  <X className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <X className="size-4 shrink-0 text-tm-green" aria-hidden />
                   {item}
                 </li>
               ))}
