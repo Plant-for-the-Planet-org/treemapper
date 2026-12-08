@@ -62,6 +62,63 @@ Check these before writing a new helper. Extend them rather than copying.
 - A helper only one spec uses goes at the top of that spec. Move it to
   `mocked/helpers/` when a second spec needs it.
 
+## Naming
+
+Follow the names already in the folder. Do not rename existing files, tests
+or helpers to fit this list.
+
+- **Spec files**: one per area, kebab-case, `<area>.spec.ts`, as listed in
+  "Priority and order" of the flow plan. A Layer 2 spec for the same area
+  keeps the same name (`mocked/specs/project-links.spec.ts`,
+  `fullstack/specs/project-links.spec.ts`). The area's data and mocks go in
+  `mocked/mocks/<area>.ts`.
+- **Top-level describe**: `F<n>. <flow title from the plan>`, for example
+  `'F5. Find and manage interventions'`. A spec may split a flow into several,
+  each starting with `F<n>. ` (`'F2. Old /dashboard links'`).
+- **Nested describe**: a short phrase for the part of the page or the task,
+  in sentence case: `'Edit site'`, `'Manage site access'`. Some older files
+  use lower case (`'bulk edits'`); leave those as they are.
+- **Test titles**: one plain sentence: who does what, and what happens.
+  Present tense. No "should", no "test that", no "works".
+  - Two styles are in use: subject first (`'an owner edits the description
+    inline'`) or verb first, with the describe as the subject (`'rejects a
+    GeoJSON Point file and disables site creation'`). Either is fine. Use the
+    one the file already uses; a new file picks one and keeps it.
+  - Use the words on screen (`'"Try Again" saves it once more'`). Name a
+    request only when the request is what is checked (`'searching by HID
+    sends one debounced request'`).
+  - In a loop, put the changing value in the title so each title is unique:
+    `` `a ${status} shows the server's message` ``.
+  - A `test.fail()` test is titled with the intended behaviour. The issue
+    number goes in the `test.fail` reason, not in the title.
+- **Constants**: SCREAMING_SNAKE_CASE at module level.
+  - Name made-up records for what they are (`OAK_GROVE`, `NORTH_SITE`,
+    `SITE_CONTRIBUTOR`), never by number. Lists are plural (`INTERVENTIONS`).
+  - Browser routes end in `_PAGE` (`LIST_PAGE`). API paths for `api.get` and
+    `api.callsTo` end in `_PATH` and leave out `/api/server/` (`SAVE_PATH`).
+    A path built from an argument is camelCase (`sitePath(uid)`).
+  - A duration ends in its unit (`RETRY_WAIT_WINDOW_MS`).
+- **Fake values** carry `e2e` so no one takes them for real data: uids like
+  `site_e2e_north`, names like `'E2E North Plot'`, `E2E_EMAIL`.
+- **Helpers**: the name says what kind of helper it is.
+
+  | Name | Does | Example |
+  |---|---|---|
+  | `mock<Page>Page(api)` | Mocks every call a page makes on load | `mockSitesPage` |
+  | `mock<Thing>(api)` | Mocks one call or a small group | `mockSession`, `mockPresign` |
+  | `<thing>Row(...)` | Builds one record | `interventionRow` |
+  | `<thing>Reply(...)` | Builds a reply body | `interventionListReply` |
+  | `<thing>File(...)` | Builds a file for `setInputFiles` | `geojsonFile` |
+  | Verb first | Does a user step | `openForm`, `pickSpecies`, `selectForBulk` |
+  | `expect<Thing>` | Asserts | `expectNoAdditionalCalls` |
+
+- **Locators**: a getter `(page: Page) => ...` named after the element and
+  ending in its role: `submitButton`, `heightInput`, `errorHeading`.
+- **Variables in a test**: a list from `api.callsTo` is the plural of the
+  action (`saves`, `uploads`). One call taken from it is singular
+  (`const [save]`). A count taken before an action ends in `Before`
+  (`loadsBefore`).
+
 ## API mocks (Layer 1)
 
 - Every page load needs `mockSession(api)` first.
@@ -139,8 +196,8 @@ Check these before writing a new helper. Extend them rather than copying.
 
 - Each test sets up its own mocks (`beforeEach` or in the test). No shared
   state between tests, no order dependence: the suite runs fully parallel.
-- Put a test in the area's spec file (names in "Priority and order" of the flow
-  plan). Use `test.describe('F<n>. ...')` and a title that says what is checked.
+- Put a test in the area's spec file. File, describe and title names are in
+  "Naming" above.
 
 ## Changing an existing test
 
