@@ -15,6 +15,9 @@ import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 const MULTI_TREE_TYPES = ['multi-tree-registration', 'enrichment-planting'];
 
+// How long a project's external payload is reused, in milliseconds.
+const EXTERNAL_INTERVENTIONS_TTL_MS = 5 * 60 * 1000;
+
 @Injectable()
 export class ExternalService {
   private readonly logger = new Logger(ExternalService.name);
@@ -24,11 +27,28 @@ export class ExternalService {
     private readonly cacheService: CacheService,
   ) {}
 
+  // Builds in progress, by project uid. A large project's payload is tens of
+  // MB (one was 24 MB of JSON with ~13k sample trees), and when the cache was
+  // cold every concurrent request built its own copy, which was enough to push
+  // the 512 MB dyno past its memory limit. Callers now share one build.
+  private readonly inFlight = new Map<string, Promise<any[]>>();
+
   async getProjectInterventions(projectUid: string): Promise<any[]> {
     const cacheKey = `external:interventions:${projectUid}`;
     const cached = await this.cacheService.get<any[]>(cacheKey);
     if (cached) return cached;
 
+    const pending = this.inFlight.get(projectUid);
+    if (pending) return pending;
+
+    const build = this.buildProjectInterventions(projectUid, cacheKey).finally(() => {
+      this.inFlight.delete(projectUid);
+    });
+    this.inFlight.set(projectUid, build);
+    return build;
+  }
+
+  private async buildProjectInterventions(projectUid: string, cacheKey: string): Promise<any[]> {
     const projectRow = await this.drizzleService.db
       .select({ uid: project.uid })
       .from(project)
@@ -274,7 +294,10 @@ export class ExternalService {
       status: null,
     }));
 
-    await this.cacheService.set(cacheKey, result, 300);
+    // cache-manager 7 takes TTLs in milliseconds. This was `300`, meant as
+    // 5 minutes but actually 300 ms, so every poll of this open endpoint
+    // rebuilt the whole payload (up to ~1.6 MB) from the database.
+    await this.cacheService.set(cacheKey, result, EXTERNAL_INTERVENTIONS_TTL_MS);
     return result;
   }
 

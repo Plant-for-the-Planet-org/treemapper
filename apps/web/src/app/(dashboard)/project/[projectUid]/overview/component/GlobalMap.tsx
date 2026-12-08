@@ -67,6 +67,13 @@ import {
     getInterventionIcon,
     getTreeStatusColor,
     getSiteLabelPoint,
+    shortenSiteName,
+    measureSiteLabel,
+    siteLabelBox,
+    placeSiteLabels,
+    SITE_LABEL_HEIGHT,
+    SITE_LABEL_PADDING_X,
+    SITE_LABEL_OFFSET,
     formatDate,
     formatCompact,
     buildTreeImageUrl,
@@ -1501,11 +1508,18 @@ StaticMapLayers.displayName = 'StaticMapLayers';
 // A cluster of point interventions, as read from the clustered source.
 interface ClusterInfo { id: number; lng: number; lat: number; count: number; trees: number }
 
+// Bubble diameter in px. Three sizes: <100, <1,000, 1,000+. Shared with the
+// site-name overlap check, which treats each bubble as an obstacle.
+const clusterBubbleSize = (cluster: ClusterInfo): number => {
+    const value = cluster.trees > 0 ? cluster.trees : cluster.count;
+    return value >= 1000 ? 52 : value >= 100 ? 44 : 36;
+};
+
 // Dark round cluster with the total tree count. HTML, so it needs no map
-// glyphs and matches the dashboard type. Three sizes: <100, <1,000, 1,000+.
+// glyphs and matches the dashboard type.
 const ClusterBubble: React.FC<{ cluster: ClusterInfo; onClick: () => void }> = ({ cluster, onClick }) => {
     const value = cluster.trees > 0 ? cluster.trees : cluster.count;
-    const size = value >= 1000 ? 52 : value >= 100 ? 44 : 36;
+    const size = clusterBubbleSize(cluster);
     return (
         <button
             type="button"
@@ -1520,17 +1534,22 @@ const ClusterBubble: React.FC<{ cluster: ClusterInfo; onClick: () => void }> = (
     );
 };
 
-// One name chip per site, sitting just above the site's top edge.
-const SiteLabel: React.FC<{ name: string; active: boolean; onClick: () => void }> = ({ name, active, onClick }) => (
+// One name chip per site, sitting just above the site's top edge. `text` is
+// the shortened name; the full one is on hover and for screen readers. Height
+// and padding come from the constants the overlap check measures with.
+const SiteLabel: React.FC<{ name: string; text: string; active: boolean; onClick: () => void }> = ({ name, text, active, onClick }) => (
     <button
         type="button"
         onClick={e => { e.stopPropagation(); onClick(); }}
+        title={text !== name ? name : undefined}
+        aria-label={name}
+        style={{ height: SITE_LABEL_HEIGHT, paddingInline: SITE_LABEL_PADDING_X }}
         className={cn(
-            'h-[26px] px-2.5 rounded-full text-xs font-semibold whitespace-nowrap shadow-[0_1px_3px_rgba(0,0,0,0.25)] cursor-pointer transition-colors',
+            'rounded-full text-xs font-semibold whitespace-nowrap shadow-[0_1px_3px_rgba(0,0,0,0.25)] cursor-pointer transition-colors',
             active ? 'bg-foreground text-background' : 'bg-white/95 text-zinc-950 hover:bg-white',
         )}
     >
-        {name}
+        {text}
     </button>
 );
 
@@ -1780,10 +1799,17 @@ const ProjectMap: React.FC<{
         }
     }, [selectedSiteId, sites.features]);
 
-    // Site name chips, placed above each site's top edge.
+    // Site name chips, placed above each site's top edge. Biggest site first:
+    // when two chips collide, the larger site keeps its name.
     const siteLabels = useMemo(() => sites.features
-        .map(s => ({ id: s.id, name: s.properties.name, point: getSiteLabelPoint(s.geometry) }))
-        .filter((l): l is { id: number; name: string; point: [number, number] } => !!l.point && !!l.name),
+        .map(s => {
+            let area = 0;
+            try { area = turf.area(s.geometry); } catch { /* bad geometry: lowest priority */ }
+            const name = s.properties.name;
+            return { id: s.id, name, text: name ? shortenSiteName(name) : '', point: getSiteLabelPoint(s.geometry), area };
+        })
+        .filter((l): l is { id: number; name: string; text: string; point: [number, number]; area: number } => !!l.point && !!l.name)
+        .sort((a, b) => b.area - a.area),
     [sites.features]);
 
     const siteNameOf = useCallback((intervention: MapIntervention): string | null => {
@@ -1838,6 +1864,59 @@ const ProjectMap: React.FC<{
             map.off?.('sourcedata', onSourceData);
         };
     }, [mapLoaded, updateClusters, pointGeoJSON]);
+
+    // Which site chips fit on screen without overlapping each other or a
+    // cluster bubble. Zoomed out, a project's sites fall on nearly one spot
+    // and every chip used to stack there. The selected site always shows.
+    const [shownSiteLabels, setShownSiteLabels] = useState<Set<number>>(() => new Set());
+    const shownSiteLabelsKey = useRef('');
+    const updateSiteLabels = useCallback(() => {
+        const map = mapRef.current?.getMap?.() ?? mapRef.current;
+        if (!map?.project || !map.getContainer) return;
+        const container: HTMLElement = map.getContainer();
+        const font = getComputedStyle(container).fontFamily;
+        const ordered = selectedSiteId == null
+            ? siteLabels
+            : [...siteLabels.filter(l => l.id === selectedSiteId), ...siteLabels.filter(l => l.id !== selectedSiteId)];
+        const labels = ordered.map(l => ({
+            id: l.id,
+            pinned: l.id === selectedSiteId,
+            box: siteLabelBox(map.project(l.point), measureSiteLabel(l.text, font)),
+        }));
+        const obstacles = clusters.map(c => {
+            const p = map.project([c.lng, c.lat]);
+            const r = clusterBubbleSize(c) / 2;
+            return { x1: p.x - r, y1: p.y - r, x2: p.x + r, y2: p.y + r };
+        });
+        const view = { x1: 0, y1: 0, x2: container.clientWidth, y2: container.clientHeight };
+        const ids = placeSiteLabels(labels, obstacles, view);
+        const key = ids.join(',');
+        if (key !== shownSiteLabelsKey.current) {
+            shownSiteLabelsKey.current = key;
+            setShownSiteLabels(new Set(ids));
+        }
+    }, [siteLabels, selectedSiteId, clusters]);
+
+    // Re-place on every move, at most once per frame, so chips hide while a
+    // zoom-out is still animating rather than only after it ends.
+    useEffect(() => {
+        if (!mapLoaded) return;
+        const map = mapRef.current?.getMap?.() ?? mapRef.current;
+        if (!map?.on) return;
+        let frame = 0;
+        const schedule = () => {
+            if (frame) return;
+            frame = requestAnimationFrame(() => { frame = 0; updateSiteLabels(); });
+        };
+        map.on('move', schedule);
+        map.on('resize', schedule);
+        updateSiteLabels();
+        return () => {
+            map.off?.('move', schedule);
+            map.off?.('resize', schedule);
+            if (frame) cancelAnimationFrame(frame);
+        };
+    }, [mapLoaded, updateSiteLabels]);
 
     const expandCluster = useCallback((cluster: ClusterInfo) => {
         const map = mapRef.current;
@@ -2343,10 +2422,11 @@ const ProjectMap: React.FC<{
                 )}
 
                 {/* Site name chips */}
-                {showSiteBoundaries && siteLabels.map(l => (
-                    <Marker key={`site-${l.id}`} longitude={l.point[0]} latitude={l.point[1]} anchor="bottom" offset={[0, -6]}>
+                {showSiteBoundaries && siteLabels.filter(l => shownSiteLabels.has(l.id)).map(l => (
+                    <Marker key={`site-${l.id}`} longitude={l.point[0]} latitude={l.point[1]} anchor="bottom" offset={[0, -SITE_LABEL_OFFSET]}>
                         <SiteLabel
                             name={l.name}
+                            text={l.text}
                             active={selectedSiteId === l.id}
                             onClick={() => handleSelectSite(selectedSiteId === l.id ? null : l.id)}
                         />

@@ -260,6 +260,87 @@ export const getSiteLabelPoint = (geometry: GeoJSON.Polygon | GeoJSON.MultiPolyg
     }
 };
 
+// ---- Site name chips ----
+// Chip geometry, shared by the chip's styles and the overlap check below, so
+// the check measures what is actually drawn.
+export const SITE_LABEL_HEIGHT = 26;
+export const SITE_LABEL_PADDING_X = 10;
+export const SITE_LABEL_OFFSET = 6; // gap between the chip and the site's top edge
+const SITE_LABEL_GAP = 4; // minimum space between two chips
+const SITE_LABEL_MAX_CHARS = 32;
+
+// Long names keep their start and their end. Sites in one project often share
+// a long prefix and differ only at the end ("... para el Bienestar - Tiholop",
+// "... - San Luis"), so cutting the end would make them look the same.
+export const shortenSiteName = (name: string, max = SITE_LABEL_MAX_CHARS): string => {
+    const clean = name.trim().replace(/\s+/g, ' ');
+    if (clean.length <= max) return clean;
+    const keep = Math.floor((max - 3) / 2);
+    let head = clean.slice(0, keep);
+    let tail = clean.slice(-keep);
+    // Cut on a word edge when one is near, so neither end shows a word stub.
+    const headSpace = head.lastIndexOf(' ');
+    if (headSpace >= keep - 8) head = head.slice(0, headSpace);
+    const tailSpace = tail.indexOf(' ');
+    if (tailSpace !== -1 && tailSpace <= 8) tail = tail.slice(tailSpace + 1);
+    const edge = /[\s,:\-–—]+/;
+    head = head.replace(new RegExp(`${edge.source}$`), '');
+    tail = tail.replace(new RegExp(`^${edge.source}`), '');
+    return `${head} … ${tail}`;
+};
+
+// Chip width in px (text plus padding), measured once per string.
+const siteLabelWidths: Record<string, number> = {};
+let measureCtx: CanvasRenderingContext2D | null = null;
+export const measureSiteLabel = (text: string, fontFamily: string): number => {
+    const key = `${fontFamily}|${text}`;
+    if (siteLabelWidths[key] != null) return siteLabelWidths[key];
+    measureCtx ??= document.createElement('canvas').getContext('2d');
+    let textWidth = text.length * 7; // rough fallback without a canvas
+    if (measureCtx) {
+        measureCtx.font = `600 12px ${fontFamily}`; // matches text-xs font-semibold
+        textWidth = measureCtx.measureText(text).width;
+    }
+    return (siteLabelWidths[key] = Math.ceil(textWidth) + SITE_LABEL_PADDING_X * 2);
+};
+
+export interface ScreenBox { x1: number; y1: number; x2: number; y2: number }
+
+const boxesOverlap = (a: ScreenBox, b: ScreenBox) =>
+    a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+
+// Screen box of a chip whose bottom-centre sits at `point` (map.project output).
+export const siteLabelBox = (point: { x: number; y: number }, width: number): ScreenBox => {
+    const bottom = point.y - SITE_LABEL_OFFSET;
+    return {
+        x1: point.x - width / 2 - SITE_LABEL_GAP,
+        x2: point.x + width / 2 + SITE_LABEL_GAP,
+        y1: bottom - SITE_LABEL_HEIGHT - SITE_LABEL_GAP,
+        y2: bottom + SITE_LABEL_GAP,
+    };
+};
+
+// Greedy placement: walk the chips in priority order and keep each one that
+// touches no chip already kept and no obstacle. A pinned chip (the selected
+// site) is always kept; put it first. Chips outside the view are dropped.
+export const placeSiteLabels = (
+    labels: { id: number; box: ScreenBox; pinned?: boolean }[],
+    obstacles: ScreenBox[],
+    view: ScreenBox,
+): number[] => {
+    const kept: ScreenBox[] = [];
+    const ids: number[] = [];
+    for (const label of labels) {
+        if (!boxesOverlap(label.box, view)) continue;
+        const blocked = kept.some(b => boxesOverlap(b, label.box))
+            || obstacles.some(b => boxesOverlap(b, label.box));
+        if (blocked && !label.pinned) continue;
+        kept.push(label.box);
+        ids.push(label.id);
+    }
+    return ids;
+};
+
 // Compact count for cluster bubbles: 950, 1.2k, 12k, 1.4M.
 export const formatCompact = (n: number): string =>
     n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });

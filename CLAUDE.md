@@ -1120,6 +1120,20 @@ the local Nest process -- never point the client at an absolute API origin.
   manifest against the lockfile (see Dependency pinning).
 - Swagger is served at `/api/docs` in non-production only, and non-production
   responses carry `X-Robots-Tag: noindex`.
+- **The root `start` script is load-bearing; keep both flags.**
+  `concurrently --kill-others` stops the other app and exits when either one
+  dies, so Heroku restarts the dyno. Without it, a dead API left Next
+  answering every API call with a 500 while Heroku still saw a healthy dyno,
+  until the next daily restart. The API runs as `exec node`, not through
+  `yarn start:prod`, so concurrently's SIGTERM reaches Nest itself and
+  `enableShutdownHooks()` runs, and its heap is capped by
+  `--max-old-space-size=${SERVER_MAX_OLD_SPACE_MB:-256}`. The container stack
+  gets none of the Node buildpack's memory defaults, so an uncapped V8 sizes
+  its heap from the host, collects garbage lazily, and the 512 MB dyno swaps
+  (R14) until Heroku kills it at 2x quota (R15). Raise the config var when the
+  dyno size goes up.
+- `CacheService.set(key, value, ttl)` takes **milliseconds** (cache-manager
+  7). A bare `300` is 300 ms, not 5 minutes.
 
 ## TreeMatch server architecture
 

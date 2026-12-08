@@ -7,6 +7,7 @@ import { OrganizationResponseDto, SelectOrganizationDto } from './dto/organizati
 import { UpdateWorkspaceDto } from './dto/update-workspace.dto';
 import { project, projectMember, site, user, workspace, workspaceMember, DEFAULT_WORKSPACE_SETTINGS, WorkspaceSettings, ProjectApprovalSettings } from '../database/schema/index';
 import { DrizzleService } from 'src/database/drizzle.service';
+import { safeAreaSqm } from 'src/database/geo-area';
 import { generateUid } from 'src/util/uidGenerator';
 import { UserCacheService } from 'src/cache/user-cache.service';
 import { CACHE_KEYS, CACHE_TTL } from 'src/cache/cache-keys';
@@ -747,9 +748,10 @@ export class WorkspaceService {
         status: site.status,
         // Hectares from the polygon: the stored column is not one unit (the
         // mobile create writes a planar sum over degrees), and this list
-        // labels the value "ha".
+        // labels the value "ha". safeAreaSqm, because one invalid site
+        // polygon used to fail this whole list with a 500.
         area: sql<number | null>`CASE
-          WHEN ${site.location} IS NOT NULL THEN round((ST_Area(${site.location}::geography) / 10000.0)::numeric, 2)::float8
+          WHEN ${site.location} IS NOT NULL THEN round((${safeAreaSqm(site.location)} / 10000.0)::numeric, 2)::float8
           ELSE ${site.area}
         END`,
         soilType: site.soilType,

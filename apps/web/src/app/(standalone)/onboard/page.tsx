@@ -96,7 +96,8 @@ const Onboarding = () => {
 
     // Additional-project flow: skip first-time onboarding (which creates a
     // project and repoints the user's primary project). The project form is
-    // the single creation path here.
+    // the single creation path here. First-time users never see that form:
+    // onboarding is their single creation path.
     if (forProject) {
       window.location.replace(`/create-project?name=${allData.projectName}&type=${projectType}`)
       return
@@ -122,7 +123,11 @@ const Onboarding = () => {
       if (resp.statusCode !== 200 && resp.statusCode !== 201) {
         throw ''
       }
-      window.location.replace(`/create-project?name=${allData.projectName}&type=${projectType}`)
+      // Onboarding has already created the project and made it the user's
+      // primary one, so go straight to it. Sending the user on to
+      // /create-project here made a second project with the same name.
+      // A full load, so the dashboard bootstrap reads the new primary project.
+      window.location.replace('/')
     } catch (error) {
       toast.error("Something went wrong")
       setLoading(false)
