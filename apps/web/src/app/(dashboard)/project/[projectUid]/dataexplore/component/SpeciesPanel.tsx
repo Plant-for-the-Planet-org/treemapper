@@ -30,6 +30,7 @@ import type { DateRange } from './DateRangeControls'
 import { downloadCsv } from '@/utils/spreadsheet'
 import type { ApiResponse } from '../lib/api'
 import { fileDate, formatNumber, safeFileName } from '../lib/format'
+import { track } from '@/lib/analytics/client'
 
 interface SpeciesRow {
   scientificSpeciesUid: string | null
@@ -123,7 +124,7 @@ export function SpeciesPanel({
       <SectionCard
         title={`Top ${Math.min(CHART_LIMIT, rows.length) || CHART_LIMIT} Species by Trees Planted`}
         description="Counted from the species recorded on each intervention in the selected range."
-        controls={<ChartToolbar containerRef={chartRef} filename={fileBase} rows={exportRows} />}
+        controls={<ChartToolbar chart="top_species" containerRef={chartRef} filename={fileBase} rows={exportRows} />}
       >
         {loading ? (
           <Skeleton className="h-64 w-full" />
@@ -164,7 +165,10 @@ export function SpeciesPanel({
             size="sm"
             className="gap-2"
             disabled={rows.length === 0}
-            onClick={() => downloadCsv(exportRows, fileBase)}
+            onClick={() => {
+              track('data_exported', { what: 'species', format: 'csv', source: 'data_explorer' })
+              downloadCsv(exportRows, fileBase)
+            }}
           >
             <Download className="h-4 w-4" />
             Export CSV

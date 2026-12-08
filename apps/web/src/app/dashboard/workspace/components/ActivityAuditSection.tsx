@@ -25,6 +25,7 @@ import useProjectStore from '@shared-core/store/useProjectStore';
 import type { AuditAction, AuditLogsResponse, WorkspaceAuditLog } from '../types';
 import { Button, Card, CardContent, CardHeader, CardTitle, Select, SelectItem } from './workspace-ui';
 import { csvCell } from '@/utils/spreadsheet/writeTable'
+import { track } from '@/lib/analytics/client';
 
 // ─── Config ────────────────────────────────────────────────────────────────
 
@@ -321,7 +322,10 @@ export function ActivityAuditSection({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => exportToCsv(logs)}
+              onClick={() => {
+                track('data_exported', { what: 'activity_log', format: 'csv', source: `${scope}_activity` });
+                exportToCsv(logs);
+              }}
               disabled={logs.length === 0}
             >
               <Download className="mr-1.5 h-3.5 w-3.5" />

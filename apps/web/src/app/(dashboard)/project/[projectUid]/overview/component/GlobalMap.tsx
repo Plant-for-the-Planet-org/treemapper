@@ -108,6 +108,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Calendar as DayCalendar } from '@/components/ui/calendar';
+import { track } from '@/lib/analytics/client';
 
 // Static map props. These MUST be module-level constants (stable references).
 // react-map-gl compares `style` / `interactiveLayerIds` by reference and
@@ -855,6 +856,7 @@ const InterventionPanel: React.FC<{
 
     // Download the intervention geometry as a GeoJSON Feature, named by HID.
     const downloadGeoJSON = () => {
+        track('data_exported', { what: 'intervention', format: 'geojson', source: 'overview_map' });
         const feature = {
             type: 'Feature',
             properties: {

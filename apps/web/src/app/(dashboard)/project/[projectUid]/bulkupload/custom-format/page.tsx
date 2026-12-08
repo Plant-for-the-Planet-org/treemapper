@@ -13,6 +13,7 @@ import ResultsStep from './components/ResultsStep';
 
 import { Intervention, UploadResult } from './types';
 import { uploadInterventions } from './utils/uploader';
+import { track } from '@/lib/analytics/client';
 
 type Step = 'upload' | 'review' | 'uploading' | 'results';
 
@@ -45,6 +46,7 @@ const CustomFormatPage = () => {
         _geojsonMap: Map<string, { data: any; fileName: string }>
     ) => {
         setInterventions(loaded);
+        track('bulk_upload_step_completed', { step: 'upload', flow: 'custom_format' });
         setStep('review');
     };
 
@@ -80,6 +82,20 @@ const CustomFormatPage = () => {
         );
 
         setUploadResult(result);
+        if (result.successCount > 0) {
+            track('bulk_upload_step_completed', {
+                step: 'success',
+                flow: 'custom_format',
+                error_count: result.errorCount,
+            });
+        } else {
+            track('bulk_upload_failed', {
+                step: 'submit',
+                flow: 'custom_format',
+                reason: 'no_rows_saved',
+                error_count: result.errorCount,
+            });
+        }
         setStep('results');
     };
 

@@ -20,6 +20,15 @@ import { Card } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { cn } from '@/lib/utils'
+import { failureReason, track } from '@/lib/analytics/client';
+import type { ProjectPurpose } from '@/lib/analytics/events';
+
+// The workspace type the project lands in says what it is for.
+const WORKSPACE_PURPOSE: Record<string, ProjectPurpose> = {
+    platform: 'planet_platform',
+    private: 'private_use',
+    development: 'trying_it_out',
+};
 
 // Validation types and utilities
 interface ValidationErrors {
@@ -533,6 +542,10 @@ export function CreateProjectUI() {
             const response = await createNewProject(accessToken, payLoad);
             // Grouped: `a && b || c` read response.statusCode with a null response.
             if (response && (response.statusCode === 200 || response.statusCode === 201)) {
+                track('project_created', {
+                    purpose: WORKSPACE_PURPOSE[desiredType || targetWorkspace?.type || ''] ?? 'private_use',
+                    flow: 'add_project',
+                });
                 toast.success('Project created successfully!');
                 // Full load so the projects list refetches and includes the new
                 // one; creation also sets it as the server-side primary project.
@@ -543,11 +556,13 @@ export function CreateProjectUI() {
                 return
             }
 
+            track('project_create_failed', { reason: failureReason(response), flow: 'add_project' });
             if (response && response.statusCode !== 200) {
                 toast.error(String(response.message));
             }
             setLoading(false);
         } catch (error) {
+            track('project_create_failed', { reason: failureReason(error), flow: 'add_project' });
             setLoading(false);
             console.error('Error creating project:', error);
             toast.error('Error creating project. Please try again.');

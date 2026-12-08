@@ -12,6 +12,14 @@ import { startOnboarding, getDomainJoinMatch, joinProjectByDomain } from '@share
 import { useToken } from '@/context/useTokenContext'
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useUserStore } from '@shared-core/store/useUserStore';
+import { failureReason, track } from '@/lib/analytics/client';
+import type { AnalyticsEventProps, ProjectPurpose } from '@/lib/analytics/events';
+
+const PLAN_PURPOSE: Record<string, ProjectPurpose> = {
+  public: 'planet_platform',
+  private: 'private_use',
+  trial: 'trying_it_out',
+};
 
 const Onboarding = () => {
   const [currentScreen, setCurrentScreen] = useState(1);
@@ -51,6 +59,12 @@ const Onboarding = () => {
     return () => { cancelled = true }
   }, [forProject, accessToken])
 
+  // N1 is about a new person's first day; the add-project flow reuses this
+  // page and is not counted.
+  const stepDone = (props: AnalyticsEventProps['onboarding_step_completed']) => {
+    if (!forProject) track('onboarding_step_completed', props)
+  }
+
   const handleJoinByDomain = async () => {
     if (!domainMatch) return
     setJoining(true)
@@ -58,6 +72,8 @@ const Onboarding = () => {
     try {
       const res = await joinProjectByDomain(accessToken, domainMatch.projectUid)
       if (res?.statusCode === 200) {
+        stepDone({ step: 'join_offer' })
+        track('invite_accepted', { role: res.data?.projectRole ?? 'contributor', via: 'domain' })
         // A full load, so the dashboard bootstrap reads the user's new primary
         // project and workspace instead of routing back here.
         window.location.replace(`/project/${domainMatch.projectUid}/overview`)
@@ -70,12 +86,19 @@ const Onboarding = () => {
     setJoining(false)
   }
 
+  // Screen one ends here for the private plan (on to the survey) and in
+  // setupProject for the others (straight to setup).
   const handleScreenOneNext = (data) => {
+    stepDone({ step: 'project_setup', plan: PLAN_PURPOSE[data.selectedPlan] });
     setScreenOneData(data);
     setCurrentScreen(2);
   };
 
   const handleScreenTwoNext = (surveyData) => {
+    stepDone({
+      step: 'about_you',
+      skipped: !surveyData?.organizationName && !surveyData?.role && !surveyData?.primaryGoal,
+    });
     const completeData = {
       ...screenOneData,
       ...surveyData
@@ -121,14 +144,20 @@ const Onboarding = () => {
 
       const resp = await startOnboarding(accessToken, payload)
       if (resp.statusCode !== 200 && resp.statusCode !== 201) {
+        track('project_create_failed', { reason: failureReason(resp), flow: 'onboarding' })
         throw ''
       }
+      stepDone({ step: 'done', plan: PLAN_PURPOSE[allData.selectedPlan] })
+      track('project_created', { purpose: PLAN_PURPOSE[allData.selectedPlan] ?? 'private_use', flow: 'onboarding' })
       // Onboarding has already created the project and made it the user's
       // primary one, so go straight to it. Sending the user on to
       // /create-project here made a second project with the same name.
       // A full load, so the dashboard bootstrap reads the new primary project.
       window.location.replace('/')
     } catch (error) {
+      // A failed response was recorded above, before the throw; this is the
+      // request itself failing.
+      if (error !== '') track('project_create_failed', { reason: failureReason(error), flow: 'onboarding' })
       toast.error("Something went wrong")
       setLoading(false)
     }
@@ -148,14 +177,20 @@ const Onboarding = () => {
               joining={joining}
               error={joinError}
               onJoin={handleJoinByDomain}
-              onSkip={() => setSkippedJoin(true)}
+              onSkip={() => {
+                stepDone({ step: 'join_offer', skipped: true })
+                setSkippedJoin(true)
+              }}
             />
           )}
           {(!domainMatch || skippedJoin) && currentScreen === 1 && (
             <ScreenOne
               key="screen1"
               onNext={handleScreenOneNext}
-              setupProject={handleOnboardingComplete}
+              setupProject={(data) => {
+                stepDone({ step: 'project_setup', plan: PLAN_PURPOSE[data?.selectedPlan] })
+                return handleOnboardingComplete(data)
+              }}
               forProject={forProject}
               isExistingUser={isExistingUser}
               loading={loading}

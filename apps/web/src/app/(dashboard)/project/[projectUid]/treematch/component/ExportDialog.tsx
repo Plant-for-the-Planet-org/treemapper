@@ -9,6 +9,7 @@ import {
   TreeMatchIntervention, Contribution, fmtNum, availableTrees, contribAvailable, toMajorAmount,
 } from './types';
 import { csvCell } from '@/utils/spreadsheet/writeTable'
+import { track } from '@/lib/analytics/client'
 
 interface Props {
   open: boolean;
@@ -53,10 +54,12 @@ export function ExportDialog({ open, onOpenChange, interventions, contributions 
   );
 
   const downloadTwoFiles = () => {
+    track('data_exported', { what: 'treematch', format: 'csv', source: 'treematch' });
     download('treematch-plant-locations.csv', locCsv);
     download('treematch-donations.csv', donCsv);
   };
   const downloadOneFile = () => {
+    track('data_exported', { what: 'treematch', format: 'csv', source: 'treematch' });
     download('treematch-export.csv', `# Plant locations\n${locCsv}\n\n# Donations\n${donCsv}`);
   };
 

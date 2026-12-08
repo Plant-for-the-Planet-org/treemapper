@@ -73,6 +73,7 @@
     "@typescript-eslint/typescript-estree/minimatch/brace-expansion": "5.0.9",
     "@expo/fingerprint/minimatch/brace-expansion": "5.0.9",
     "@ts-morph/common/minimatch/brace-expansion": "5.0.9",
-    "glob/minimatch/brace-expansion": "5.0.9"
+    "glob/minimatch/brace-expansion": "5.0.9",
+    "@posthog/browser-common": "0.15.5"
   }
 }

@@ -13,6 +13,9 @@ build:
     #   NEXT_PUBLIC_AUTH0_CLIENT_ID -> apps/web/src/lib/auth/auth0-config.ts
     #   NEXT_PUBLIC_CDN_BASE        -> apps/web/src/lib/cdn.ts
     #   NEXT_PUBLIC_MODE            -> apps/web/src/lib/cdn.ts
+    #   NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN -> apps/web/src/lib/analytics/client.ts
+    #     (PostHog's public client token, the same project as the mobile app.
+    #     It ships in the browser bundle by design; it can only send events.)
     #
     # The API base URL is deliberately absent. Web and server share one dyno,
     # so the client calls the relative path /api/server/*, which next.config.ts
@@ -20,5 +23,6 @@ build:
     NEXT_PUBLIC_AUTH0_CLIENT_ID: "8EyITuZvf63r8J8mjuYoaJ5Z1GJVm3zc"
     NEXT_PUBLIC_CDN_BASE: "https://cdn.treemapper.app"
     NEXT_PUBLIC_MODE: "production"
+    NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "phc_LrBmkmOfOjkleLMHtmz6ju91OKNtdfRKNeKXWkvLkq"
 run:
   web: yarn start 

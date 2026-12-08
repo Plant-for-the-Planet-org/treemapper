@@ -28,6 +28,7 @@ import { DeleteModal } from './components/DeleteModal';
 import { SpeciesRequestModal } from './components/SpeciesRequestModal';
 import { cdnUrl } from '@/lib/cdn';
 import { csvCell } from '@/utils/spreadsheet/writeTable'
+import { track } from '@/lib/analytics/client'
 
 const SpeciesManagementDashboard = () => {
   const [scientificSpecies, setScientificSpecies] = useState([]);
@@ -182,7 +183,9 @@ const SpeciesManagementDashboard = () => {
       toast.error(response.message || 'An unexpected error occurred.');
       return [];
     }
-    return response.data || [];
+    const found = response.data || [];
+    if (found.length === 0) track('species_not_found');
+    return found;
   };
 
   // Filter and sort logic
@@ -481,6 +484,7 @@ const SpeciesManagementDashboard = () => {
         console.log('payLoad', payLoad);
         const resp = await createNewProjectSpecies(accessToken || '', payLoad, selectedProject?.uid);
         if (resp.statusCode === 201 || resp.statusCode === 200) {
+          track('species_added', { scope: 'project' })
           toast.success("Species Added")
         } else {
           toast.error(resp.message || "Failed to add species")
@@ -592,10 +596,12 @@ const SpeciesManagementDashboard = () => {
     link.click();
     document.body.removeChild(link);
 
+    track('data_exported', { what: 'species', format: 'csv', source: 'species_page' });
     toast.success('Data exported successfully');
   };
 
   const handleRequestNew = () => {
+    track('species_requested');
     setRequestForm({
       scientificName: speciesSearchTerm,
       commonName: '',

@@ -1,6 +1,7 @@
 import { LoginFormProps } from "@shared-core/types/interface.app";
 import { Loader2, Mail, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { track } from "@/lib/analytics/client";
 
 // Google "G" mark (full color)
 const GoogleIcon = () => (
@@ -100,7 +101,12 @@ export const LoginForm: React.FC<LoginFormProps> = ({ loading, onLogin }) => {
         variant="ghost"
         className="mt-6 h-auto w-full rounded-[20px] py-2.5 text-sm font-medium text-[#007A49] hover:bg-[#007A49]/5 hover:text-[#006B3F]"
       >
-        <a href="https://docs.treemapper.app/en" target="_blank" rel="noopener noreferrer">
+        <a
+          href="https://docs.treemapper.app/en"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => track('docs_clicked', { source: 'login' })}
+        >
           <BookOpen className="size-4" />
           <span>Read the documentation</span>
         </a>

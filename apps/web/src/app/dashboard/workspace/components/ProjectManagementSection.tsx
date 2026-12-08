@@ -77,6 +77,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import ProjectSettingsModal from './ProjectSettingsModal';
 import { csvCell } from '@/utils/spreadsheet/writeTable'
+import { track } from '@/lib/analytics/client'
 
 /* ─── status tones ───────────────────────────────────────────────────────────
  * shadcn Badge has no success/warning variants, so we map each domain status to
@@ -894,7 +895,10 @@ export function ProjectManagementSection() {
               size="sm"
               className="gap-2"
               disabled={projects.length === 0}
-              onClick={() => exportProjectsToCsv(filteredProjects, selectedWorkspace?.name ?? '')}
+              onClick={() => {
+                track('data_exported', { what: 'projects', format: 'csv', source: 'workspace_projects' })
+                exportProjectsToCsv(filteredProjects, selectedWorkspace?.name ?? '')
+              }}
             >
               <Download className="h-4 w-4" />
               Export

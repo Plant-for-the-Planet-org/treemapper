@@ -72,6 +72,7 @@ ARG NEXT_PUBLIC_CDN_BASE
 ARG NEXT_PUBLIC_MODE
 ARG NEXT_PUBLIC_SERVER_URL
 ARG NEXT_PUBLIC_AUTH0_CLIENT_ID
+ARG NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN
 
 # Set Next.js public environment variables for build-time inlining
 # These will be inlined into the client bundle during next build
@@ -81,6 +82,7 @@ ENV NEXT_PUBLIC_CDN_BASE=${NEXT_PUBLIC_CDN_BASE}
 ENV NEXT_PUBLIC_MODE=${NEXT_PUBLIC_MODE}
 ENV NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL}
 ENV NEXT_PUBLIC_AUTH0_CLIENT_ID=${NEXT_PUBLIC_AUTH0_CLIENT_ID}
+ENV NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=${NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN}
 
 # Build shared-core first, then web and server in parallel
 RUN yarn turbo build --filter=shared-core...

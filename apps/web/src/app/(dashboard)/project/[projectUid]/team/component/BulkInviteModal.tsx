@@ -23,6 +23,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { format, parseISO } from 'date-fns'
 import { isApiOk } from '@/lib/apiResult'
+import { track } from '@/lib/analytics/client'
 
 const BulkInvitationModal = ({ isOpen, onClose }) => {
     const [existingLinks, setExistingLinks] = useState([])
@@ -89,6 +90,7 @@ const BulkInvitationModal = ({ isOpen, onClose }) => {
                 expiry: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
             })
             if (response && (response.statusCode == 200 || response.statusCode == 201)) {
+                track('invite_link_created', { domain_restricted: uniqueDomains.length > 0 })
                 const generatedLink = {
                     id: Date.now().toString(),
                     invitationlink: response.data.link,

@@ -28,6 +28,7 @@ import { ChartToolbar } from './ChartToolbar'
 import { downloadCsv } from '@/utils/spreadsheet'
 import type { ApiResponse } from '../lib/api'
 import { formatNumber, safeFileName } from '../lib/format'
+import { track } from '@/lib/analytics/client'
 
 interface Member {
   role?: string
@@ -109,7 +110,7 @@ export function TeamPanel({
 
       <SectionCard
         title="Members by Role"
-        controls={<ChartToolbar containerRef={chartRef} filename={`${fileBase}__by-role`} rows={byRole} />}
+        controls={<ChartToolbar chart="members_by_role" containerRef={chartRef} filename={`${fileBase}__by-role`} rows={byRole} />}
       >
         {loading ? (
           <Skeleton className="h-52 w-full" />
@@ -141,7 +142,10 @@ export function TeamPanel({
             size="sm"
             className="gap-2"
             disabled={members.length === 0}
-            onClick={() => downloadCsv(exportRows, fileBase)}
+            onClick={() => {
+              track('data_exported', { what: 'team', format: 'csv', source: 'data_explorer' })
+              downloadCsv(exportRows, fileBase)
+            }}
           >
             <Download className="h-4 w-4" />
             Export CSV

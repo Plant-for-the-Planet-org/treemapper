@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { track } from '@/lib/analytics/client';
 
 const PLAY_STORE = 'https://play.google.com/store/apps/details?id=org.pftp.treemapper';
 const APP_STORE = 'https://apps.apple.com/in/app/treemapper/id1524353784';
@@ -49,6 +50,12 @@ export function FooterCta({ onOpenDashboard }: { onOpenDashboard: () => void }) 
               href={store.href}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                track('get_app_clicked', {
+                  store: store.href === PLAY_STORE ? 'google_play' : 'app_store',
+                  source: 'product_page',
+                })
+              }
               className="inline-flex items-center gap-2.5 rounded-[12px] border border-white/20 bg-black px-[22px] py-3 text-sm font-extrabold text-white transition-colors hover:border-white/35 hover:bg-[#111]"
             >
               <Image
@@ -87,6 +94,7 @@ export function FooterCta({ onOpenDashboard }: { onOpenDashboard: () => void }) 
           ))}
           <a
             href="https://docs.treemapper.app/en"
+            onClick={() => track('docs_clicked', { source: 'product_page' })}
             target="_blank"
             rel="noopener noreferrer"
             className="font-semibold hover:text-white"

@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { errorMessage } from './helpers'
 import type { NotifyResult, Priority } from './types'
+import { track } from '@/lib/analytics/client'
 
 // Kept a little under the point where Android and iOS start truncating.
 const TITLE_MAX = 65
@@ -117,6 +118,7 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
 
         // Some phones have it, some do not. Not a failure worth resending.
         case 'notification_push_partial':
+          track('push_notification_sent', { recipients, partial: true })
           toast.warning(response?.message || 'Some devices did not get the push')
           break
 
@@ -134,6 +136,7 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
           break
 
         default: {
+          track('push_notification_sent', { recipients, partial: false })
           const skipped = result?.devicesWithoutPushId ?? 0
           toast.success(
             result

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { cn } from '@/lib/utils'
+import { failureReason, track } from '@/lib/analytics/client'
 
 const STEPS = [
   { label: 'Download the template', body: 'Download the template provided. It follows the format required for bulk data uploads.' },
@@ -29,6 +30,7 @@ const InfoSection = ({ setFileData, updateStep, selectedProject, selectedSite }:
   const { projectUid } = useParams<{ projectUid: string }>()
 
   const handleCustomFormatClick = () => {
+    track('custom_format_help_clicked')
     const params = new URLSearchParams({
       projectId: selectedProject?.id ?? '',
       projectName: selectedProject?.name ?? '',
@@ -69,8 +71,10 @@ const InfoSection = ({ setFileData, updateStep, selectedProject, selectedSite }:
       })
       if (rows.length === 0) throw new Error('That file has no data rows')
       setFileData(rows)
+      track('bulk_upload_step_completed', { step: 'upload', flow: 'template' })
       updateStep(2)
     } catch (err: any) {
+      track('bulk_upload_failed', { step: 'upload', flow: 'template', reason: failureReason(err) })
       setError('Error occurred while transforming data: ' + err.message)
     } finally {
       setLoading(false)
@@ -125,7 +129,13 @@ const InfoSection = ({ setFileData, updateStep, selectedProject, selectedSite }:
           </CardContent>
         </Card>
 
-        <Button variant="outline" onClick={downloadTreeMapperTemplate}>
+        <Button
+          variant="outline"
+          onClick={() => {
+            track('template_downloaded', { kind: 'interventions' })
+            downloadTreeMapperTemplate()
+          }}
+        >
           <Download size={14} className="mr-1.5" />
           Download template
         </Button>

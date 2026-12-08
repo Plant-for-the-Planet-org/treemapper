@@ -14,6 +14,7 @@ import {
     TreePine
 } from 'lucide-react';
 import { createNewIntervention, createPlannedIntervention, createBulkSingleTreePlan, generatePreSignUrl } from '@shared-core/fetchApi/api.fetch';
+import { failureReason, track } from '@/lib/analytics/client';
 
 // One key per submit, reused by Retry. If the first attempt saved but the
 // answer never arrived, the server sees the same key and does not create a
@@ -155,13 +156,24 @@ const InterventionUploadModal = ({ isOpen, onClose, onSuccess, formData, image, 
                 throw new Error(result.message);
             }
 
+            track('intervention_recorded', { type: interventionType(), planning_mode: isPlanning || isBulkSingleTreePlan });
             setCurrentStep('success');
         } catch (error) {
             console.error('Submit error:', error);
+            track('intervention_create_failed', {
+                type: interventionType(),
+                planning_mode: isPlanning || isBulkSingleTreePlan,
+                // submitIntervention wraps the message as "Error: ...".
+                reason: failureReason(String(error?.message ?? error).replace(/^(Error:\s*)+/, '')),
+            });
             setError(error.message || 'An unexpected error occurred');
             setCurrentStep('error');
         }
     };
+
+    // The bulk single-tree plan payload carries no type of its own.
+    const interventionType = (): string =>
+        formData?.type || (isBulkSingleTreePlan ? 'single-tree-registration' : 'unknown');
 
     const handleRetry = () => {
         setError('');

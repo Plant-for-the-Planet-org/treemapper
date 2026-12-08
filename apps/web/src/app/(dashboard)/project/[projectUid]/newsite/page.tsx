@@ -23,6 +23,7 @@ import { toast } from 'react-toastify';
 import { createNewDashboardSite } from '@shared-core/fetchApi/api.fetch';
 import { useToken } from '@/context/useTokenContext';
 import { useRouter } from 'next/navigation';
+import { failureReason, track } from '@/lib/analytics/client';
 
 // Header Component
 const CreateSiteHeader = ({ onGoBack, projectName }) => (
@@ -317,6 +318,8 @@ export function CreateProjectUI() {
 
     const [agreeTerms, setAgreeTerms] = useState(true);
     const [finalGeoJSON, setFinalGeoJSON] = useState(null);
+    // Which input gave the boundary, for analytics: both write finalGeoJSON.
+    const [boundarySource, setBoundarySource] = useState<'drawn' | 'uploaded' | null>(null);
     const [loading, setLoading] = useState(false);
     const [errors, setErrors] = useState({});
     const router = useRouter()
@@ -352,10 +355,12 @@ export function CreateProjectUI() {
 
     const updateGeoJSON = (geoJSONData) => {
         setFinalGeoJSON(geoJSONData);
+        setBoundarySource(geoJSONData ? 'drawn' : null);
     };
 
     const handleGeoJSONChange = (geoJson) => {
         setFinalGeoJSON(geoJson || null);
+        setBoundarySource(geoJson ? 'uploaded' : null);
     };
 
     const handleInputChange = (e) => {
@@ -416,12 +421,15 @@ export function CreateProjectUI() {
             );
             console.log('Create site response:', response);
             if (response.statusCode === 200) {
+                track('site_created', { method: boundarySource ?? 'drawn', site_type: formData.projectType });
                 toast.success('Site created successfully!');
                 router.back();
             } else {
+                track('site_create_failed', { method: boundarySource ?? 'none', reason: failureReason(response) });
                 toast.error(response.message || 'Something went wrong');
             }
         } catch (error) {
+            track('site_create_failed', { method: boundarySource ?? 'none', reason: failureReason(error) });
             toast.error('Failed to create site');
         } finally {
             setLoading(false);

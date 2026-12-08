@@ -7,6 +7,7 @@ import I18nProvider from '@/providers/I18nProvider';
 import ThemeProvider from '@/providers/ThemeProvider';
 import MobileAppRedirect from '@/component/MobileAppRedirect';
 import { AuthInitializer } from '@/component/auth/AuthInitializer';
+import { AnalyticsConsent } from '@/component/analytics/AnalyticsConsent';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { cn } from "@/lib/utils";
 
@@ -79,6 +80,7 @@ export default function RootLayout({
             <I18nProvider>
               {children}
             </I18nProvider>
+            <AnalyticsConsent />
           </TooltipProvider>
         </ThemeProvider>
       </body>

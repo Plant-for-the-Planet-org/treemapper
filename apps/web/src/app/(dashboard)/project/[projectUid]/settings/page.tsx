@@ -32,6 +32,7 @@ import { cn } from '@/lib/utils'
 import { assertOk, isApiOk } from '@/lib/apiResult'
 import { isProjectAdmin } from '@/lib/projectAccess'
 import JoinDomainsSettings from './component/JoinDomainsSettings'
+import { track } from '@/lib/analytics/client'
 
 // ---------- Approval settings helpers ----------
 
@@ -922,6 +923,7 @@ const ProjectSettings = () => {
     setProjectData((prev: any) => ({ ...prev, apiEnabled: next }))
     const result = await updateProjectSettings(accessToken, { apiEnabled: next }, selectedProject.uid)
     if (result?.statusCode === 200 || result?.statusCode === 201) {
+      track('feature_toggled', { feature: 'project_api', state: next ? 'on' : 'off' })
       toast.success(next ? 'API access enabled' : 'API access disabled')
     } else {
       setProjectData((prev: any) => ({ ...prev, apiEnabled: !next }))
@@ -1010,6 +1012,10 @@ const ProjectSettings = () => {
       }
       assertOk(await updateProjectSettings(accessToken, changes, selectedProject.uid), 'Failed to save project settings')
       savedSnapshot.current = cleanedData
+      // changedFields only lists what differs from the last save.
+      if (typeof changes.approvalBoardEnabled === 'boolean') {
+        track('feature_toggled', { feature: 'approval_board', state: changes.approvalBoardEnabled ? 'on' : 'off' })
+      }
       setNotification({ type: 'success', message: 'Project settings updated successfully!' })
     } catch (error: any) {
       const errorMessage = error?.response?.data?.error || error?.message || 'Failed to save project settings'

@@ -19,6 +19,7 @@ import { EmptyState, SectionCard, StatCard } from './primitives'
 import { downloadCsv } from '@/utils/spreadsheet'
 import type { ApiResponse } from '../lib/api'
 import { formatNumber, safeFileName } from '../lib/format'
+import { track } from '@/lib/analytics/client'
 
 interface Site {
   uid?: string
@@ -124,7 +125,10 @@ export function SitesPanel({
             size="sm"
             className="gap-2"
             disabled={activeSites.length === 0}
-            onClick={() => downloadCsv(exportRows, `${safeFileName(projectName)}__Sites`)}
+            onClick={() => {
+              track('data_exported', { what: 'sites', format: 'csv', source: 'data_explorer' })
+              downloadCsv(exportRows, `${safeFileName(projectName)}__Sites`)
+            }}
           >
             <Download className="h-4 w-4" />
             Export CSV

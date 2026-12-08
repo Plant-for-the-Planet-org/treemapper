@@ -230,7 +230,7 @@ export function OverviewPanel({
         controls={
           <>
             {intervalSelect}
-            <ChartToolbar containerRef={barRef} filename={fileBase} rows={csvRows} />
+            <ChartToolbar chart="trees_planted" containerRef={barRef} filename={fileBase} rows={csvRows} />
           </>
         }
       >
@@ -270,6 +270,7 @@ export function OverviewPanel({
         description="Running total across the selected range."
         controls={
           <ChartToolbar
+            chart="cumulative_trees"
             containerRef={areaRef}
             filename={`${safeFileName(projectName)}__Cumulative-Trees__${fileDate(range.startDate)}__${fileDate(range.endDate)}`}
             rows={csvRows}
