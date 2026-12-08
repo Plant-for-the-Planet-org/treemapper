@@ -192,7 +192,7 @@ Build these once, in the order the flows need them.
 | A pending invite and its status mock (**done**: `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
 | Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members not yet) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`) | F4 to F9 |
 | A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL)`, `mockPresign(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
-| Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; F4 builds its GeoJSON in the spec, see F4) | `e2e/mocked/files/`, or a buffer passed to `setInputFiles` (made up, never real coordinates of a real project) | F4, F6, F7 |
+| Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; GeoJSON and KML **done** as `geojsonFile()` and `kmlFile()` in the F4 and F6 specs; CSVs not yet) | A buffer passed to `setInputFiles`, built by a `<thing>File()` helper in the spec (made up, never real coordinates of a real project) | F4, F6, F7 |
 | `page.clock` for the 5s retry loop, the 2s post-success timers and the 30s overview poll | in the spec | F3, F8 |
 | A `page.on('dialog')` handler for the few `window.alert` calls | in the spec | F11 (profile) |
 
@@ -546,8 +546,8 @@ species search, image upload, and the upload modal.
 - Unknown species ("Unknown Species" then "Add Species") is sent with
   `isUnknown`.
 
-**Prerequisites:** presign and upload-image mocks, a tiny PNG and a GeoJSON in
-`e2e/mocked/files/`, a species search mock.
+**Prerequisites:** presign and upload-image mocks, a tiny PNG (`TINY_PNG`), a
+GeoJSON built in the spec as a buffer (`geojsonFile()`), a species search mock.
 
 **Status** (Layer 1 in `mocked/specs/new-intervention.spec.ts`; no Layer 2
 planned, since every scenario writes)
@@ -773,8 +773,8 @@ Scenario 8 in the strategy doc; it fits the mocked layer.
   not a bug (2026-12-03), so there is no test for it.
 - Contributor: no "Add Site" in the top bar, but `/newsite` by URL still works.
 
-**Prerequisites:** Polygon GeoJSON, KML and Point GeoJSON in
-`e2e/mocked/files/`, a site and member data builder.
+**Prerequisites:** Polygon GeoJSON, KML and Point GeoJSON, built in the spec
+as buffers (`geojsonFile()`, `kmlFile()`), a site and member data builder.
 
 **Status** (Layer 1 in `mocked/specs/sites.spec.ts`, mocks in
 `mocked/mocks/sites.ts`; no Layer 2 yet, see below)
@@ -879,8 +879,8 @@ it.
 - "Go to interventions" after success goes to `/project/undefined/intervention`
   (known issue in the strategy doc). Write as `test.fail()` with a ticket.
 
-**Prerequisites:** a valid and an invalid CSV in `e2e/mocked/files/`, built
-from the "Download template" columns.
+**Prerequisites:** a valid and an invalid CSV, built in the spec as buffers
+(a `csvFile()` helper) from the "Download template" columns.
 
 ---
 
