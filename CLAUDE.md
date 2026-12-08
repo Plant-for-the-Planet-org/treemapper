@@ -575,9 +575,10 @@ nothing reads it except `docker compose` variable interpolation. Copy from
   `AUTH0_DOMAIN` / `AUTH0_AUDIENCE`.
 - **The database needs PostGIS** and no migration creates the extension, so a
   plain `postgres` image fails on the first geometry column. Compose uses
-  `postgis/postgis`, which enables it on first start.
+  `imresamu/postgis`, which enables it on first start. Not the official
+  `postgis/postgis`: that one is amd64 only and runs emulated on Apple Silicon.
 
-`docker-compose.yml` runs `db` (host port 5433), a one-off `migrate` job, and
+`docker-compose.yml` runs `db` (host port 54323), a one-off `migrate` job, and
 `app` (the same Heroku image, web on 3000 + server on 3001). Run it with
 `docker compose --env-file .env.docker up --build`: without `--env-file`,
 compose interpolates from the root `.env` and the web bundle is built with an

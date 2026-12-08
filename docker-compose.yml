@@ -9,7 +9,7 @@
 #
 # Web:    http://localhost:3000
 # Server: http://localhost:3001/api/health
-# DB:     localhost:5433 (user/pass/db: treemapper)
+# DB:     localhost:54323 (user/pass/db: treemapper)
 #
 # The app image is the same one Heroku builds from the Dockerfile. Web and
 # server run together in it, so this mirrors production, not the dev servers.
@@ -38,13 +38,18 @@ services:
     # Pinned on purpose, like every other dependency here. PostGIS is needed:
     # the schema uses geometry columns and no migration creates the extension.
     # This image enables it in POSTGRES_DB on first start.
-    image: postgis/postgis:16-3.4
+    #
+    # imresamu/postgis, not the official postgis/postgis: the official one is
+    # amd64 only, so on Apple Silicon it runs under emulation (Docker Desktop
+    # flags it "AMD64"). imresamu/postgis is the same image built for both
+    # amd64 and arm64, with the same init scripts.
+    image: imresamu/postgis:16-3.4
     environment:
       POSTGRES_USER: treemapper
       POSTGRES_PASSWORD: treemapper
       POSTGRES_DB: treemapper
     ports:
-      - "5433:5432"
+      - "54323:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
