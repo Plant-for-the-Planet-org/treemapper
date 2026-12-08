@@ -9,8 +9,10 @@ test layers, the harness and the CI setup. Read that first.
 Layer 2 (full stack, local only, 2026-11-05), F2 in Layer 1 except the switch
 across workspaces (`mocked/specs/project-links.spec.ts`, 2026-11-11), F2 scenario 1 in
 Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), F3 in Layer 1
-(`mocked/specs/session-errors.spec.ts`, 2026-11-25), and F4 in Layer 1
-(`mocked/specs/new-intervention.spec.ts`, 2026-12-03).
+(`mocked/specs/session-errors.spec.ts`, 2026-11-25), F4 in Layer 1
+(`mocked/specs/new-intervention.spec.ts`, 2026-12-03), F6 in Layer 1
+(`mocked/specs/sites.spec.ts`), and F5 in Layer 1
+(`mocked/specs/interventions.spec.ts`, 2026-12-07).
 
 **How this was made:** by reading the code, not by running the app. Labels,
 endpoints and bugs below come from the source and give a path where it
@@ -78,6 +80,12 @@ error screens. See [F3](#f3-session-error-screens) for the full list.
 recording a single tree from the list's top bar, validation, a failed save and
 "Try Again", the observer gate, planning mode, an unknown species, and a multi
 tree polygon from a GeoJSON file. See [F4](#f4-record-a-single-tree-intervention).
+
+`apps/web/e2e/mocked/specs/interventions.spec.ts` covers F5 in Layer 1: the
+list's filters, HID search and date preset, deep links, the detail, inline
+description and species count edits, delete, the contributor gate, bulk start
+date and bulk site, page 2 and the empty state. See
+[F5](#f5-find-and-manage-interventions).
 
 `apps/web/e2e/mocked/specs/sites.spec.ts` covers F6 in Layer 1: creating a
 site from a GeoJSON or KML file, refused and broken files, a failed create,
@@ -182,7 +190,7 @@ Build these once, in the order the flows need them.
 | A second workspace with a project in it (not yet; only the cross-workspace switch needs it) | `e2e/mocked/mocks/session.ts` | F2 scenario 3 |
 | Overview mocks: KPIs, recent additions, map data (**done**: `mockOverview(api)`, any project uid) | `e2e/mocked/mocks/overview.ts` | F1, F2 |
 | A pending invite and its status mock (**done**: `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
-| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions and project members not yet) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`) | F4 to F9 |
+| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members not yet) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`) | F4 to F9 |
 | A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL)`, `mockPresign(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
 | Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; F4 builds its GeoJSON in the spec, see F4) | `e2e/mocked/files/`, or a buffer passed to `setInputFiles` (made up, never real coordinates of a real project) | F4, F6, F7 |
 | `page.clock` for the 5s retry loop, the 2s post-success timers and the 30s overview poll | in the spec | F3, F8 |
@@ -635,6 +643,11 @@ scroll, the detail panel, and several kinds of edit modals.
   call asks for it with `limit: 1`.
 - Edit and Delete show for owner and admin only. The inline description edit
   and the tree edit button are not gated.
+- The server lets only owner, admin and contributor read the list
+  (`@ProjectRoles` on `GET interventions/projects/:id`), though the sidebar
+  shows "Interventions" to observers too. An observer gets a 403 and the
+  "Error Loading Interventions" state, so the role gate is tested with a
+  contributor.
 - The status badge shows `planned` as `completed` (`lib/interventionStatus.ts`).
 
 **Scenarios**
@@ -647,17 +660,55 @@ scroll, the detail panel, and several kinds of edit modals.
 3. Deep link `?id=` opens that intervention's detail.
 4. Delete as owner: the dialog "Delete Intervention", then the `DELETE` call,
    then a refetch.
-5. Observer: no Edit or Delete buttons.
+5. Contributor (see above for why not observer): no Edit or Delete buttons.
 6. Bulk start date: two selected, the `PUT` body lists both uids.
 7. Empty project: the empty state offers "Create Intervention".
 
 **Edge cases**
 
 - Scroll to load page 2: pages are appended and de-duplicated by uid.
-- Bulk assign site sends one `PUT` per intervention; a failure in the middle
-  shows no error (see Bugs).
+- Bulk assign site sends one `PUT` per intervention. A failure in the middle
+  now lists the failed HID with the server's message (this was a bug when the
+  plan was written; it is fixed).
 
 **Prerequisites:** an intervention data builder with species and sample trees.
+
+**Status** (Layer 1 in `mocked/specs/interventions.spec.ts`, mocks in
+`mocked/mocks/interventions.ts`; no Layer 2 yet)
+
+| Scenario | Layer 1 (mocked) |
+|---|---|
+| 1. Filters and search | **Done**. Type and site become `type=` and `projectSiteId=` (the site's numeric id); "Clear all filters" drops both. The HID search, typed key by key, sends only the full term. Plus capture mode |
+| 2. Date preset "This Month" | **Done** with `page.clock.setFixedTime`: `2026-06-01` to `2026-06-30`, and "All Time" drops both |
+| 3. Deep link `?id=` | **Done** for an intervention not on page 1 (a second call with `{ uid, limit: 1 }`). On page 1 it is **done** as `test.fail()` (#1166) |
+| 4. Delete as owner | **Done**: one `DELETE`, a refetch, the row gone, nothing selected. Plus a refused delete keeps the row (no error shows, see Bugs) |
+| 5. Contributor: no Edit or Delete | **Done**, with an owner guard that sees them. The species edit button is gated the same way |
+| 6. Bulk start date | **Done**: one `PUT` with both uids in list order, the other type locked out |
+| 7. Empty project | **Done**, "Create Intervention" opens the form. A failed load shows "Error Loading Interventions" instead, and Retry loads the list |
+| Edge: page 2 by scrolling | **Done**. Page 2 overlaps page 1 by one row; the list shows 25, not 26 |
+| Edge: bulk assign site | **Done**: one `PUT .../edit` per intervention with `{ siteUid }`, and a failure names the HID. Cancel sends nothing, keeps the selection, and the picker resets on reopen |
+| Extra: detail | **Done**: species, sample trees, site, and a click moves `?id=` |
+| Extra: inline description edit | **Done** for the body. Escape cancels: no `PUT`, the old text stays and comes back on reopen. A refused edit saying "updated successfully" is **done** as `test.fail()` (#1167) |
+| Extra: species count edit | **Done**: `{ speciesCount, scientificSpeciesId }` |
+
+Not covered: the Edit modal (`edit/validate`, then `.../edit`), tree edit and
+remeasurement, the flag and sort toggles, shift+click range select, and the
+observer's 403 state (waits on the role question).
+
+What writing it taught, for later flows:
+
+- **A stale closure decides what is selected.** `fetchInterventionData` reads
+  `selectedIntervention` from the render that started it. That is why the
+  deep link loses (see Bugs), and also why a refused delete selects the row
+  again while a real one leaves nothing selected. Assert what is selected
+  after any action that refetches.
+- **Icon-only buttons need a fallback.** The inline description's edit, save
+  and cancel buttons have no name or title. The spec finds them by position
+  inside the field. An `aria-label` on each would let it use `getByRole`.
+- **Shapes differ per route.** The comprehensive edit returns its own
+  envelope (`success`, `statusCode`), so it passes through the interceptor
+  untouched; the species route returns `{ success, message, data }` with no
+  `statusCode`, so it is wrapped. Mock each the way the controller sends it.
 
 ---
 
@@ -1154,7 +1205,9 @@ normal test for the rest of the page.
 | F6 | **Seen in a test** (`sites.spec.ts`, `test.fail()`), #1159. Editing a site sends back the description the list cut to its first two sentences, so saving a name change can overwrite a longer description. A two-sentence one also gains a double space | `sites/page.tsx`, `truncateDescription` and `handleSave` |
 | F7 | A file over 10MB shows an error but still continues | `bulkupload/component/InfoSection.tsx` |
 | F7 | `AVERAGE PLANT WIDTH` is read for width, but validation checks `AVERAGE PLANT DIAMETER` | `bulkupload/component/UploadSuccess.tsx`, `DataValidation.tsx` |
-| F5 | Intervention delete ignores the response; bulk assign site shows no error when one request fails | `intervention/component/InterventionDetails.tsx`, `BulkUpdateModal.tsx` |
+| F5 | Intervention delete ignores the response, so a refused delete shows no error (the refetch keeps the row, so nothing is lost). The bulk assign site part of this row is fixed: failures are listed | `intervention/component/InterventionDetails.tsx` |
+| F5 | **Seen in a test** (`interventions.spec.ts`, `test.fail()`), #1166. `?id=` for an intervention on page 1 always shows the first one, in dev and in the production build. Both load effects run on mount; the one with no target sees no selection in its closure and selects row 0 | `intervention/page.tsx`, the two load effects and `fetchInterventionData` |
+| F5 | **Seen in a test** (`interventions.spec.ts`, `test.fail()`), #1167. A refused inline description edit shows "Intervention updated successfully": the `PUT` result is never read. The server allows this edit for owner and admin only, but the field shows for every role | `InterventionDetails.tsx` `handleFieldUpdate`, `page.tsx` `handleInterventionUpdate` |
 | F5 | Dead UI: ownership transfer is never opened (and its fetcher URL has a stray `}`), "Update Location" and "Add Image" fake an upload with a timer | `InterventionDetails.tsx`, `api.fetch.ts` |
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1156. `scientificSpeciesUid` is filled with the numeric species id. Harmless today: the server reads only `scientificSpeciesId` from this body | `new-intervention/utils/payloadBuilder.ts` |
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1157. A multi tree accepts a Point GeoJSON file, though the map and the type config are polygon only | `new-intervention/components/LocationSelector.tsx`, `uploadGeometryTypes` |

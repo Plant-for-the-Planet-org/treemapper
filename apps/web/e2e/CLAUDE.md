@@ -45,6 +45,7 @@ Check these before writing a new helper. Extend them rather than copying.
 | User, projects, workspace data | `USER`, `MAIN_PROJECT`, `SECOND_PROJECT`, `WORKSPACE` (same file) |
 | Overview, settings, invite mocks | `mockOverview`, `mockSettingsPage`, `mockInviteStatus` in `mocked/mocks/` |
 | Sites, species, the new intervention form, an empty interventions list | `SITES`, `SPECIES`, `mockNewInterventionPage`, `mockInterventionList` in `mocked/mocks/interventions.ts` |
+| Intervention rows, the interventions list page, a filtered and paged list reply | `interventionRow`, `INTERVENTIONS` (`OAK_GROVE`, `HEDGE_ROW`, `LONE_OAK`), `mockInterventionsPage`, `interventionListReply` in `mocked/mocks/interventions.ts` |
 | Full site rows, site members, the sites list page, a square polygon | `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square` in `mocked/mocks/sites.ts` |
 | Image upload (presign and `PUT /api/upload-image`), a tiny PNG | `mockPresign`, `mockImageUpload`, `TINY_PNG` in `mocked/mocks/uploads.ts` |
 | Check calls and bodies | `api.callsTo(method, path)`, `api.calls` |
@@ -158,6 +159,10 @@ Check these before writing a new helper. Extend them rather than copying.
   and "remove this line when it is fixed". `test.fail()` turns any failure
   into a pass, so keep a normal test (the guard) for the rest of the page. See
   #1124 in `auth.spec.ts`. Never remove one of the pair without the other.
+- When steps before the bug check are not covered by the guard (another role,
+  another path), call `test.fail()` just before the bug check, not at the top.
+  A failure above that line then still fails the test. See #1167 in
+  `interventions.spec.ts`.
 - No issue number yet: ask the user. Do not make one up.
 - Never use `test.fixme()` or `test.skip()` to hide a bug. In Layer 2, when a
   bug shows only for some account data, add a `known issue` annotation in that
