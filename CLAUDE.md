@@ -562,7 +562,7 @@ sidebar entries switched off, and the web app being English-only.
 Each app reads its own `.env`: `apps/server/.env` (Nest ConfigModule reads the
 cwd, and drizzle-kit reads `DATABASE_URL` from it), `apps/web/.env`, and
 `apps/mobile/.env`. The root `.env` holds only stale `EXPO_PUBLIC_*` keys and
-nothing reads it except `docker compose` variable interpolation. Copy from
+nothing reads it. Copy from
 `apps/server/.env.example`, `apps/web/.env.example`, `apps/mobile/.env.sample`.
 
 - **R2 is required at boot, not optional.** `R2Service` throws in its
@@ -578,17 +578,23 @@ nothing reads it except `docker compose` variable interpolation. Copy from
   `imresamu/postgis`, which enables it on first start. Not the official
   `postgis/postgis`: that one is amd64 only and runs emulated on Apple Silicon.
 
-`docker-compose.yml` runs `db` (host port 54323), a one-off `migrate` job, and
-`app` (the same Heroku image, web on 3000 + server on 3001). Run it with
-`docker compose --env-file .env.docker up --build`: without `--env-file`,
-compose interpolates from the root `.env` and the web bundle is built with an
-empty Auth0 client ID. `migrate` builds `target: builder` because the runtime
-image has no ts-node and no migration files. The `db` healthcheck uses
-`pg_isready -h 127.0.0.1` on purpose: on first start the image's setup server
-listens on the unix socket only, so a socket check reports ready before
-PostGIS is enabled. For dev servers against the same db, run only
-`docker compose up -d db`, then `npx ts-node src/database/migrate.ts` from
-`apps/server`.
+**Docker runs resources, never the apps.** `docker-compose.yml` holds only
+what the apps connect to, today just `db` (host port 54323). Web and server
+run from your machine, each from its own folder, and so do migrations:
+
+```bash
+docker compose up -d
+cd apps/server && npx ts-node src/database/migrate.ts
+cd apps/server && npx nest start --watch   # :3001
+cd apps/web && npm run dev                 # :3000
+```
+
+`.claude/launch.json` starts the same two servers. Do not add an app service
+to compose: a containerised server holds port 3001 and the local one then
+fails to bind, or you test an image built from old code. The `Dockerfile` is
+for the Heroku build only. The `db` healthcheck uses `pg_isready -h
+127.0.0.1` on purpose: on first start the image's setup server listens on the
+unix socket only, so a socket check reports ready before PostGIS is enabled.
 
 ## Running the web app for preview
 

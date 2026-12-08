@@ -1,37 +1,19 @@
-# Local Docker setup: Postgres (with PostGIS), schema migrations, and the app.
+# Local resources only. Docker runs what the apps depend on, never the apps
+# themselves: web and server run from your machine, from their own folders.
 #
-#   cp .env.docker.example .env.docker   # then fill in the values
-#   docker compose --env-file .env.docker up --build
+#   docker compose up -d                                         # start the resources
+#   cd apps/server && npx ts-node src/database/migrate.ts        # apply the schema
+#   cd apps/server && npx nest start --watch                     # server on :3001
+#   cd apps/web && npm run dev                                   # web on :3000
 #
-# `--env-file` is what feeds NEXT_PUBLIC_* into the web build. Without it,
-# compose only reads the root .env (the mobile app's) and the web bundle is
-# built with empty Auth0 and CDN values.
+# DB: localhost:54323 (user/pass/db: treemapper). apps/server/.env.example
+# already points DATABASE_URL here.
 #
-# Web:    http://localhost:3000
-# Server: http://localhost:3001/api/health
-# DB:     localhost:54323 (user/pass/db: treemapper)
-#
-# The app image is the same one Heroku builds from the Dockerfile. Web and
-# server run together in it, so this mirrors production, not the dev servers.
+# Add a service here only for something the apps connect to (a database, a
+# cache, an object store). The Dockerfile is for the Heroku build and is not
+# used by this file.
 
 name: treemapper
-
-x-build-args: &build-args
-  NEXT_PUBLIC_AUTH0_CLIENT_ID: ${NEXT_PUBLIC_AUTH0_CLIENT_ID:-}
-  NEXT_PUBLIC_CDN: ${NEXT_PUBLIC_CDN:-}
-  NEXT_PUBLIC_CDN_BASE: ${NEXT_PUBLIC_CDN_BASE:-}
-  NEXT_PUBLIC_MODE: ${NEXT_PUBLIC_MODE:-development}
-
-# Always point at the local db, whatever .env.docker says. A DATABASE_URL from
-# a copied server .env would aim at the shared staging database.
-x-db-env: &db-env
-  DATABASE_URL: ""
-  DB_HOST: db
-  DB_PORT: "5432"
-  DB_USERNAME: treemapper
-  DB_PASSWORD: treemapper
-  DB_NAME: treemapper
-  DB_SSL: "false"
 
 services:
   db:
@@ -60,49 +42,6 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
-
-  # One-off job: applies drizzle migrations, then exits. It uses the
-  # `builder` stage because the runtime image has no ts-node and no
-  # migration files.
-  migrate:
-    build:
-      context: .
-      target: builder
-      args: *build-args
-    working_dir: /app/apps/server
-    command: ["npx", "ts-node", "src/database/migrate.ts"]
-    environment:
-      <<: *db-env
-    depends_on:
-      db:
-        condition: service_healthy
-
-  app:
-    build:
-      context: .
-      args: *build-args
-    env_file:
-      - path: .env.docker
-        required: false
-    environment:
-      <<: *db-env
-      PORT: "3000"
-      SERVER_PORT: "3001"
-      # The image sets NODE_ENV=production, so the server only allows these
-      # CORS origins.
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
-    ports:
-      - "3000:3000"
-      - "3001:3001"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/api/health"]
-      interval: 10s
-      timeout: 3s
-      start_period: 30s
-      retries: 5
 
 volumes:
   db-data:
