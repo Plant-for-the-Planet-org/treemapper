@@ -23,7 +23,7 @@ import i18next from 'src/locales/index'
 
 interface Props {
   isVisible: boolean
-  toogleModal: () => void
+  toggleModal: () => void
   plotId: string,
   plotData: MonitoringPlot
 }
@@ -45,7 +45,7 @@ const EidPlantModal = (props: Props) => {
     index: 0
   })
   const realm = useRealm()
-  const { isVisible, toogleModal, plotId, plotData } = props
+  const { isVisible, toggleModal, plotId, plotData } = props
   // A synced plot is read-only: no name/dimension edits and no delete.
   const isSynced = plotData?.status === 'SYNCED'
   useEffect(() => {
@@ -94,7 +94,7 @@ const EidPlantModal = (props: Props) => {
   // callbacks
   const closeModal = () => {
     bottomSheetModalRef.current.dismiss()
-    toogleModal()
+    toggleModal()
   }
 
   const deleteHandler = async () => {
@@ -109,13 +109,13 @@ const EidPlantModal = (props: Props) => {
 
   const handleDimensions = () => {
     bottomSheetModalRef.current.dismiss()
-    toogleModal()
+    toggleModal()
     navigation.navigate('CreatePlotMap', { id: plotId, isEdit: true })
   }
 
   const addGroup = () => {
     bottomSheetModalRef.current.dismiss()
-    toogleModal()
+    toggleModal()
     navigation.navigate("PlotGroup")
   }
 

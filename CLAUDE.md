@@ -93,7 +93,7 @@ lines, 35 tables, 36 enums), is the source of truth. Migrations live in
 adds the `user_device` telemetry columns, `0010_elite_deathstrike` adds
 `user_device.sync_snapshot` for the per-status breakdown of a device's
 unsynced field work, `0011_tricky_jasper_sitwell` adds
-`user_device.recent_errors`, and `0012_robust_red_wolf` adds
+`user_device.recent_errors`, and `0012_gorgeous_bucky` adds
 `project_join_domain` plus `project_member.join_source`). Several feature
 branches each carry their own `0012`, so whichever merges second regenerates
 its migration.
@@ -215,8 +215,10 @@ Two separate public surfaces, easy to confuse:
   gated by `project.apiEnabled`. Envelope applies.
 
 Other integration points: **R2/S3** presigned uploads (`common/services/r2.service.ts`,
-raster mime types only, SVG deliberately excluded), **OneSignal** push targeted
-by the `onesignal_id` alias on `user_device`, **SMTP/nodemailer** for invites,
+raster mime types only, SVG deliberately excluded), **Firebase Cloud
+Messaging** push (`notification/push/push.service.ts`, `firebase-admin`)
+targeted by the per-install FCM token on `user_device` (see the Firebase
+gotcha for why its column is still `one_signal_id`), **SMTP/nodemailer** for invites,
 and the **TTC** (old Plant-for-the-Planet backend) for site sync and TreeMatch
 contributions. Rate limiting and caching are **in-memory per dyno** -- put
 Cloudflare in front for a real ceiling.
@@ -329,6 +331,29 @@ auto-upgrades anything.
   package is still in `package.json` and still imported by the unrouted
   `PlotViewArchieve.tsx`.
 
+- **Firebase push: config that is not in the code, and one reused column.**
+  `google-services.json` and `GoogleService-Info.plist` are gitignored and
+  must sit in `apps/mobile` before a prebuild (`app.json` points at them).
+  `@react-native-firebase/*` is held at **26.x** on purpose: 27 ships Firebase
+  iOS SDK 13, which is SPM-only and needs dynamic frameworks, while this app
+  builds with `useFrameworks: "static"` plus `disableSPM`. Moving to 27 means
+  switching every pod to dynamic linkage, so treat it as its own change. And
+  the root `resolutions` pins `@firebase/database-compat` to 2.1.7, because
+  2.1.8 (pulled in by `firebase-admin`) requires Node 24 and the server, the
+  Dockerfile and Heroku all run 22; yarn 1 fails the install on the engine
+  check. Drop the pin when the server moves to Node 24. The server reads one
+  env var, `FIREBASE_SERVICE_ACCOUNT` (the service-account JSON, raw or
+  base64). The device DTO still accepts `oneSignalId` from old app builds and
+  ignores it, since `forbidNonWhitelisted` would otherwise 400 their whole
+  registration.
+  **The FCM token lives in the old `user_device.one_signal_id` column.** The
+  schema maps `fcmToken` onto it (`text('one_signal_id')`), so the switch
+  needed no migration. Rows from app builds older than the switch still hold
+  a OneSignal id (a UUID) until the phone updates. `isFcmToken` in
+  `push.service.ts` filters those out before a send: FCM answers a UUID with
+  `messaging/invalid-argument`, which is not a dead-token code, so without the
+  filter every send would report `push_rejected` and the old ids would never
+  clear. Renaming the column now means writing a migration.
 - **Mobile sharing only works from the cache dir.** `react-native-share` 12.x
   dropped the catch-all `<root-path>` from its FileProvider config
   (`share_download_paths.xml`), leaving only `cache-path` as a usable root on
@@ -518,7 +543,7 @@ it is genuinely closed.
 - **`apps/mobile/.env.sample` is missing `EXPO_PUBLIC_API_ENDPOINT_MOBILE`**,
   the TreeMapper API base URL that nearly every mobile route is built from, so
   a fresh clone silently posts to `undefined/mobile/project`. Also missing
-  `EXPO_PUBLIC_ONESIGNAL_APP_ID` and `EXPO_PUBLIC_V3_CDN_URL`. `apps/server`
+  `EXPO_PUBLIC_V3_CDN_URL`. `apps/server`
   has no `.env.example` at all; ask a teammate for the current set rather than
   listing it here.
 - **Placeholder shipped in `<head>`**: `src/app/layout.tsx` sets
@@ -1155,7 +1180,9 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   testing track or internal app sharing).
 - 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
   unlike web, which is English-only.
-- Crash reporting is Bugsnag; analytics is PostHog; push is OneSignal.
+- Crash reporting is Bugsnag; analytics is PostHog; push is Firebase Cloud
+  Messaging (`@react-native-firebase/messaging`, with Notifee drawing
+  foreground notifications on Android; `src/utils/pushNotifications.ts`).
   PostHog runs with `disableGeoip: true` (in `App.tsx`): the SDK's default
   lets PostHog add city, postal code and coordinates from the IP address,
   and the consent text promises no locations. The web dashboard does the same.

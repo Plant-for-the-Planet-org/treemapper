@@ -13,7 +13,7 @@ import i18next from 'src/locales/index'
 
 interface Props {
     isVisible: boolean
-    toogleModal: () => void
+    toggleModal: () => void
     setSpecies: (i: IScientificSpecies) => void
 }
 
@@ -24,7 +24,7 @@ const PlantPlotListModal = (props: Props) => {
     // variables
     const snapPoints = useMemo(() => ['60%', '90%'], []);
 
-    const { isVisible, toogleModal, setSpecies } = props
+    const { isVisible, toggleModal, setSpecies } = props
     const [plantData, setPlantData] = useState<IScientificSpecies[]>([])
     const [search, setSearch] = useState('')
 
@@ -42,7 +42,7 @@ const PlantPlotListModal = (props: Props) => {
     }, [isVisible])
 
     const handleItemSelection = (item: IScientificSpecies) => {
-        toogleModal()
+        toggleModal()
         setSpecies(item)
     }
 
@@ -83,7 +83,7 @@ const PlantPlotListModal = (props: Props) => {
 
     const closeModal = () => {
         bottomSheetModalRef.current.dismiss()
-        toogleModal()
+        toggleModal()
     }
 
     const backdropModal = ({ style }: BottomSheetBackdropProps) => (
@@ -105,7 +105,7 @@ const PlantPlotListModal = (props: Props) => {
                 <Text style={styles.headerLabel}>
                     {i18next.t('label.select_species')}
                 </Text>
-                <CloseIcon width={18} height={18} onPress={toogleModal} />
+                <CloseIcon width={18} height={18} onPress={toggleModal} />
             </View>
             <View style={styles.searchWrapper}>
                 <View style={styles.searchBar}>

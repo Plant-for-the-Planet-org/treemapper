@@ -234,7 +234,7 @@ const AddPlantDetailsPlotView = () => {
                     avoidOffset={20}
                     showAnimationDuration={200}
                     style={styles.container}>
-                    <PlantPlotListModal isVisible={speciesModal} toogleModal={toggleSpeciesModal} setSpecies={setSpecies} />
+                    <PlantPlotListModal isVisible={speciesModal} toggleModal={toggleSpeciesModal} setSpecies={setSpecies} />
                     <View style={styles.wrapper}>
                         {!isEdit && (
                             <AddPlantImage

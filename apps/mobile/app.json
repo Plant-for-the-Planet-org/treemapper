@@ -17,12 +17,14 @@
     ],
     "plugins": [
       [
-        "onesignal-expo-plugin",
+        "@react-native-firebase/app",
         {
-          "mode": "production",
-          "iPhoneDeploymentTarget": "15.1"
+          "ios": {
+            "disableSPM": true
+          }
         }
       ],
+      "@react-native-firebase/messaging",
       [
         "@maplibre/maplibre-react-native",
         {
@@ -41,7 +43,8 @@
             "targetSdkVersion": 36
           },
           "ios": {
-            "deploymentTarget": "15.1"
+            "deploymentTarget": "15.1",
+            "useFrameworks": "static"
           }
         }
       ],
@@ -112,9 +115,6 @@
       },
       "entitlements": {
         "aps-environment": "production",
-        "com.apple.security.application-groups": [
-          "group.org.pftp.treemapper.onesignal"
-        ],
         "com.apple.developer.associated-domains": [
           "applinks:dev.treemapper.app",
           "applinks:treemapper.app"
@@ -133,7 +133,8 @@
           "UIInterfaceOrientationPortrait",
           "UIInterfaceOrientationPortraitUpsideDown"
         ]
-      }
+      },
+      "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
       "adaptiveIcon": {
@@ -144,7 +145,8 @@
         "android.permission.CAMERA",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION"
+        "ACCESS_COARSE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS"
       ],
       "package": "org.pftp.treemapper",
       "versionCode": 72,
@@ -167,7 +169,8 @@
             "DEFAULT"
           ]
         }
-      ]
+      ],
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"

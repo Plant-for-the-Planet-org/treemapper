@@ -20,7 +20,7 @@ import {
 import { generateUid } from '../util/uidGenerator';
 import { AuditService } from '../audit/audit.service';
 import { CacheService } from '../cache/cache.service';
-import { PushService } from '../notification/push/push.service';
+import { isFcmToken, PushService } from '../notification/push/push.service';
 import { SendDeviceNotificationDto } from './dto/devices.dto';
 import {
   ProjectDevice,
@@ -66,7 +66,7 @@ interface ProjectMemberRow {
 // and address the push.
 interface TargetDevice {
   userId: number;
-  oneSignalId: string | null;
+  fcmToken: string | null;
 }
 
 @Injectable()
@@ -452,8 +452,8 @@ export class DevicesService {
 
   // Removes a device from the project's fleet for good.
   //
-  // Soft delete, like everything else in this schema, and the OneSignal alias
-  // goes with it so no later send can address the phone. Scoped to project
+  // Soft delete, like everything else in this schema, and the FCM token goes
+  // with it so no later send can address the phone. Scoped to project
   // members for the same reason setDeviceActive is: an admin of one project
   // must not reach a device outside it.
   //
@@ -476,7 +476,7 @@ export class DevicesService {
 
     const removed = await this.drizzle.db
       .update(userDevice)
-      .set({ deletedAt: new Date(), oneSignalId: null, updatedAt: new Date() })
+      .set({ deletedAt: new Date(), fcmToken: null, updatedAt: new Date() })
       .where(
         and(
           eq(userDevice.uid, deviceUid),
@@ -521,7 +521,7 @@ export class DevicesService {
       eq(userDevice.notificationPermission, true),
       // Same window as the list. A device the dashboard does not show must not
       // be counted in "sent to N devices" either, and an abandoned install's
-      // OneSignal alias is dead anyway.
+      // FCM token is dead anyway.
       gte(userDevice.lastActiveAt, activeSince()),
     ];
 
@@ -536,7 +536,7 @@ export class DevicesService {
     return this.drizzle.db
       .select({
         userId: userDevice.userId,
-        oneSignalId: userDevice.oneSignalId,
+        fcmToken: userDevice.fcmToken,
       })
       .from(userDevice)
       .where(where);
@@ -574,9 +574,9 @@ export class DevicesService {
     }
 
     const targetUserIds = [...new Set(targets.map((t) => t.userId))];
-    const oneSignalIds = targets
-      .map((t) => t.oneSignalId)
-      .filter((id): id is string => Boolean(id));
+    // isFcmToken also drops OneSignal ids left by app builds from before the
+    // move to Firebase, so those devices count as in-app only below.
+    const fcmTokens = targets.map((t) => t.fcmToken).filter(isFcmToken);
 
     const now = new Date();
     const batchId = generateUid('batch');
@@ -608,9 +608,9 @@ export class DevicesService {
       });
     }
 
-    // Push is attempted after the rows exist, so a OneSignal outage still
+    // Push is attempted after the rows exist, so an FCM outage still
     // leaves the message in the in-app list. PushService never throws.
-    const push = await this.pushService.sendToOneSignalIds(oneSignalIds, {
+    const push = await this.pushService.sendToTokens(fcmTokens, {
       title: dto.title,
       message: dto.message,
       priority: dto.priority || 'normal',
@@ -621,8 +621,8 @@ export class DevicesService {
       await this.markBatchDelivered(batchId, now);
     }
 
-    if (push.invalidAliases.length > 0) {
-      await this.clearInvalidOneSignalIds(push.invalidAliases);
+    if (push.invalidTokens.length > 0) {
+      await this.clearInvalidFcmTokens(push.invalidTokens);
     }
 
     // Fire-and-forget so the audit write never delays the response.
@@ -648,8 +648,9 @@ export class DevicesService {
       devicesTargeted: targets.length,
       // In-app notification rows written.
       usersNotified: inserted.length,
-      // Devices with no OneSignal id, so in-app only.
-      devicesWithoutPushId: targets.length - oneSignalIds.length,
+      // Devices with no FCM token, so in-app only. Includes every device still
+      // on an app build from before the move to Firebase.
+      devicesWithoutPushId: targets.length - fcmTokens.length,
       pushAccepted: push.accepted,
       pushConfigured: push.configured,
       pushError: push.error,
@@ -731,19 +732,20 @@ export class DevicesService {
     }
   }
 
-  // OneSignal rejected these ids, which means the install is gone. Clearing
-  // them stops every later send from retrying a dead target.
-  private async clearInvalidOneSignalIds(oneSignalIds: string[]) {
+  // FCM reported these tokens as unregistered or invalid, which means the
+  // install is gone. Clearing them stops every later send from retrying a dead
+  // target.
+  private async clearInvalidFcmTokens(fcmTokens: string[]) {
     try {
       await this.drizzle.db
         .update(userDevice)
-        .set({ oneSignalId: null, updatedAt: new Date() })
-        .where(inArray(userDevice.oneSignalId, oneSignalIds));
+        .set({ fcmToken: null, updatedAt: new Date() })
+        .where(inArray(userDevice.fcmToken, fcmTokens));
       this.logger.log(
-        `Cleared ${oneSignalIds.length} OneSignal id(s) rejected as invalid`,
+        `Cleared ${fcmTokens.length} FCM token(s) rejected as invalid`,
       );
     } catch (error) {
-      this.logger.warn('Could not clear invalid OneSignal ids', error);
+      this.logger.warn('Could not clear invalid FCM tokens', error);
     }
   }
 }

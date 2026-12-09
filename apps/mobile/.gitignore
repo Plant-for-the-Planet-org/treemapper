@@ -48,3 +48,8 @@ notes.txt
 # else's build, and gave no warning.
 /android/
 /ios/
+
+# Firebase native config. Per-environment and kept out of this public repo;
+# app.json points at these paths, so drop the files here before a prebuild.
+google-services.json
+GoogleService-Info.plist

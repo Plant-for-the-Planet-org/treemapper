@@ -685,7 +685,7 @@ export interface DeviceErrorLog {
 // One row per physical device (deviceId is the client-generated id stored on
 // the device). On app open the mobile app upserts this row: if the same
 // deviceId logs in as a different user, ownership (userId) is reassigned.
-// Used for push delivery (oneSignalId) and the web device-management view.
+// Used for push delivery (fcmToken) and the web device-management view.
 //
 // The telemetry block (battery/storage/network/pending*/lastSyncAt) is a
 // snapshot from the last app open, not a time series. It powers the dashboard's
@@ -697,7 +697,16 @@ export const userDevice = pgTable('user_device', {
   uid: text('uid').notNull().unique(),
   deviceId: text('device_id').notNull().unique(),
   userId: integer('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
-  oneSignalId: text('one_signal_id'),
+  // Firebase Cloud Messaging registration token, one per app install. Cleared
+  // when FCM reports it unregistered, and whenever the device row is retired
+  // or changes hands.
+  //
+  // The column keeps its OneSignal-era name on purpose: both are plain text,
+  // so reusing it moved push to Firebase with no migration. Rows written by
+  // app builds from before that move still hold a OneSignal id (a UUID) until
+  // the device updates; `isFcmToken` in push.service.ts keeps those away from
+  // FCM. Do not rename the column without a migration.
+  fcmToken: text('one_signal_id'),
   // Stored lowercase ('ios' | 'android') so dashboard filters can match
   // directly; the mobile app sends the platform-cased Device.osName and
   // `normalizeDeviceOs` in users.service.ts folds it. Deliberately NOT a CHECK
@@ -741,8 +750,9 @@ export const userDevice = pgTable('user_device', {
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
 }, (table) => ({
   userDevicesIdx: index('user_device_user_idx').on(table.userId),
-  oneSignalIdx: index('user_device_one_signal_idx')
-    .on(table.oneSignalId)
+  // Index name and predicate match the existing column (see fcmToken above).
+  fcmTokenIdx: index('user_device_one_signal_idx')
+    .on(table.fcmToken)
     .where(sql`one_signal_id IS NOT NULL`),
   lastActiveIdx: index('user_device_last_active_idx').on(table.lastActiveAt),
   validBatteryLevel: check('valid_battery_level',

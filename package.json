@@ -74,6 +74,7 @@
     "@expo/fingerprint/minimatch/brace-expansion": "5.0.9",
     "@ts-morph/common/minimatch/brace-expansion": "5.0.9",
     "glob/minimatch/brace-expansion": "5.0.9",
-    "@posthog/browser-common": "0.15.5"
+    "@posthog/browser-common": "0.15.5",
+    "@firebase/database-compat": "2.1.7"
   }
 }

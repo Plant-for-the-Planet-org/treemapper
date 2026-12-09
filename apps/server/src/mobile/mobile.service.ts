@@ -27,7 +27,7 @@ export interface UserDevice {
   id: number;
   uid: string;
   userId: number | null;
-  oneSignalId: string;
+  fcmToken: string | null;
   deviceId: string;
   deviceOs: string | null;
   deviceName: string | null;

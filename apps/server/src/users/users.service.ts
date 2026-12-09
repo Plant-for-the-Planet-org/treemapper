@@ -759,7 +759,7 @@ export class UsersService {
     //
     // Skipped entirely unless both model and OS arrived, so a registration
     // that reports nothing about the hardware can never sweep a real device
-    // away. The push alias is cleared with it: whatever that phone is now, the
+    // away. The push token is cleared with it: whatever that phone is now, the
     // old install is not reachable.
     private async retirePreviousInstall(
         tx: any,
@@ -774,7 +774,7 @@ export class UsersService {
         const now = new Date();
         const retired = await tx
             .update(userDevice)
-            .set({ deletedAt: now, oneSignalId: null, updatedAt: now })
+            .set({ deletedAt: now, fcmToken: null, updatedAt: now })
             .where(
                 and(
                     eq(userDevice.userId, userId),
@@ -797,7 +797,7 @@ export class UsersService {
     // `mapDeviceFields` deliberately skips keys the client omitted, which is
     // right for the same owner reporting in again and wrong the moment the row
     // changes user: the new owner would silently inherit the old one's push
-    // alias and telemetry. oneSignalId is the one that matters -- inheriting it
+    // token and telemetry. fcmToken is the one that matters -- inheriting it
     // means the row addresses a phone that now belongs to someone else. The
     // telemetry goes too, because a battery or pending-sync reading from
     // another person's phone is not a fact about this one.
@@ -806,7 +806,7 @@ export class UsersService {
     // wins; only the fields it left out are cleared.
     private handoverReset(dto: CreateDeviceDto): Partial<typeof userDevice.$inferInsert> {
         return {
-            oneSignalId: dto.oneSignalId ?? null,
+            fcmToken: dto.fcmToken ?? null,
             batteryLevel: dto.batteryLevel ?? null,
             storageUsedPct: dto.storageUsedPct ?? null,
             networkType: dto.networkType ?? null,
@@ -906,7 +906,7 @@ export class UsersService {
     private mapDeviceFields(dto: CreateDeviceDto): Partial<typeof userDevice.$inferInsert> {
         const fields: Partial<typeof userDevice.$inferInsert> = {};
 
-        if (dto.oneSignalId !== undefined) fields.oneSignalId = dto.oneSignalId;
+        if (dto.fcmToken !== undefined) fields.fcmToken = dto.fcmToken;
         if (dto.deviceOs !== undefined) fields.deviceOs = this.normalizeDeviceOs(dto.deviceOs);
         if (dto.deviceName !== undefined) fields.deviceName = dto.deviceName;
         if (dto.deviceModel !== undefined) fields.deviceModel = dto.deviceModel;
