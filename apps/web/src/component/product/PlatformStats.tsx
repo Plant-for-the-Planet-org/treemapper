@@ -4,31 +4,36 @@ import { useEffect, useRef, useState } from 'react';
 import { Globe2, Trees, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-type Stats = { users: number; projects: number; countries: number };
-
 /**
- * Live headline numbers from `GET /api/platform-stats` (public, cached an hour
- * on the server). If the call fails the band hides itself: the page never
- * shows a made-up number in place of a real one.
+ * Headline numbers for the product page, rounded by hand.
+ *
+ * Fixed on purpose: round figures read better than a live count that moves
+ * every hour. Keep each one at or below the real figure so the claim always
+ * holds; `GET /api/platform-stats` gives the current counts to check against.
  */
-async function loadStats(): Promise<Stats | null> {
-  try {
-    const res = await fetch('/api/server/platform-stats');
-    if (!res.ok) return null;
-    const body = await res.json();
-    const data = body?.data;
-    if (!data || typeof data.users !== 'number') return null;
-    return { users: data.users, projects: data.projects, countries: data.countries };
-  } catch {
-    return null;
-  }
-}
-
-/** Round down so the claim always holds: 2,696 reads "2,600+", 130 stays 130. */
-function headline(value: number): { value: number; plus: boolean } {
-  if (value < 1000) return { value, plus: false };
-  return { value: Math.floor(value / 100) * 100, plus: true };
-}
+const STATS = [
+  {
+    icon: Users,
+    value: 2500,
+    plus: true,
+    label: 'TreeMapper users',
+    detail: 'Field teams, planters and partners',
+  },
+  {
+    icon: Trees,
+    value: 1700,
+    plus: true,
+    label: 'Active projects',
+    detail: 'Projects mapping and monitoring the trees',
+  },
+  {
+    icon: Globe2,
+    value: 130,
+    plus: false,
+    label: 'Countries',
+    detail: 'With TreeMapper projects on the ground',
+  },
+];
 
 const fmt = new Intl.NumberFormat('en-US');
 
@@ -60,18 +65,12 @@ function useCountUp(target: number, start: boolean, duration = 1400) {
 function Stat({
   icon: Icon,
   value,
+  plus,
   label,
   detail,
   start,
-}: {
-  icon: typeof Users;
-  value: number;
-  label: string;
-  detail: string;
-  start: boolean;
-}) {
-  const { value: target, plus } = headline(value);
-  const shown = useCountUp(target, start);
+}: (typeof STATS)[number] & { start: boolean }) {
+  const shown = useCountUp(value, start);
 
   return (
     <div className="group relative flex flex-col items-center px-6 py-8 text-center sm:py-10">
@@ -80,7 +79,7 @@ function Stat({
       </div>
       <div
         className="text-[44px] leading-none font-extrabold tracking-[-1.6px] text-tm-ink tabular-nums sm:text-[52px]"
-        aria-label={`${fmt.format(target)}${plus ? '+' : ''} ${label}`}
+        aria-label={`${fmt.format(value)}${plus ? '+' : ''} ${label}`}
       >
         <span aria-hidden="true">
           {fmt.format(shown)}
@@ -93,31 +92,9 @@ function Stat({
   );
 }
 
-function StatSkeleton() {
-  return (
-    <div className="flex flex-col items-center px-6 py-8 sm:py-10" aria-hidden="true">
-      <div className="mb-4 h-12 w-12 animate-pulse rounded-full bg-tm-green/10" />
-      <div className="h-[44px] w-36 animate-pulse rounded-[10px] bg-tm-green/10 sm:h-[52px]" />
-      <div className="mt-3 h-4 w-24 animate-pulse rounded-full bg-tm-green/10" />
-      <div className="mt-2 h-3 w-40 animate-pulse rounded-full bg-tm-green/10" />
-    </div>
-  );
-}
-
 export function PlatformStats() {
-  const [stats, setStats] = useState<Stats | null | undefined>(undefined);
   const [inView, setInView] = useState(false);
   const ref = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    let alive = true;
-    loadStats().then(result => {
-      if (alive) setStats(result);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   useEffect(() => {
     const node = ref.current;
@@ -133,33 +110,7 @@ export function PlatformStats() {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [stats]);
-
-  // Failed to load: drop the band rather than show a placeholder figure.
-  if (stats === null) return null;
-
-  const items = stats
-    ? [
-        {
-          icon: Users,
-          value: stats.users,
-          label: 'People mapping trees',
-          detail: 'Field teams, planters and partners with an account.',
-        },
-        {
-          icon: Trees,
-          value: stats.projects,
-          label: 'Restoration projects',
-          detail: 'Projects tracking planting and restoration work.',
-        },
-        {
-          icon: Globe2,
-          value: stats.countries,
-          label: 'Countries',
-          detail: 'Where projects and their teams are based.',
-        },
-      ]
-    : null;
+  }, []);
 
   return (
     <section
@@ -187,12 +138,10 @@ export function PlatformStats() {
             'divide-y divide-tm-edge sm:divide-x sm:divide-y-0',
           )}
         >
-          {items
-            ? items.map(item => <Stat key={item.label} {...item} start={inView} />)
-            : [0, 1, 2].map(i => <StatSkeleton key={i} />)}
+          {STATS.map(item => (
+            <Stat key={item.label} {...item} start={inView} />
+          ))}
         </div>
-
-        <p className="mt-4 text-center text-[12px] text-tm-muted">Live from the TreeMapper platform, updated every hour.</p>
       </div>
     </section>
   );
