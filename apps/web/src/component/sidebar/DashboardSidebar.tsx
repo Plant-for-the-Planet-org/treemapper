@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 // TEMPORARY: theme switching disabled (see ThemeProvider.tsx).
 // import { useTheme } from 'next-themes'
 import {
@@ -32,14 +32,16 @@ import {
 import { subpageFromPath, projectHref } from '@/lib/projectRoutes'
 import { logout } from '@/lib/logout'
 import { canWriteToProject, isProjectAdmin } from '@/lib/projectAccess'
+import { useNavigationProgress } from '@/component/navigation/NavigationProgress'
 
 interface SidebarProps {
   createNewProject: () => void
   openProfileSetting: () => void
-  updateRoute: (route: string) => void
+  /** Where a nav entry leads ('' is the overview, 'workspace' the workspace area). */
+  routeHref: (route: string) => string
 }
 
-export default function DashboardSidebar({ createNewProject, openProfileSetting, updateRoute }: SidebarProps) {
+export default function DashboardSidebar({ createNewProject, openProfileSetting, routeHref }: SidebarProps) {
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false)
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Set<string>>(new Set())
   // TEMPORARY: theme switching disabled, app is locked to light mode (see ThemeProvider.tsx).
@@ -62,13 +64,13 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
     return () => window.removeEventListener('resize', check)
   }, [])
 
+  const { navigate, pendingHref } = useNavigationProgress()
   const handleNavClick = (id: string) => {
-    updateRoute(id)
+    navigate(routeHref(id))
     if (isMobile) setOpenMobile(false)
     else if (isTablet) setOpen(false)
   }
   const pathname = usePathname()
-  const router = useRouter()
   const { accessToken } = useToken()
   const User = useUserStore(state => state.user)
   const {
@@ -96,8 +98,12 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
   }, [accessToken])
   const isWorkspaceManager = managesAnyWorkspace
 
+  // While a page loads, mark the entry that was clicked rather than the page
+  // still on screen, so the click shows at once. Only project pages count: a
+  // click on the workspace area must not light up Overview on the way out.
+  const shownPath = pendingHref?.startsWith('/project/') ? pendingHref : pathname
   const activeRoute = (() => {
-    const subpage = subpageFromPath(pathname)
+    const subpage = subpageFromPath(shownPath)
     // The overview item uses '' as its id.
     if (!subpage || subpage === 'overview') return ''
     return subpage
@@ -131,7 +137,7 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
       const ws = workspace.find(el => el.uid === project.workspace['uid'])
       if (ws) setDefaultWorkspce(ws)
       const subpage = subpageFromPath(pathname) ?? 'overview'
-      router.push(projectHref(project.uid, subpage))
+      navigate(projectHref(project.uid, subpage))
     } catch {
       toast.error('Something went wrong')
     }
@@ -183,7 +189,7 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
         Edit profile
       </DropdownMenuItem>
       {/* {canImpersonate && (
-        <DropdownMenuItem onClick={() => updateRoute('workspace')}>
+        <DropdownMenuItem onClick={() => navigate(routeHref('workspace'))}>
           <UserCheck size={14} className="mr-2" />
           Impersonate user
         </DropdownMenuItem>

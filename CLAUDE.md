@@ -687,6 +687,14 @@ the migration has landed. Shape of `apps/web/src/app`:
   `src/lib/projectAccess.ts` -- those constants are the client half of the
   server's `@ProjectRoles(...)` and must be kept in step. They are UX gates
   only.
+- **Navigate from the shell with `useNavigationProgress().navigate(href)`**
+  (`src/component/navigation/NavigationProgress.tsx`), not bare
+  `router.push`. Every dashboard page is a server round trip (the route
+  group layouts are `force-dynamic`) and `usePathname()` only changes once
+  the next page has rendered, so a bare push shows nothing on screen until
+  then. `navigate` runs the push in a transition: a green bar runs across the
+  top of the window, and `pendingHref` lets a sidebar mark the clicked entry
+  at once. Both sidebars and the project switcher use it.
 
 Two checklist items in the migration doc are still open, both needing a browser
 with real auth: confirming the 34 store readers against URL hydration, and the

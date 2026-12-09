@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { usePathname, useRouter, useParams } from 'next/navigation'
+import { usePathname, useParams } from 'next/navigation'
 import {
   Activity, ArrowLeft, AtSign, Check, CheckSquare, ChevronDown, FolderOpen, Leaf, Settings, Users,
 } from 'lucide-react'
@@ -10,6 +10,7 @@ import { useUserStore } from '@shared-core/store/useUserStore'
 import useProjectStore from '@shared-core/store/useProjectStore'
 import { getMyAdminWorkspaces, setPrimaryWorkspace } from '@shared-core/fetchApi/api.fetch'
 import { Avatar } from '@/app/dashboard/workspace/components/workspace-ui'
+import { useNavigationProgress } from '@/component/navigation/NavigationProgress'
 
 const SECTIONS = [
   { id: 'general', label: 'General Settings', icon: Settings },
@@ -28,7 +29,7 @@ const SUPERADMIN_SECTIONS = [
 ]
 
 export default function WorkspaceSidebar() {
-  const router = useRouter()
+  const { navigate, pendingHref } = useNavigationProgress()
   const pathname = usePathname()
   const { workspaceUid } = useParams<{ workspaceUid: string }>()
   const { accessToken } = useToken()
@@ -58,13 +59,15 @@ export default function WorkspaceSidebar() {
   // On the /workspace index there is no route param; fall back to the
   // currently selected workspace so the switcher and section links still work.
   const wsUid = workspaceUid ?? selectedWorkspace?.uid
-  const activeSection = pathname.match(/^\/workspace\/[^/]+\/([^/]+)/)?.[1] ?? 'general'
+  // While a page loads, mark the section that was clicked (see DashboardSidebar).
+  const shownPath = pendingHref?.startsWith('/workspace/') ? pendingHref : pathname
+  const activeSection = shownPath.match(/^\/workspace\/[^/]+\/([^/]+)/)?.[1] ?? 'general'
   const canSwitch = adminWorkspaces.length > 1
   const isSuperAdmin = currentUser?.type === 'superadmin' && !currentUser?.impersonated
   const sections = isSuperAdmin ? [...SECTIONS, ...SUPERADMIN_SECTIONS] : SECTIONS
 
   const backToDashboard = () => {
-    router.push(selectedProject?.uid ? `/project/${selectedProject.uid}/overview` : '/')
+    navigate(selectedProject?.uid ? `/project/${selectedProject.uid}/overview` : '/')
   }
 
   return (
@@ -105,7 +108,7 @@ export default function WorkspaceSidebar() {
                         // Persist the choice as the admin's primary workspace so
                         // the rest of the app follows them to the new workspace.
                         setPrimaryWorkspace(accessToken, { workspaceUid: ws.uid }).catch(() => {})
-                        router.push(`/workspace/${ws.uid}/${activeSection}`)
+                        navigate(`/workspace/${ws.uid}/${activeSection}`)
                       }
                     }}
                     className={`w-full flex items-center gap-2 text-left px-3 py-2 text-sm truncate ${
@@ -131,7 +134,7 @@ export default function WorkspaceSidebar() {
               <li key={section.id}>
                 <button
                   type="button"
-                  onClick={() => router.push(`/workspace/${wsUid}/${section.id}`)}
+                  onClick={() => navigate(`/workspace/${wsUid}/${section.id}`)}
                   className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
                     isActive ? 'bg-[#007A49] text-white' : 'text-gray-700 hover:bg-gray-100'
                   }`}

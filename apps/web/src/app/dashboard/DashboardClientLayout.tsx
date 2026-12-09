@@ -29,6 +29,7 @@ import { getAccessTokenSilently } from '@/lib/auth/auth0-config';
 import { emailFromAccessToken } from '@/lib/auth/token-claims';
 import { useAuthStore } from '@/stores/auth-store';
 import { noteProfileLoaded } from '@/lib/analytics/signIn';
+import { NavigationProgressProvider } from '@/component/navigation/NavigationProgress';
 
 const STANDALONE_ROUTES = [
   'profile',
@@ -284,18 +285,13 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
   const navigationHandlers = {
     createNewProject: () => router.push('/create-project'),
     openProfileSetting: () => router.push('/profile'),
-    updateRoute: (newRoute: string) => {
-      if (newRoute === 'workspace') {
-        router.push('/workspace');
-        return;
-      }
+    // Where a sidebar entry leads. The sidebar navigates itself, through
+    // useNavigationProgress, so the click shows at once.
+    routeHref: (newRoute: string) => {
+      if (newRoute === 'workspace') return '/workspace';
       const subpage = newRoute === '' ? 'overview' : newRoute;
       const projectUid = selectedProject?.uid;
-      if (projectUid) {
-        router.push(projectHref(projectUid, subpage));
-        return;
-      }
-      router.push('/');
+      return projectUid ? projectHref(projectUid, subpage) : '/';
     }
   };
 
@@ -470,30 +466,32 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
                 off. The component and the /migration/* endpoints are kept for a
                 manual re-run. */}
             {/* <MigrationModal/> */}
-            <SidebarProvider
-              defaultOpen={typeof window !== 'undefined' ? window.innerWidth >= 1280 : true}
-              className="!min-h-0 h-full overflow-hidden"
-            >
-              {showSidebar && (variant === 'workspace' ? <WorkspaceSidebar /> : <DashboardSidebar {...navigationHandlers} />)}
-              <SidebarInset className="flex flex-col overflow-hidden min-h-0">
-                <ImpersonationBanner />
-                {/* Join by email domain, for users not on a team yet. Project
-                    pages only, and not while an invite is being handled. */}
-                {showSidebar && variant !== 'workspace' && !inviteFound && <DomainJoinBanner />}
-                <TopBarActionsProvider>
-                  {showSidebar && variant !== 'workspace' && <DashboardTopBar />}
-                  {/* The one scroll area for page content. The shell above is
-                      locked to the window height with overflow hidden, so a page
-                      taller than the screen (small laptops) needs this to be
-                      reachable at all. Full-height pages (overview, TreeMatch,
-                      form builder) still fit with h-full / flex-1 min-h-0 and
-                      scroll inside themselves, so they never trigger it. */}
-                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                    {renderMainContent()}
-                  </div>
-                </TopBarActionsProvider>
-              </SidebarInset>
-            </SidebarProvider>
+            <NavigationProgressProvider>
+              <SidebarProvider
+                defaultOpen={typeof window !== 'undefined' ? window.innerWidth >= 1280 : true}
+                className="!min-h-0 h-full overflow-hidden"
+              >
+                {showSidebar && (variant === 'workspace' ? <WorkspaceSidebar /> : <DashboardSidebar {...navigationHandlers} />)}
+                <SidebarInset className="flex flex-col overflow-hidden min-h-0">
+                  <ImpersonationBanner />
+                  {/* Join by email domain, for users not on a team yet. Project
+                      pages only, and not while an invite is being handled. */}
+                  {showSidebar && variant !== 'workspace' && !inviteFound && <DomainJoinBanner />}
+                  <TopBarActionsProvider>
+                    {showSidebar && variant !== 'workspace' && <DashboardTopBar />}
+                    {/* The one scroll area for page content. The shell above is
+                        locked to the window height with overflow hidden, so a page
+                        taller than the screen (small laptops) needs this to be
+                        reachable at all. Full-height pages (overview, TreeMatch,
+                        form builder) still fit with h-full / flex-1 min-h-0 and
+                        scroll inside themselves, so they never trigger it. */}
+                    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                      {renderMainContent()}
+                    </div>
+                  </TopBarActionsProvider>
+                </SidebarInset>
+              </SidebarProvider>
+            </NavigationProgressProvider>
         </div>
       </div>
     </TokenProvider>
