@@ -1,7 +1,15 @@
 'use client';
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useInView, useReducedMotion } from 'framer-motion';
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useInView,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+} from 'framer-motion';
 import {
   Bell,
   Camera,
@@ -31,6 +39,10 @@ import { cn } from '@/lib/utils';
  * Motion rules: it only plays while on screen, it has a pause button (anything
  * that moves for more than 5 seconds needs one), and with reduced motion it
  * does not autoplay and every scene renders in its finished state.
+ *
+ * The three map screens move: a camera glides over the satellite picture
+ * (`useCamera`) while site and plot outlines draw themselves in. Those scenes
+ * run longer than the rest (`ms` on the scene) so the move can finish.
  *
  * Colours: only the mobile app's own palette
  * (`apps/mobile/src/utils/constants/colors.ts`), through the `tm-*` tokens.
@@ -65,12 +77,204 @@ const PHOTOS = {
 const esri = (bbox: string, w: number, h: number) =>
   `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=${w},${h}&format=jpg&f=image`;
 
-/** A planted mahogany in Las Américas 6; the GPS scene centres on it. */
-const SAT_FIELD = esri('-90.1160,18.7905,-90.1110,18.7965', 400, 600);
+/**
+ * A satellite picture on the lon/lat grid. With `imageSR=4326` a pixel is the
+ * same number of degrees both ways, so a coordinate's place in the picture is
+ * plain arithmetic (`toPx`). Keep the bbox and the pixel size in the same
+ * aspect: when they differ, Esri quietly widens the extent to fit and every
+ * outline drawn over the picture drifts off its field.
+ */
+interface GeoImage {
+  src: string;
+  west: number;
+  north: number;
+  pxPerDeg: number;
+  width: number;
+  height: number;
+}
+
+function geoImage(west: number, south: number, east: number, north: number, pxPerDeg: number): GeoImage {
+  const width = Math.round((east - west) * pxPerDeg);
+  const height = Math.round((north - south) * pxPerDeg);
+  return { src: esri(`${west},${south},${east},${north}`, width, height), west, north, pxPerDeg, width, height };
+}
+
+type LonLat = readonly [lon: number, lat: number];
+
+const toPx = (img: GeoImage, [lon, lat]: LonLat) =>
+  [(lon - img.west) * img.pxPerDeg, (img.north - lat) * img.pxPerDeg] as const;
+
+const lineThrough = (img: GeoImage, points: readonly LonLat[]) =>
+  points
+    .map((p, i) => {
+      const [x, y] = toPx(img, p);
+      return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(' ');
+
+/** Where the segment a-b crosses the meridian `lon`. */
+function atLon(a: LonLat, b: LonLat, lon: number): LonLat {
+  const t = (lon - a[0]) / (b[0] - a[0]);
+  return [lon, a[1] + t * (b[1] - a[1])];
+}
+
+/**
+ * The walk to the tree in the GPS scene: the north-west arm of Las Américas 6,
+ * wide enough for the camera to start back at the site's corner. The picture
+ * is the planted field itself; its rows are visible.
+ */
+const GPS_MAP = geoImage(-90.1216, 18.7838, -90.1104, 18.8022, 56250);
+/** A planted mahogany in Las Américas 6; the GPS scene ends centred on it. */
+const GPS_TREE: LonLat = [-90.1135, 18.7935];
+/**
+ * The corner of Las Américas 6 around the tree, vertices as stored, with both
+ * ends cut at the right edge of the camera's opening view, so the line starts
+ * drawing on screen rather than off it.
+ */
+const LA6_SOUTH: LonLat = [-90.10871, 18.78805];
+const LA6_SW: LonLat = [-90.12004, 18.79021];
+const LA6_NW: LonLat = [-90.11806, 18.79946];
+const LA6_NORTH: LonLat = [-90.08617, 18.79274];
+const GPS_EAST = -90.1112;
+const GPS_SITE_EDGE = lineThrough(GPS_MAP, [
+  atLon(LA6_SW, LA6_SOUTH, GPS_EAST),
+  LA6_SW,
+  LA6_NW,
+  atLon(LA6_NW, LA6_NORTH, GPS_EAST),
+]);
+
 /** The same spot, closer, for the plot scene. */
 const SAT_PLOT = esri('-90.115021,18.792015,-90.112021,18.795015', 460, 460);
-/** Four Las Américas sites, for the dashboard map. */
-const SAT_SITES = esri('-90.253,18.657,-90.053,18.807', 640, 480);
+/**
+ * Four Las Américas sites, for the dashboard map. Fetched at 1.6x and drawn
+ * into the same 640x480 space the outlines below use, so the camera can zoom
+ * to about 2x without the picture going soft.
+ */
+const SAT_SITES = esri('-90.253,18.657,-90.053,18.807', 1024, 768);
+
+/* ------------------------------------------------------------------ */
+/* The map camera                                                      */
+/* ------------------------------------------------------------------ */
+
+/** Where the camera looks: centre x, centre y and width, in the picture's own units. */
+type Shot = readonly [x: number, y: number, width: number];
+
+const shotAt = (img: GeoImage, point: LonLat, widthDeg: number): Shot => [...toPx(img, point), widthDeg * img.pxPerDeg];
+
+interface CameraMove {
+  /** Width over height of the screen the map fills. */
+  aspect: number;
+  /** The picture's extent, `[x0, y0, x1, y1]`. The camera never looks past it. */
+  bounds: readonly [number, number, number, number];
+  /** About how wide the map is on screen, in CSS pixels. Used to keep lines one thickness while zooming. */
+  screenWidth: number;
+  delay?: number;
+  duration: number;
+}
+
+/**
+ * A point on a smooth curve through every shot (Catmull-Rom), so the camera
+ * flies through the middle shots without stopping at each one.
+ */
+function along(shots: readonly Shot[], t: number): Shot {
+  const n = shots.length - 1;
+  const s = Math.min(n - 1e-6, Math.max(0, t * n));
+  const i = Math.floor(s);
+  const u = s - i;
+  const p0 = shots[Math.max(0, i - 1)];
+  const p1 = shots[i];
+  const p2 = shots[i + 1];
+  const p3 = shots[Math.min(n, i + 2)];
+  const at = (k: 0 | 1 | 2) =>
+    0.5 *
+    (2 * p1[k] +
+      (p2[k] - p0[k]) * u +
+      (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * u * u +
+      (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * u * u * u);
+  return [at(0), at(1), at(2)];
+}
+
+/**
+ * Flies an SVG's `viewBox` along `shots`, once, after `delay` ms. Returns the
+ * viewBox and `px`, the picture units one CSS pixel covers at the current
+ * zoom: multiply a stroke width by it to keep the line the same on screen.
+ * Under reduced motion it sits on the last shot.
+ */
+function useCamera(shots: readonly Shot[], move: CameraMove) {
+  const reduce = useReducedMotion();
+  const progress = useMotionValue(reduce ? 1 : 0);
+  const { delay = 0, duration } = move;
+
+  useEffect(() => {
+    if (reduce) return;
+    const controls = animate(progress, 1, { delay: delay / 1000, duration: duration / 1000, ease: 'easeInOut' });
+    return () => controls.stop();
+  }, [progress, reduce, delay, duration]);
+
+  const viewBox = useTransform(progress, t => {
+    const [x, y, w] = along(shots, t);
+    const h = w / move.aspect;
+    const [x0, y0, x1, y1] = move.bounds;
+    const left = Math.min(Math.max(x - w / 2, x0), x1 - w);
+    const top = Math.min(Math.max(y - h / 2, y0), y1 - h);
+    return `${left.toFixed(2)} ${top.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`;
+  });
+  const px = useTransform(progress, t => along(shots, t)[2] / move.screenWidth);
+  return { viewBox, px };
+}
+
+/** `initial` for an outline that draws itself in; under reduced motion it is simply there. */
+const drawIn = (reduce: boolean | null) => (reduce ? false : { pathLength: 0 });
+
+/**
+ * Esri answers `Cache-Control: max-age=0, must-revalidate`, so the browser
+ * asks Esri again each time a map scene mounts, and the camera would fly over
+ * an empty map for the second or two that takes. So each picture is fetched
+ * once (Esri allows CORS) and kept as a blob URL for the life of the page.
+ * Three pictures, about half a megabyte; nothing revokes them on purpose.
+ */
+const mapUrls = new Map<string, string>();
+const mapLoads = new Map<string, Promise<string>>();
+
+function loadMap(src: string): Promise<string> {
+  let load = mapLoads.get(src);
+  if (!load) {
+    load = fetch(src)
+      .then(res => {
+        if (!res.ok) throw new Error(`Esri ${res.status}`);
+        return res.blob();
+      })
+      .then(blob => URL.createObjectURL(blob))
+      // Should the fetch fail, the plain URL still works, just not cached.
+      .catch(() => src)
+      .then(url => {
+        mapUrls.set(src, url);
+        return url;
+      });
+    mapLoads.set(src, load);
+  }
+  return load;
+}
+
+/**
+ * Renders `children` once the map picture is in memory, so every timer and
+ * camera move inside starts with the picture already on screen. Normally that
+ * is at once: the section loads all three pictures as it nears the viewport.
+ */
+function WhenMapReady({ src, children }: { src: string; children: (url: string) => React.ReactNode }) {
+  const [url, setUrl] = useState(() => mapUrls.get(src) ?? null);
+  useEffect(() => {
+    if (url) return;
+    let live = true;
+    loadMap(src).then(u => {
+      if (live) setUrl(u);
+    });
+    return () => {
+      live = false;
+    };
+  }, [src, url]);
+  return url ? <>{children(url)}</> : null;
+}
 
 function EsriCredit({ top = false }: { top?: boolean }) {
   return (
@@ -107,7 +311,8 @@ interface Step {
   title: string;
   body: string;
   device: 'phone' | 'browser';
-  scenes: { id: SceneId; label: string }[];
+  /** `ms` overrides `SCENE_MS` for a scene that needs longer, such as a camera move. */
+  scenes: { id: SceneId; label: string; ms?: number }[];
 }
 
 const STEPS: Step[] = [
@@ -116,7 +321,7 @@ const STEPS: Step[] = [
     body: 'GPS, species, photo and size, in seconds. No signal needed.',
     device: 'phone',
     scenes: [
-      { id: 'gps', label: 'Lock the GPS point' },
+      { id: 'gps', label: 'Lock the GPS point', ms: 4800 },
       { id: 'species', label: 'Pick the species' },
       { id: 'photo', label: 'Take a photo' },
       { id: 'measure', label: 'Add height and diameter' },
@@ -129,7 +334,7 @@ const STEPS: Step[] = [
     scenes: [
       { id: 'sync', label: 'Sync when back online' },
       { id: 'reminder', label: 'Get a remeasurement reminder' },
-      { id: 'plot', label: 'Mark each plot tree alive or dead' },
+      { id: 'plot', label: 'Mark each plot tree alive or dead', ms: 4200 },
     ],
   },
   {
@@ -137,15 +342,17 @@ const STEPS: Step[] = [
     body: 'Every record lands on the dashboard, ready to share or export.',
     device: 'browser',
     scenes: [
-      { id: 'map', label: 'See every site on the map' },
+      { id: 'map', label: 'See every site on the map', ms: 6000 },
       { id: 'stats', label: 'Survival and growth, calculated' },
       { id: 'export', label: 'Export GeoJSON or CSV' },
     ],
   },
 ];
 
-const FLAT = STEPS.flatMap((step, stepIndex) => step.scenes.map(scene => ({ ...scene, stepIndex })));
 const SCENE_MS = 3200;
+const FLAT = STEPS.flatMap((step, stepIndex) =>
+  step.scenes.map(scene => ({ ...scene, ms: scene.ms ?? SCENE_MS, stepIndex })),
+);
 const TICK_MS = 100;
 
 const firstSceneOf = (stepIndex: number) => FLAT.findIndex(s => s.stepIndex === stepIndex);
@@ -189,18 +396,18 @@ function Typed({ text, delay = 0, speed = 90 }: { text: string; delay?: number; 
   return <>{reduce ? text : text.slice(0, count)}</>;
 }
 
-/** Counts from 0 to `value` once, after `delay` ms. */
-function CountUp({ value, delay = 0, suffix = '' }: { value: number; delay?: number; suffix?: string }) {
+/** Eases from `from` to `to` once (fast, then settling), after `delay` ms. */
+function useTweened(from: number, to: number, delay: number, duration: number) {
   const reduce = useReducedMotion();
-  const [n, setN] = useState(0);
+  const [n, setN] = useState(from);
   useEffect(() => {
     if (reduce) return;
     let raf = 0;
     const start = setTimeout(() => {
       const t0 = performance.now();
       const frame = (now: number) => {
-        const p = Math.min(1, (now - t0) / 1100);
-        setN(Math.round(value * (1 - Math.pow(1 - p, 3))));
+        const p = Math.min(1, (now - t0) / duration);
+        setN(from + (to - from) * (1 - Math.pow(1 - p, 3)));
         if (p < 1) raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);
@@ -209,10 +416,16 @@ function CountUp({ value, delay = 0, suffix = '' }: { value: number; delay?: num
       clearTimeout(start);
       cancelAnimationFrame(raf);
     };
-  }, [value, delay, reduce]);
+  }, [from, to, delay, duration, reduce]);
+  return reduce ? to : n;
+}
+
+/** Counts from 0 to `value` once, after `delay` ms. */
+function CountUp({ value, delay = 0, suffix = '' }: { value: number; delay?: number; suffix?: string }) {
+  const n = useTweened(0, value, delay, 1100);
   return (
     <>
-      {(reduce ? value : n).toLocaleString('en-US')}
+      {Math.round(n).toLocaleString('en-US')}
       {suffix}
     </>
   );
@@ -322,54 +535,125 @@ function Toast({ show, icon, text }: { show: boolean; icon: React.ReactNode; tex
 /* Step 1: register                                                    */
 /* ------------------------------------------------------------------ */
 
+/**
+ * The walk in: the camera starts back at the site's corner and follows the
+ * user to the tree, the way the app's follow mode keeps the blue dot centred
+ * while the map slides under it. The map area is 218x394 CSS pixels.
+ */
+const GPS_SHOTS: Shot[] = [
+  shotAt(GPS_MAP, [-90.116, 18.793], 0.0095),
+  shotAt(GPS_MAP, [-90.1146, 18.7928], 0.0068),
+  // Tight enough that no boundary shows at the edges once the pin drops.
+  shotAt(GPS_MAP, GPS_TREE, 0.0044),
+];
+const GPS_CAMERA: CameraMove = {
+  aspect: 218 / 394,
+  bounds: [0, 0, GPS_MAP.width, GPS_MAP.height],
+  screenWidth: 218,
+  delay: 150,
+  duration: 2500,
+};
+
+/**
+ * The accuracy pill and ring while the fix settles. Same words and colours as
+ * the app's `PinAccuracyBar`: amber from 10 m, green under it.
+ */
+function GpsFix() {
+  const accuracy = useTweened(14, 3, 300, 2300);
+  const metres = Math.max(1, Math.round(accuracy));
+  const ring = 10 + accuracy * 4;
+  return (
+    <>
+      <span
+        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#48AADD]/60 bg-[#48AADD]/20"
+        style={{ width: ring, height: ring }}
+      />
+      <div className="absolute left-1/2 top-2 z-[1] flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white py-1 pl-2 pr-2.5 text-[10px] font-bold text-tm-ink tabular-nums shadow-[0_1px_4px_rgba(0,0,0,.15)]">
+        <span
+          className="size-1.5 rounded-full transition-colors duration-300"
+          style={{ background: metres < 10 ? '#007A49' : '#FDD015' }}
+        />
+        GPS ±{metres} m
+      </div>
+    </>
+  );
+}
+
 function GpsScene() {
-  const locked = useAfter(1500);
   return (
     <>
       <StatusSpacer />
       <AppHeader title="New tree" />
       <div className="relative flex-1 overflow-hidden bg-tm-edge">
-        <Photo src={SAT_FIELD} className="absolute inset-0 h-full w-full" />
-        <EsriCredit top />
+        <WhenMapReady src={GPS_MAP.src}>{src => <GpsMap src={src} />}</WhenMapReady>
+      </div>
+    </>
+  );
+}
 
-        {/* GPS dot with a pulsing ring, and the tree pin that drops onto it.
-            The image is centred on the real tree, so the dot sits at 50%. */}
-        <div className="absolute left-1/2 top-1/2">
-          <motion.span
-            className="absolute -left-6 -top-6 size-12 rounded-full bg-[#48AADD]"
-            animate={{ scale: [0.4, 1.4], opacity: [0.45, 0] }}
-            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }}
-          />
-          <span className="absolute -left-[7px] -top-[7px] size-3.5 rounded-full border-[2.5px] border-white bg-[#48AADD] shadow" />
-          <motion.div
-            className="absolute bottom-0 left-0 -translate-x-1/2"
-            initial={{ y: -70, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.8, type: 'spring', stiffness: 320, damping: 18 }}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/pins/SingleTreePin.svg" alt="" className="h-9 max-w-none" />
-          </motion.div>
-        </div>
+function GpsMap({ src }: { src: string }) {
+  const reduce = useReducedMotion();
+  const locked = useAfter(3200);
+  const { viewBox, px } = useCamera(GPS_SHOTS, GPS_CAMERA);
+  const edgeWidth = useTransform(px, v => v * 2);
+  return (
+    <>
+      <motion.svg viewBox={viewBox} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+        <image href={src} width={GPS_MAP.width} height={GPS_MAP.height} />
+        {/* The site boundary, a plain white line like the app draws on satellite. */}
+        <motion.path
+          d={GPS_SITE_EDGE}
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth={edgeWidth}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          initial={drawIn(reduce)}
+          animate={{ pathLength: 1 }}
+          transition={{ delay: 0.1, duration: 1.4, ease: 'easeInOut' }}
+        />
+      </motion.svg>
+      <EsriCredit top />
+      <GpsFix />
 
+      {/* GPS dot with a pulsing ring, and the tree pin that drops onto it
+          once the camera has arrived. The camera ends centred on the real
+          tree, so the dot sits at 50%. */}
+      <div className="absolute left-1/2 top-1/2">
+        <motion.span
+          className="absolute -left-6 -top-6 size-12 rounded-full bg-[#48AADD]"
+          animate={{ scale: [0.4, 1.4], opacity: [0.45, 0] }}
+          transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }}
+        />
+        <span className="absolute -left-[7px] -top-[7px] size-3.5 rounded-full border-[2.5px] border-white bg-[#48AADD] shadow" />
         <motion.div
-          initial={{ y: '100%' }}
-          animate={{ y: locked ? 0 : '100%' }}
-          transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-          className="absolute inset-x-0 bottom-0 z-[2] rounded-t-[16px] bg-white pt-3 shadow-[0_-4px_16px_rgba(0,0,0,.08)]"
+          className="absolute bottom-0 left-0 -translate-x-1/2"
+          initial={{ y: -70, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ delay: reduce ? 0 : 2.75, type: 'spring', stiffness: 320, damping: 18 }}
         >
-          <div className="mb-3 flex items-center gap-2.5 px-4">
-            <span className="flex size-7 items-center justify-center rounded-full bg-tm-edge">
-              <Check className="size-4 text-tm-green" strokeWidth={3} />
-            </span>
-            <div>
-              <div className="text-[12px] font-extrabold text-tm-ink">Location locked</div>
-              <div className="text-[10px] font-semibold text-tm-muted">Accuracy 3 m</div>
-            </div>
-          </div>
-          <PrimaryButton label="Use this point" pressAt={2400} />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/pins/SingleTreePin.svg" alt="" className="h-9 max-w-none" />
         </motion.div>
       </div>
+
+      <motion.div
+        initial={{ y: '100%' }}
+        animate={{ y: locked ? 0 : '100%' }}
+        transition={{ type: 'spring', stiffness: 260, damping: 28 }}
+        className="absolute inset-x-0 bottom-0 z-[2] rounded-t-[16px] bg-white pt-3 shadow-[0_-4px_16px_rgba(0,0,0,.08)]"
+      >
+        <div className="mb-3 flex items-center gap-2.5 px-4">
+          <span className="flex size-7 items-center justify-center rounded-full bg-tm-edge">
+            <Check className="size-4 text-tm-green" strokeWidth={3} />
+          </span>
+          <div>
+            <div className="text-[12px] font-extrabold text-tm-ink">Location locked</div>
+            <div className="text-[10px] font-semibold text-tm-muted">Accuracy 3 m</div>
+          </div>
+        </div>
+        <PrimaryButton label="Use this point" pressAt={4100} />
+      </motion.div>
     </>
   );
 }
@@ -654,12 +938,37 @@ const PLOT_TREES = [
   { x: 118, y: 168, alive: true },
 ];
 
+/**
+ * Arriving at the plot: the camera pulls back from its centre while the plot
+ * ring draws itself, then the tree tags appear and get checked one by one.
+ * The map is about 194 CSS pixels wide on the phone.
+ */
+const PLOT_SHOTS: Shot[] = [
+  [115, 104, 150],
+  [115, 104, 230],
+];
+const PLOT_CAMERA: CameraMove = {
+  aspect: 230 / 210,
+  bounds: [0, -10, 230, 220],
+  screenWidth: 194,
+  delay: 100,
+  duration: 1400,
+};
+const PLOT_TAGS_AT = 1.15;
+const PLOT_CHECKS_AT = 1500;
+
 function PlotScene() {
+  return <WhenMapReady src={SAT_PLOT}>{src => <PlotView src={src} />}</WhenMapReady>;
+}
+
+function PlotView({ src }: { src: string }) {
   const reduce = useReducedMotion();
+  const ringId = `plot-ring-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { viewBox } = useCamera(PLOT_SHOTS, PLOT_CAMERA);
   const [checked, setChecked] = useState(reduce ? PLOT_TREES.length : 0);
   useEffect(() => {
     if (reduce) return;
-    const timers = PLOT_TREES.map((_, i) => setTimeout(() => setChecked(i + 1), 350 + i * 300));
+    const timers = PLOT_TREES.map((_, i) => setTimeout(() => setChecked(i + 1), PLOT_CHECKS_AT + i * 280));
     return () => timers.forEach(clearTimeout);
   }, [reduce]);
   const all = checked === PLOT_TREES.length;
@@ -672,15 +981,57 @@ function PlotScene() {
       <AppHeader title="Plot 14 · Remeasure" />
       <div className="flex flex-1 flex-col px-3 pt-2">
         <div className="relative overflow-hidden rounded-[10px] bg-tm-edge">
-          <svg viewBox="0 0 230 210" className="block w-full">
-            <image href={SAT_PLOT} x="0" y="-10" width="230" height="230" preserveAspectRatio="xMidYMid slice" />
-            <circle cx="115" cy="104" r="88" fill="rgba(255,255,255,.1)" stroke="#FFFFFF" strokeWidth="2" strokeDasharray="7 5" />
+          <motion.svg viewBox={viewBox} className="block w-full">
+            <image href={src} x="0" y="-10" width="230" height="230" preserveAspectRatio="xMidYMid slice" />
+            {/* The ring is dashed, and a drawn dash pattern would fight the
+                dashes, so a mask draws round instead and uncovers it. */}
+            <defs>
+              <mask id={ringId}>
+                <g transform="rotate(-90 115 104)">
+                  <motion.circle
+                    cx="115"
+                    cy="104"
+                    r="88"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="8"
+                    initial={drawIn(reduce)}
+                    animate={{ pathLength: 1 }}
+                    transition={{ delay: 0.2, duration: 1.1, ease: 'easeInOut' }}
+                  />
+                </g>
+              </mask>
+            </defs>
+            <motion.circle
+              cx="115"
+              cy="104"
+              r="88"
+              fill="rgba(255,255,255,.1)"
+              initial={reduce ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 1, duration: 0.4 }}
+            />
+            <circle
+              cx="115"
+              cy="104"
+              r="88"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="2"
+              strokeDasharray="7 5"
+              mask={`url(#${ringId})`}
+            />
             <circle cx="115" cy="104" r="3.5" fill="#FFFFFF" />
             {PLOT_TREES.map((t, i) => {
               const done = i < checked;
               const fill = !done ? '#FFFFFF' : t.alive ? '#007A49' : '#EB5757';
               return (
-                <g key={`tag-${i}`}>
+                <motion.g
+                  key={`tag-${i}`}
+                  initial={reduce ? false : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ delay: PLOT_TAGS_AT + i * 0.05, duration: 0.25 }}
+                >
                   <circle cx={t.x} cy={t.y} r="10" fill={fill} stroke={done ? '#FFFFFF' : '#828282'} strokeWidth="1.5" />
                   {done ? (
                     t.alive ? (
@@ -697,10 +1048,10 @@ function PlotScene() {
                       {i + 1}
                     </text>
                   )}
-                </g>
+                </motion.g>
               );
             })}
-          </svg>
+          </motion.svg>
           <EsriCredit />
         </div>
 
@@ -730,8 +1081,10 @@ function PlotScene() {
 /* ------------------------------------------------------------------ */
 
 /**
- * Las Américas 2, 6, 7a and 7b in the Yucatán project, simplified and
- * projected into the 640x480 pixel space of `SAT_SITES`.
+ * Las Américas 6, 2, 7a and 7b in the Yucatán project, simplified and
+ * projected into the 640x480 space of `SAT_SITES`. `SITE_DRAW_AT` (seconds,
+ * same order) is when each outline starts drawing, timed to when the camera
+ * is over it.
  */
 const SITES = [
   'M431.8 24.1 L533.9 45.6 L529.1 69.9 L558.6 75.9 L543.5 132.7 L550.8 150.8 L496.8 157.5 L444.9 149.6 L453 106.4 L489.3 113.5 L498.2 68.5 L425.5 53.7 Z',
@@ -739,6 +1092,28 @@ const SITES = [
   'M364.7 372.9 L362.9 388.3 L380.1 387.2 L390.2 377.1 L412.4 397.2 L426.3 378.8 L435.9 386.6 L430.1 395.8 L439.6 400.4 L420.1 412.4 L414 436.4 L396.3 433.4 L372.5 436.7 L358.2 431 L356.7 445.9 L354.4 444.4 L350.6 425 L347.5 424.2 L350.7 371.5 Z',
   'M356.3 449.2 L261.7 440.2 L273.1 362.3 L281 366.3 L349.5 371.6 L346.6 421.1 Z',
 ];
+const SITE_DRAW_AT = [2.3, 0.15, 1.3, 1.1];
+const SITE_DRAW_S = 0.8;
+const POINTS_AT = 3.9;
+
+/**
+ * A flight over the project: Las Américas 2 on the left, down to 7a and 7b,
+ * up to 6, then back out to every site at once. The map is about 318 CSS
+ * pixels wide in the browser frame.
+ */
+const MAP_SHOTS: Shot[] = [
+  [165, 250, 330],
+  [352, 356, 330],
+  [475, 124, 330],
+  [320, 240, 640],
+];
+const MAP_CAMERA: CameraMove = {
+  aspect: 640 / 480,
+  bounds: [0, 0, 640, 480],
+  screenWidth: 318,
+  delay: 100,
+  duration: 4400,
+};
 
 /** Planting points inside the sites; the first is the mahogany from step 1. */
 const SITE_POINTS = [
@@ -753,6 +1128,13 @@ const SITE_POINTS = [
 ];
 
 function MapScene() {
+  return <WhenMapReady src={SAT_SITES}>{src => <MapView src={src} />}</WhenMapReady>;
+}
+
+function MapView({ src }: { src: string }) {
+  const reduce = useReducedMotion();
+  const { viewBox, px } = useCamera(MAP_SHOTS, MAP_CAMERA);
+  const edgeWidth = useTransform(px, v => v * 2);
   return (
     <div className="flex h-full flex-col">
       <div className="mb-2 flex items-center justify-between">
@@ -765,20 +1147,23 @@ function MapScene() {
         </span>
       </div>
       <div className="relative flex-1 overflow-hidden rounded-[8px] bg-tm-edge">
-        <svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
-          <image href={SAT_SITES} width="640" height="480" />
+        <motion.svg viewBox={viewBox} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+          <image href={src} width="640" height="480" />
           {SITES.map((d, i) => (
             <motion.path
               key={d}
               d={d}
               fill="rgba(104,176,48,.28)"
               stroke="#FFFFFF"
-              strokeWidth="3"
+              strokeWidth={edgeWidth}
               strokeLinejoin="round"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.25 + i * 0.3 }}
-              style={{ transformOrigin: 'center', transformBox: 'fill-box' }}
+              strokeLinecap="round"
+              initial={reduce ? false : { pathLength: 0, fillOpacity: 0 }}
+              animate={{ pathLength: 1, fillOpacity: 1 }}
+              transition={{
+                pathLength: { delay: SITE_DRAW_AT[i], duration: SITE_DRAW_S, ease: 'easeInOut' },
+                fillOpacity: { delay: SITE_DRAW_AT[i] + SITE_DRAW_S - 0.2, duration: 0.5 },
+              }}
             />
           ))}
           {SITE_POINTS.map(([x, y], i) => (
@@ -792,11 +1177,11 @@ function MapScene() {
               strokeWidth="2.5"
               initial={{ opacity: 0, scale: 0 }}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 1.3 + i * 0.12 }}
+              transition={{ delay: reduce ? 0 : POINTS_AT + i * 0.08 }}
               style={{ transformOrigin: 'center', transformBox: 'fill-box' }}
             />
           ))}
-        </svg>
+        </motion.svg>
         <EsriCredit />
       </div>
     </div>
@@ -1039,9 +1424,10 @@ export function AppWalkthrough() {
   const nearView = useInView(rootRef, { once: true, margin: '400px' });
   useEffect(() => {
     if (!nearView) return;
-    [...Object.values(PHOTOS), SAT_FIELD, SAT_PLOT, SAT_SITES].forEach(src => {
+    Object.values(PHOTOS).forEach(src => {
       new Image().src = src;
     });
+    [GPS_MAP.src, SAT_PLOT, SAT_SITES].forEach(loadMap);
   }, [nearView]);
 
   useEffect(() => {
@@ -1050,12 +1436,13 @@ export function AppWalkthrough() {
     return () => clearInterval(id);
   }, [playing]);
 
+  const sceneMs = FLAT[index].ms;
   useEffect(() => {
-    if (elapsed >= SCENE_MS) {
+    if (elapsed >= sceneMs) {
       setIndex(i => (i + 1) % FLAT.length);
       setElapsed(0);
     }
-  }, [elapsed]);
+  }, [elapsed, sceneMs]);
 
   const jump = useCallback((to: number) => {
     setIndex(to);
@@ -1065,7 +1452,11 @@ export function AppWalkthrough() {
   const current = FLAT[index];
   const step = STEPS[current.stepIndex];
   const sceneInStep = index - firstSceneOf(current.stepIndex);
-  const stepProgress = (sceneInStep + Math.min(elapsed, SCENE_MS) / SCENE_MS) / step.scenes.length;
+  // Scenes differ in length, so the bar measures time, not a count of scenes.
+  const stepScenes = FLAT.filter(s => s.stepIndex === current.stepIndex);
+  const stepMs = stepScenes.reduce((sum, s) => sum + s.ms, 0);
+  const doneMs = stepScenes.slice(0, sceneInStep).reduce((sum, s) => sum + s.ms, 0);
+  const stepProgress = (doneMs + Math.min(elapsed, current.ms)) / stepMs;
 
   return (
     <div ref={rootRef} className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_520px] lg:gap-12">
