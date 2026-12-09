@@ -1,0 +1,77 @@
+import { ExternalService } from './external.service';
+
+// The payload build itself is plain database reads; what these cover is the
+// layer in front of it: the cache, and sharing one build between concurrent
+// requests, which is what keeps a large project from being built several
+// times at once.
+describe('ExternalService.getProjectInterventions', () => {
+  const makeCache = () => {
+    const store = new Map<string, unknown>();
+    return {
+      get: jest.fn(async (key: string) => (store.has(key) ? store.get(key) : null)),
+      set: jest.fn(async (key: string, value: unknown) => {
+        store.set(key, value);
+      }),
+      store,
+    };
+  };
+
+  const setup = () => {
+    const cache = makeCache();
+    const service = new ExternalService({} as any, cache as any);
+    const build = jest.spyOn(service as any, 'buildProjectInterventions');
+    return { cache, service, build };
+  };
+
+  // Lets every pending cache lookup resolve before the test moves on.
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('shares one build between concurrent requests for the same project', async () => {
+    const { service, build } = setup();
+    let release!: (rows: any[]) => void;
+    build.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+
+    const requests = [1, 2, 3].map(() => service.getProjectInterventions('proj_a'));
+    await settle();
+    release([{ id: 'int_1' }]);
+    const results = await Promise.all(requests);
+
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(results).toEqual([[{ id: 'int_1' }], [{ id: 'int_1' }], [{ id: 'int_1' }]]);
+  });
+
+  it('builds different projects separately', async () => {
+    const { service, build } = setup();
+    build.mockImplementation(async (uid: string) => [{ id: uid }]);
+
+    const [a, b] = await Promise.all([
+      service.getProjectInterventions('proj_a'),
+      service.getProjectInterventions('proj_b'),
+    ]);
+
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(a).toEqual([{ id: 'proj_a' }]);
+    expect(b).toEqual([{ id: 'proj_b' }]);
+  });
+
+  it('serves a cached payload without building', async () => {
+    const { cache, service, build } = setup();
+    cache.store.set('external:interventions:proj_a', [{ id: 'cached' }]);
+
+    await expect(service.getProjectInterventions('proj_a')).resolves.toEqual([{ id: 'cached' }]);
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it('does not keep a failed build, so the next request tries again', async () => {
+    const { service, build } = setup();
+    build
+      .mockImplementationOnce(async () => {
+        throw new Error('database unavailable');
+      })
+      .mockImplementationOnce(async () => [{ id: 'int_1' }]);
+
+    await expect(service.getProjectInterventions('proj_a')).rejects.toThrow('database unavailable');
+    await expect(service.getProjectInterventions('proj_a')).resolves.toEqual([{ id: 'int_1' }]);
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+});
