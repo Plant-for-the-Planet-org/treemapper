@@ -7,6 +7,7 @@ import I18nProvider from '@/providers/I18nProvider';
 import ThemeProvider from '@/providers/ThemeProvider';
 import MobileAppRedirect from '@/component/MobileAppRedirect';
 import { AuthInitializer } from '@/component/auth/AuthInitializer';
+import { AnalyticsConsent } from '@/component/analytics/AnalyticsConsent';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { cn } from "@/lib/utils";
 
@@ -30,11 +31,11 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'TreeMapper Dashboard',
   description: 'Manage and monitor your TreeMapper data',
-  // The manifest link comes from src/app/manifest.ts, and the favicon from
-  // src/app/favicon.ico, so neither is listed here.
-  icons: {
-    apple: '/apple.png',
-  },
+  // The manifest link comes from src/app/manifest.ts, the favicon from
+  // src/app/favicon.ico and the apple-touch-icon from src/app/apple-icon.png,
+  // so none is listed here. Do not point an icon at public/apple.png or
+  // public/playstore.png: those are the store logos for the download buttons,
+  // and link previews (Slack, iMessage) showed the Apple logo as our icon.
   // Next emits the standard `mobile-web-app-capable` for this. Do not add the
   // apple-prefixed tag by hand: Chrome deprecated it, and iOS reads
   // `display: standalone` from the manifest instead.
@@ -79,6 +80,7 @@ export default function RootLayout({
             <I18nProvider>
               {children}
             </I18nProvider>
+            <AnalyticsConsent />
           </TooltipProvider>
         </ThemeProvider>
       </body>

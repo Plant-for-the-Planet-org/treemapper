@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { DraftObservation, UNIT_MAX_LENGTH } from '../types';
 import { recomputeObservation } from '../utils/validate';
+import { todayInput } from '@/lib/localDate';
 
 /**
  * Edit one plot observation. Type and unit are free text on purpose: the server
@@ -50,7 +51,7 @@ const ObservationEditDialog = ({
 
   if (!draft) return null;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInput();
   const patch = (p: Partial<DraftObservation>) => setDraft((d) => (d ? { ...d, ...p } : d));
   const checked = recomputeObservation(draft);
 

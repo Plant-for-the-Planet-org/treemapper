@@ -1,7 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import { Colors, Typography } from 'src/utils/constants'
-import { scaleSize } from 'src/utils/constants/mixins'
 import { FormElement } from 'src/types/interface/form.interface'
 import { useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
@@ -28,7 +27,10 @@ const InterventionAdditionalData = (props: Props) => {
     }
   }, [data])
 
-  if (Object.keys(additionalData).length === 0) {
+  // Hidden only when there is nothing to show and nothing to do. While the
+  // intervention is still editable the card stays, so the Add button has a home
+  // even on an intervention that carries no extra fields yet.
+  if (additionalData.length === 0 && !canEdit) {
     return null
   }
 
@@ -80,14 +82,21 @@ const InterventionAdditionalData = (props: Props) => {
     navigation.navigate('EditAdditionData', { 'interventionID': id })
   }
 
+  const addData = () => {
+    navigation.navigate('AddInterventionData', { interventionId: id, target: 'additional' })
+  }
+
   return (
     <View style={styles.container}>
       <View style={styles.wrapper}>
-        {canEdit && <TouchableOpacity onPress={editData} style={styles.editWrapper}>
+        {canEdit && additionalData.length > 0 && <TouchableOpacity onPress={editData} style={styles.editWrapper}>
           <PenIcon width={30} height={30} />
         </TouchableOpacity>}
         <Text style={styles.title}>{i18next.t("label.additional_data")}</Text>
         {renderData()}
+        {canEdit && <TouchableOpacity onPress={addData} style={styles.addWrapper}>
+          <Text style={styles.addLabel}>+ Add field</Text>
+        </TouchableOpacity>}
       </View>
     </View>
   )
@@ -96,6 +105,22 @@ const InterventionAdditionalData = (props: Props) => {
 export default InterventionAdditionalData
 
 const styles = StyleSheet.create({
+  addWrapper: {
+    marginHorizontal: 20,
+    marginTop: 10,
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: Colors.NEW_PRIMARY,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addLabel: {
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    fontSize: Typography.FONT_SIZE_14,
+    color: Colors.NEW_PRIMARY,
+  },
   container: {
     width: '100%',
     justifyContent: 'center',
@@ -127,13 +152,13 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
-    fontSize: scaleSize(14),
+    fontSize: Typography.FONT_SIZE_14,
     marginBottom: 5,
     color: Colors.TEXT_COLOR,
   },
   title: {
     fontFamily: Typography.FONT_FAMILY_BOLD,
-    fontSize: scaleSize(16),
+    fontSize: Typography.FONT_SIZE_16,
     marginBottom: 5,
     marginVertical: 5,
     marginLeft: 20,
@@ -141,13 +166,13 @@ const styles = StyleSheet.create({
   },
   cardLabel: {
     fontFamily: Typography.FONT_FAMILY_REGULAR,
-    fontSize: scaleSize(14),
+    fontSize: Typography.FONT_SIZE_14,
     marginLeft: 5,
     color: Colors.TEXT_COLOR,
   },
   headerLabel: {
     fontFamily: Typography.FONT_FAMILY_BOLD,
-    fontSize: scaleSize(20),
+    fontSize: Typography.FONT_SIZE_20,
     color: Colors.TEXT_COLOR,
   },
   editWrapper: {

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet } from 'react-native'
 import React, { useMemo, useState } from 'react'
 import Header from 'src/components/common/Header'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -20,6 +20,8 @@ import useMonitoringPlotManagement from 'src/hooks/realm/useMonitoringPlotManage
 import { newPlotDetails } from 'src/utils/helpers/monitoringPlotHelper/monitoringRealmHelper'
 import { useToast } from 'react-native-toast-notifications'
 import i18next from 'src/locales/index'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 const CreatePlotView = () => {
     const [plotType, setPlotType] = useState<string>('INTERVENTION');
@@ -69,6 +71,10 @@ const CreatePlotView = () => {
         }
     }
 
+    // A near-miss on the backdrop of the Continue step should still continue:
+    // the step asks for one decision, and the guard that refuses without a
+    // project lives in handleNav rather than being repeated here.
+
     const openInfo = () => {
         navigation.navigate('MonitoringInfo')
     }
@@ -76,7 +82,7 @@ const CreatePlotView = () => {
     return (
         <SafeAreaView style={styles.container}>
             <Header label={i18next.t('label.create_plot_header')} rightComponent={null} />
-            <View style={styles.wrapper}>
+            <GuideTarget id={GUIDE_TARGETS.PLOT_SETTINGS} style={styles.wrapper}>
                 <CustomDropDownPicker
                     label={i18next.t('label.project')}
                     data={projectData}
@@ -111,13 +117,14 @@ const CreatePlotView = () => {
                 }} disabled={false}
                     selectedValue={plotType}
                     onSelect={setPlotType} />
-            </View>
-            <CustomButton
-                label={i18next.t('label.continue')}
-                containerStyle={styles.btnContainer}
-                pressHandler={handleNav}
-                hideFadeIn
-            />
+            </GuideTarget>
+            <GuideTarget id={GUIDE_TARGETS.PLOT_SETTINGS_CONTINUE} style={styles.btnContainer}>
+                <CustomButton
+                    label={i18next.t('label.continue')}
+                    pressHandler={handleNav}
+                    hideFadeIn
+                />
+            </GuideTarget>
         </SafeAreaView>
     )
 }

@@ -10,7 +10,9 @@ import { ProjectsModule } from 'src/projects/projects.module';
   imports: [
     DatabaseModule,
     ProjectsModule,
-    HttpModule.register({ timeout: 30000, maxRedirects: 5 }),
+    // No redirects: every call carries a TTC key or the user's token, and
+    // following a redirect would hand it to whatever host the answer names.
+    HttpModule.register({ timeout: 30000, maxRedirects: 0 }),
   ],
   controllers: [SiteController],
   providers: [SiteService, TtcSyncService],

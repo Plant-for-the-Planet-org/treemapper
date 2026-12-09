@@ -9,10 +9,12 @@ import {
   reviewComment,
   user,
   project,
+  projectMember,
   site,
 } from '../database/schema/index';
 import { eq, and, or, desc, asc, sql, isNull, inArray, ilike, isNotNull } from 'drizzle-orm';
 import { generateUid } from '../util/uidGenerator';
+import { fieldInterventionsOnly } from '../database/intervention-filters';
 import { CacheService } from '../cache/cache.service';
 import {
   ReviewQueueQueryDto,
@@ -39,6 +41,39 @@ export class ApprovalBoardService {
     private readonly authzService: AuthzService,
     private readonly cacheService: CacheService,
   ) {}
+
+  /**
+   * A reviewer may not decide their own submission. The project owner is
+   * exempt, so a one-person project is never stuck, and so is a superadmin.
+   */
+  private async assertNotOwnSubmission(
+    tx: any,
+    projectId: number,
+    reviewerId: number,
+    submitterId: number | null | undefined,
+  ): Promise<void> {
+    if (!submitterId || submitterId !== reviewerId) return;
+    const [reviewer] = await tx
+      .select({ type: user.type })
+      .from(user)
+      .where(eq(user.id, reviewerId))
+      .limit(1);
+    if (reviewer?.type === 'superadmin') return;
+    const [member] = await tx
+      .select({ role: projectMember.projectRole })
+      .from(projectMember)
+      .where(and(
+        eq(projectMember.projectId, projectId),
+        eq(projectMember.userId, reviewerId),
+        isNull(projectMember.deletedAt),
+      ))
+      .limit(1);
+    if (member?.role === 'owner') return;
+    throw new ForbiddenException({
+      message: 'You cannot approve or reject your own submission. Ask another reviewer or the project owner.',
+      code: 'review_own_submission',
+    });
+  }
 
   // Drop the public/external interventions cache so a newly approved (or
   // rejected) intervention is reflected immediately on the external API.
@@ -70,6 +105,11 @@ export class ApprovalBoardService {
       eq(intervention.projectId, projectId),
       isNull(intervention.deletedAt),
       isNotNull(intervention.reviewStatus), // only interventions under approval workflow
+      // Monitoring plots are never reviewed: they claim no work done, so there is
+      // nothing for a reviewer to judge, and the board would render them with
+      // intervention fields a plot does not have. Rows gated before that rule
+      // were cleared by migration 0009; this keeps any survivor out.
+      fieldInterventionsOnly(),
     ];
 
     if (status) {
@@ -172,11 +212,14 @@ export class ApprovalBoardService {
     expectedProjectId: number,
   ): Promise<InterventionReviewSummary> {
     return this.drizzleService.db.transaction(async (tx) => {
+      // Locked so a concurrent start, or the thread lookup below, cannot
+      // create a second open thread.
       const [inv] = await tx
         .select()
         .from(intervention)
         .where(and(eq(intervention.uid, interventionUid), isNull(intervention.deletedAt)))
-        .limit(1);
+        .limit(1)
+        .for('update');
 
       if (!inv) throw new NotFoundException('Intervention not found');
 
@@ -226,11 +269,16 @@ export class ApprovalBoardService {
   ): Promise<InterventionReviewSummary> {
     const decisionProjectId = { value: 0 };
     const result = await this.drizzleService.db.transaction(async (tx) => {
+      // FOR UPDATE: two reviewers deciding at once used to both pass the
+      // in_review check and both write, leaving approved and rejected fields
+      // set together. Now the second waits for the first, re-reads, and is
+      // refused below.
       const [inv] = await tx
         .select()
         .from(intervention)
         .where(and(eq(intervention.uid, interventionUid), isNull(intervention.deletedAt)))
-        .limit(1);
+        .limit(1)
+        .for('update');
 
       if (!inv) throw new NotFoundException('Intervention not found');
 
@@ -243,6 +291,7 @@ export class ApprovalBoardService {
           `Cannot make decision: intervention is in '${inv.reviewStatus}' state (must be 'in_review')`,
         );
       }
+      await this.assertNotOwnSubmission(tx, inv.projectId, adminId, inv.userId);
       decisionProjectId.value = inv.projectId;
 
       const now = new Date();
@@ -419,16 +468,35 @@ export class ApprovalBoardService {
         .limit(1);
     }
 
-    // Auto-create an open thread only if none exists at all (supports commenting in pending state)
-    if (!thread) {
-      const [newThread] = await this.drizzleService.db
-        .insert(reviewThread)
-        .values({
-          uid: generateUid('rvth'),
-          interventionId: inv.id,
-          status: 'open',
-        })
-        .returning();
+    // Auto-create an open thread only if none exists at all (supports
+    // commenting in pending state). The web posts comments by the thread uid
+    // it gets here, so this GET has to be able to create one. Only while the
+    // record is still under review, and under a row lock so two first views
+    // at once cannot open two threads.
+    if (!thread && (inv.reviewStatus === 'pending' || inv.reviewStatus === 'in_review')) {
+      const newThread = await this.drizzleService.db.transaction(async (tx) => {
+        await tx
+          .select({ id: intervention.id })
+          .from(intervention)
+          .where(eq(intervention.id, inv.id))
+          .for('update');
+        const [existing] = await tx
+          .select()
+          .from(reviewThread)
+          .where(eq(reviewThread.interventionId, inv.id))
+          .orderBy(desc(reviewThread.createdAt))
+          .limit(1);
+        if (existing) return existing;
+        const [created] = await tx
+          .insert(reviewThread)
+          .values({
+            uid: generateUid('rvth'),
+            interventionId: inv.id,
+            status: 'open',
+          })
+          .returning();
+        return created;
+      });
 
       thread = {
         id: newThread.id,
@@ -855,6 +923,7 @@ export class ApprovalBoardService {
           eq(intervention.userId, userId),
           isNull(intervention.deletedAt),
           isNotNull(intervention.reviewStatus),
+          fieldInterventionsOnly(),
         ),
       )
       .groupBy(intervention.reviewStatus);
@@ -880,6 +949,7 @@ export class ApprovalBoardService {
           eq(intervention.userId, userId),
           isNull(intervention.deletedAt),
           inArray(intervention.reviewStatus, ['pending', 'in_review']),
+          fieldInterventionsOnly(),
         ),
       )
       .orderBy(desc(intervention.submittedAt))
@@ -1003,6 +1073,7 @@ export class ApprovalBoardService {
       eq(project.workspaceId, workspaceId),
       isNull(intervention.deletedAt),
       isNotNull(intervention.reviewStatus),
+      fieldInterventionsOnly(),
     ];
 
     if (status) {
@@ -1175,7 +1246,8 @@ export class ApprovalBoardService {
         .select()
         .from(site)
         .where(and(eq(site.uid, siteUid), isNull(site.deletedAt)))
-        .limit(1);
+        .limit(1)
+        .for('update');
 
       if (!s) throw new NotFoundException('Site not found');
 
@@ -1218,11 +1290,13 @@ export class ApprovalBoardService {
     expectedProjectId: number,
   ): Promise<SiteReviewSummary> {
     return this.drizzleService.db.transaction(async (tx) => {
+      // FOR UPDATE: see makeDecision; the same race applies to sites.
       const [s] = await tx
         .select()
         .from(site)
         .where(and(eq(site.uid, siteUid), isNull(site.deletedAt)))
-        .limit(1);
+        .limit(1)
+        .for('update');
 
       if (!s) throw new NotFoundException('Site not found');
 
@@ -1235,6 +1309,7 @@ export class ApprovalBoardService {
           `Cannot make decision: site is in '${s.reviewStatus}' state (must be 'in_review')`,
         );
       }
+      await this.assertNotOwnSubmission(tx, s.projectId, adminId, s.createdById);
 
       const now = new Date();
       const updateData: any = { reviewStatus: dto.decision };

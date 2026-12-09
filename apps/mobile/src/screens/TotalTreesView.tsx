@@ -25,6 +25,8 @@ import AskSampleTreeModal from 'src/components/common/AskSampleTreeModal'
 import AlertModal from 'src/components/common/AlertModal'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
 import i18next from 'i18next'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 
 
@@ -78,9 +80,9 @@ const TotalTreesView = () => {
     }
 
     if (!has_sample_trees) {
-      navigation.replace('LocalForm', { id: interventionId })
+      navigation.replace('DynamicForm', { id: interventionId })
     } else if (has_sample_trees && intervention.location.type === 'Point') {
-      navigation.replace('LocalForm', { id: interventionId })
+      navigation.replace('DynamicForm', { id: interventionId })
     } else {
       navigation.navigate('ReviewTreeDetails', { detailsCompleted: false, id: intervention.form_id })
     }
@@ -162,7 +164,7 @@ const TotalTreesView = () => {
   const secondaryBtnHandler = () => {
     setShowSampleTreeModal(false)
     setTimeout(() => {
-      navigation.navigate('LocalForm', { id: interventionId })
+      navigation.navigate('DynamicForm', { id: interventionId })
     }, 200);
   }
 
@@ -214,13 +216,14 @@ const TotalTreesView = () => {
               wrapperStyle={styles.borderWrapper}
               labelStyle={styles.highlightLabel}
             />
-            <CustomButton
-              label={isEditTrees ? "Save" : "Continue"}
-              containerStyle={styles.btnWrapper}
-              pressHandler={navigationToNext}
-              disable={intervention.planted_species.length === 0}
-              grayOut={intervention.planted_species.length === 0}
-            />
+            <GuideTarget id={GUIDE_TARGETS.TOTAL_TREES_CONTINUE} style={styles.btnWrapper}>
+              <CustomButton
+                label={isEditTrees ? "Save" : "Continue"}
+                pressHandler={navigationToNext}
+                disable={intervention.planted_species.length === 0}
+                grayOut={intervention.planted_species.length === 0}
+              />
+            </GuideTarget>
           </View>
         )}
       </View>
@@ -246,7 +249,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'red',
   },
   textLabel: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     marginLeft: 20,
     marginTop: 20,
     marginBottom: 10,
@@ -309,7 +312,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   toastLabel: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     fontFamily: FONT_FAMILY_REGULAR,
     color: Colors.DARK_TEXT
   },

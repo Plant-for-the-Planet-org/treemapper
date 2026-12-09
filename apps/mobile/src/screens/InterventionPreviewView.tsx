@@ -23,14 +23,14 @@ import bbox from '@turf/bbox'
 import { updateMapBounds } from 'src/store/slice/mapBoundSlice'
 import { InterventionData } from 'src/types/interface/slice.interface'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { useObject, useQuery, useRealm } from '@realm/react'
+import { useObject, useQuery } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import InterventionDeleteContainer from 'src/components/previewIntervention/InterventionDeleteContainer'
+import InterventionFixBanner from 'src/components/previewIntervention/InterventionFixBanner'
 import ExportGeoJSONButton from 'src/components/intervention/ExportGeoJSON'
 import InterventionAdditionalData from 'src/components/previewIntervention/InterventionAdditionalData'
-import { updateNewIntervention } from 'src/store/slice/appStateSlice'
+import { registerRatingEvent, updateNewIntervention } from 'src/store/slice/appStateSlice'
 import useLogManagement from 'src/hooks/realm/useLogManagement'
-import { Metadata } from 'src/types/interface/app.interface'
 import * as Application from 'expo-application'
 import i18next from 'i18next'
 import { useToast } from 'react-native-toast-notifications'
@@ -46,6 +46,9 @@ import { getSingleIntervention, getProjectForms } from 'src/api/api.fetch'
 import useFormsData from 'src/hooks/realm/useFormsData'
 import { convertInventoryToIntervention } from 'src/utils/helpers/interventionHelper/legacyInventoryIntervention'
 import { convertDateToTimestamp } from 'src/utils/helpers/appHelper/dataAndTimeHelper'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { guideEvent } from 'src/guide/guideStore'
 
 const InterventionPreviewView = () => {
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
@@ -54,7 +57,6 @@ const InterventionPreviewView = () => {
   const UserType = useSelector((state: RootState) => state.userState.type)
 
   const toast = useToast()
-  const realm = useRealm()
   const route = useRoute<RouteProp<RootStackParamList, 'InterventionPreview'>>()
   const interventionID = route.params?.interventionId ?? "";
   const [editModal, setEditModal] = useState(null)
@@ -193,52 +195,18 @@ const InterventionPreviewView = () => {
       toast.show("Project not assign")
     }
   }
-  function formatString(str) {
-    return str.toLowerCase().replace(/\s+/g, '-');
-  }
-
   const setupMetaData = async () => {
-    const localMeta = realm.objects<Metadata>(RealmSchema.Metadata)
-    const parsedMeta = JSON.parse(InterventionData.meta_data)
-    const updatedMetadata = { ...parsedMeta };
-    if (localMeta?.length) {
-      localMeta.forEach(el => {
-        if (el.accessType === 'private') {
-          const privateKey = formatString(el.key)
-          updatedMetadata.private = {
-            ...updatedMetadata.private, [privateKey]: {
-              "key": privateKey,
-              "originalKey": privateKey,
-              "value": el.value,
-              "label": el.key,
-              "type": "input",
-              "unit": "",
-              "visibility": "private",
-              "dataType": "string",
-              "elementType": "metaData"
-            }
-          }
-        }
-        if (el.accessType === 'public') {
-          const publicKey = formatString(el.key)
-          updatedMetadata.public = {
-            ...updatedMetadata.public, [publicKey]: {
-              "key": publicKey,
-              "originalKey": publicKey,
-              "value": el.value,
-              "label": el.key,
-              "type": "input",
-              "unit": "",
-              "visibility": "public",
-              "dataType": "string",
-              "elementType": "metaData"
-            }
-          }
-        }
-      })
-    }
+    // Only the app's own device metadata is stamped here now. The user-defined
+    // key/value list that Additional Data used to merge in is retired, and its
+    // stored entries are cleared on launch (see legacyAdditionalDataCleanup).
+    // Extra fields come from Forms, which write their own meta_data entries.
+    const updatedMetadata = JSON.parse(InterventionData.meta_data)
     const appMeta = getDeviceDetails()
+    // Merged, not replaced: `app.location` is written when the location is
+    // confirmed (src/gps/provenance.ts), before this screen, and replacing the
+    // object here threw it away.
     updatedMetadata.app = {
+      ...(updatedMetadata.app || {}),
       deviceLocation: {
         "coordinates": DeviceLocation,
         "type": "Point"
@@ -313,6 +281,14 @@ const InterventionPreviewView = () => {
         key: 'DISPLAY_MAP',
       }),
     )
+    // Finishes the tree walkthroughs. Only reached once the save succeeded: a
+    // save blocked by a missing project or an unfinished form returns above,
+    // and the walkthrough keeps pointing at the button.
+    guideEvent(GUIDE_FACTS.INTERVENTION_SAVED)
+    // A finished save is the happy moment for the store review card: the work
+    // is done and the user is heading back home. AppRatingGate decides whether
+    // a review is due and waits for the screen change before asking.
+    dispatch(registerRatingEvent())
     navigation.popToTop()
   }
 
@@ -381,6 +357,7 @@ const InterventionPreviewView = () => {
         decelerationRate='normal'
         style={styles.scrollWrapper} bounces={false} showsVerticalScrollIndicator={false} ref={scrollViewRef}>
         <Header label="Review" rightComponent={renderRightContainer()} />
+        <InterventionFixBanner intervention={InterventionData} />
         {InterventionData.location.coordinates.length > 0 && <InterventionArea data={InterventionData} />}
         <InterventionBasicInfo
           data={InterventionData}
@@ -396,7 +373,11 @@ const InterventionPreviewView = () => {
             passRefs={(ref, index) => (childRefs.current[index] = ref)}
           />
         )}
-        {InterventionData.meta_data !== '{}' && <InterventionMetaData data={InterventionData.meta_data} />}
+        <InterventionMetaData
+          data={InterventionData.meta_data}
+          interventionId={InterventionData.intervention_id}
+          canEdit={InterventionData.status === 'INITIALIZED'}
+        />
         <InterventionFormsRequired
           forms={matchingForms}
           interventionId={InterventionData.intervention_id}
@@ -408,11 +389,12 @@ const InterventionPreviewView = () => {
         {InterventionData.status !== 'SYNCED' && <Text style={styles.versionNote}>{i18next.t("label.collected_using")}{InterventionData.is_legacy ? '1.0.8' : Application.nativeApplicationVersion}</Text>}
         <View style={styles.footer} />
       </ScrollView>
-      {!InterventionData.is_complete && <CustomButton
-        label={i18next.t("label.save")}
-        pressHandler={navigateToNext}
-        containerStyle={styles.btnContainer}
-      />}
+      {!InterventionData.is_complete && <GuideTarget id={GUIDE_TARGETS.PREVIEW_SAVE} style={styles.btnContainer}>
+        <CustomButton
+          label={i18next.t("label.save")}
+          pressHandler={navigateToNext}
+        />
+      </GuideTarget>}
     </SafeAreaView>
   )
 }
@@ -445,7 +427,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.GRAY_LIGHT + '1A'
   },
   versionNote: {
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     fontFamily: Typography.FONT_FAMILY_REGULAR,
     color: Colors.TEXT_LIGHT,
     width: '100%',
@@ -453,7 +435,7 @@ const styles = StyleSheet.create({
     marginVertical: 20
   },
   label: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
     color: Colors.TEXT_COLOR,
     marginLeft: 8
@@ -478,7 +460,7 @@ const styles = StyleSheet.create({
   },
   editText: {
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
-    fontSize: 20,
+    fontSize: Typography.FONT_SIZE_20,
     color: Colors.TEXT_COLOR
   },
   rightWrapper: {

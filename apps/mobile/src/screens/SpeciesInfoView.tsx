@@ -13,6 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from 'src/utils/constants'
 import { AvoidSoftInput, AvoidSoftInputView } from 'react-native-avoid-softinput'
 import i18next from 'i18next'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 const SpeciesInfoView = () => {
   const route = useRoute<RouteProp<RootStackParamList, 'SpeciesInfo'>>()
@@ -20,6 +22,8 @@ const SpeciesInfoView = () => {
     RealmSchema.ScientificSpecies,
     route.params.guid,
   )
+  // Only reachable from Manage Species in manage mode, so the walkthrough is
+  // always welcome here.
   useEffect(() => {
     // This should be run when screen gains focus - enable the module where it's needed
     AvoidSoftInput.setShouldMimicIOSBehavior(true);
@@ -35,8 +39,12 @@ const SpeciesInfoView = () => {
         <ScrollView>
           <Header label={i18next.t("label.back")} />
           <SpeciesInfoHeader item={specieData} />
-          <SpecieInfoImageSection item={specieData} />
-          <SpecieInfoDetailSection item={specieData} />
+          <GuideTarget id={GUIDE_TARGETS.SPECIES_INFO_PHOTO}>
+            <SpecieInfoImageSection item={specieData} />
+          </GuideTarget>
+          <GuideTarget id={GUIDE_TARGETS.SPECIES_INFO_DETAILS}>
+            <SpecieInfoDetailSection item={specieData} />
+          </GuideTarget>
         </ScrollView>
       </AvoidSoftInputView>
     </SafeAreaView>

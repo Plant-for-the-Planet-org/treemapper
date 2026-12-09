@@ -3,6 +3,7 @@ import { CreateProjectDto } from './create-project.dto';
 import { Type } from 'class-transformer';
 import { IsOptional, IsString, MinLength, MaxLength, IsInt, Min, IsBoolean, IsUrl, IsObject, IsNumber, IsLatitude, IsLongitude, ValidateNested } from 'class-validator';
 import { IsGeoJSON } from 'src/common/decorator/validation.decorators';
+import { IsImageFilename } from '../../common/validators/image-ref';
 
 // Which intervention sources require approval. Each defaults to true (gated)
 // when omitted and the master switch is on.
@@ -123,6 +124,7 @@ export class UpdateProjectDto {
 
   @IsOptional()
   @IsString()
+  @IsImageFilename()
   image?: string;
 
   @IsOptional()

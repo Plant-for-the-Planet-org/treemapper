@@ -292,27 +292,42 @@ export const getUserProjectSites = async (token: string, id: string) => {
 //devices
 
 export const getProjectDevices = async (token: string, projectId: string) => {
-  const uri = `${getUrlApi.projectDevices}/${projectId}/devices`
+  const uri = `${getUrlApi.projectDevices}/${encodeURIComponent(projectId)}/devices`
   const result = await fetchGetCall(uri, token)
   return result
 }
 
 export const notifyProjectDevices = async (token: string, projectId: string, params: any) => {
-  const uri = `${postUrlApi.notifyProjectDevices}/${projectId}/devices/notify`
+  const uri = `${postUrlApi.notifyProjectDevices}/${encodeURIComponent(projectId)}/devices/notify`
   const result = await fetchPostCall(uri, params, token)
   return result
 }
 
 // Activates or deactivates a single device. A deactivated device stays listed
 // but stops receiving notifications.
+//
+// Both ids are server-generated today, so escaping them changes nothing; it is
+// here so that stays true if either ever comes from somewhere less trusted.
 export const updateProjectDeviceState = async (
   token: string,
   projectId: string,
   deviceUid: string,
   params: { isActive: boolean },
 ) => {
-  const uri = `${patchUrlApi.projectDeviceState}/${projectId}/devices/${deviceUid}`
+  const uri = `${patchUrlApi.projectDeviceState}/${encodeURIComponent(projectId)}/devices/${encodeURIComponent(deviceUid)}`
   const result = await fetchPatchCall(uri, params, token)
+  return result
+}
+
+// Removes a device from the project's fleet. Soft delete on the server: if the
+// app is still installed, the next app open registers it again.
+export const deleteProjectDevice = async (
+  token: string,
+  projectId: string,
+  deviceUid: string,
+) => {
+  const uri = `${deleteUrlApi.projectDevice}/${encodeURIComponent(projectId)}/devices/${encodeURIComponent(deviceUid)}`
+  const result = await fetchDeleteCall(uri, token)
   return result
 }
 
@@ -385,6 +400,14 @@ export const getProjectIntervention = async (token: string, id: string, queryPar
   return result
 }
 
+// Everyone who has recorded an intervention in the project, for the
+// "Recorded by" filter. Owner/admin only on the server.
+export const getProjectRecorders = async (token: string, id: string) => {
+  const uri = `${getUrlApi.getProjectIntervnetion}/${id}/recorders`
+  const result = await fetchGetCall(uri, token)
+  return result
+}
+
 
 export const createBulkIntervention = async (token: string, params: any, prjId: string) => {
   const uri = `${postUrlApi.createNewIntervention}/${prjId}/bulk`;
@@ -441,8 +464,10 @@ export const bulkUpdateInterventionStartDate = async (
   return result
 }
 
-export const ownerrhsipTranferCall = async (token: string, params: any, project, intervention) => {
-  const uri = `${putUrlApi.ownershipTransfer}/${intervention}/${project}}/owner`
+// Argument order matches the one caller (OwnershipTransferModal). The URL had a
+// stray `}` and the two ids swapped, so this request never reached the route.
+export const ownerrhsipTranferCall = async (token: string, params: any, interventionUid: string, projectUid: string) => {
+  const uri = `${putUrlApi.ownershipTransfer}/${interventionUid}/${projectUid}/owner`
   const result = await fetchPutCall(uri, params, token)
   return result
 }
@@ -493,6 +518,43 @@ export const revokeProjectApiKey = async (token: string, prid: string) => {
   const uri = `${deleteUrlApi.revokeProjectApiKey}/${prid}/api-key`;
   const result = await fetchDeleteCall(uri, token);
   return result;
+};
+
+// ---- Join by email domain ----------------------------------------------------
+// A project's owners and admins list email domains; a superadmin approves each
+// one; a new user whose email is on an approved domain is offered the project.
+
+export const getProjectJoinDomains = async (token: string, prid: string) => {
+  const uri = `${getUrlApi.projectJoinDomains}/${prid}/join-domains`;
+  return await fetchGetCall(uri, token);
+};
+
+export const addProjectJoinDomain = async (token: string, prid: string, domain: string) => {
+  const uri = `${postUrlApi.addProjectJoinDomain}/${prid}/join-domains`;
+  return await fetchPostCall(uri, { domain }, token);
+};
+
+export const removeProjectJoinDomain = async (token: string, prid: string, domainUid: string) => {
+  const uri = `${deleteUrlApi.removeProjectJoinDomain}/${prid}/join-domains/${domainUid}`;
+  return await fetchDeleteCall(uri, token);
+};
+
+export const getDomainJoinMatch = async (token: string) => {
+  return await fetchGetCall(getUrlApi.domainJoinMatch, token);
+};
+
+export const joinProjectByDomain = async (token: string, projectUid: string) => {
+  return await fetchPostCall(postUrlApi.joinProjectByDomain, { projectUid, source: 'web' }, token);
+};
+
+export const getAdminJoinDomains = async (token: string, status: 'pending' | 'approved' | 'rejected' | 'all' = 'pending') => {
+  const uri = `${getUrlApi.adminJoinDomains}?status=${status}`;
+  return await fetchGetCall(uri, token);
+};
+
+export const reviewJoinDomain = async (token: string, domainUid: string, decision: 'approve' | 'reject', note?: string) => {
+  const uri = `${patchUrlApi.reviewJoinDomain}/${domainUid}`;
+  return await fetchPatchCall(uri, note ? { decision, note } : { decision }, token);
 };
 
 
@@ -711,6 +773,29 @@ export const getWorkspaceAuditLogs = async (
   });
   const qs = query.toString();
   const uri = `${getUrlApi.getWorkspaceAuditLogs}/${uid}${qs ? `?${qs}` : ''}`;
+  return await fetchGetCall(uri, token);
+};
+
+// Full activity log of one project (owner/admin). Same params and response
+// shape as getWorkspaceAuditLogs, plus oldValues/newValues per entry.
+export const getProjectAuditLogs = async (
+  token: string,
+  projectUid: string,
+  params: {
+    page?: number;
+    limit?: number;
+    action?: string;
+    entityType?: string;
+    startDate?: string;
+    endDate?: string;
+  } = {},
+) => {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== '') query.set(k, String(v));
+  });
+  const qs = query.toString();
+  const uri = `${getUrlApi.teamMembers}/${projectUid}/audit-logs${qs ? `?${qs}` : ''}`;
   return await fetchGetCall(uri, token);
 };
 

@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as handlebars from 'handlebars';
 import axios from 'axios';
 import { selectedTempalte } from './templates';
+import { maskEmail } from '../common/utils/mask-email';
 
 @Injectable()
 export class EmailService {
@@ -52,6 +53,7 @@ export class EmailService {
     token,
     expiresAt,
     role,
+    message,
   }: {
     email: string;
     projectName: string;
@@ -59,19 +61,29 @@ export class EmailService {
     token: string;
     expiresAt: Date;
     role: string;
+    message?: string;
   }): Promise<boolean> {
     const inviteUrl = `${this.frontendUrl}?project-invite=${token}`;
-    const expiryDate = new Date(expiresAt).toLocaleDateString();
+    const expiryDate = new Date(expiresAt).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    const inviter = inviterName?.trim();
     return this.sendTemplateEmail({
       to: email,
-      subject: `TreeMapper Invitation to join ${projectName}`,
+      subject: inviter
+        ? `${inviter} invited you to join ${projectName} on TreeMapper`
+        : `You're invited to join ${projectName} on TreeMapper`,
       templateName: 'project-invite',
       context: {
         projectName,
-        inviterName,
+        inviterName: inviter,
         inviteUrl,
         expiryDate,
         role: this.formatRoleName(role),
+        message: message?.trim(),
       },
     });
   }
@@ -235,13 +247,17 @@ export class EmailService {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${this.apiToken}`,
             },
+            // A hung provider used to hold the request open forever.
+            timeout: 15000,
+            // Never carry the bearer token to another host.
+            maxRedirects: 0,
           },
         );
       }
-      this.logger.log(`Email sent successfully to ${to}`);
+      this.logger.log(`Email sent successfully to ${maskEmail(to)}`);
       return true;
     } catch (error) {
-      this.logger.error(`Failed to send email to ${to}`, error.stack);
+      this.logger.error(`Failed to send email to ${maskEmail(to)}`, error.stack);
       return false;
     }
   }

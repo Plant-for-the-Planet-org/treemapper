@@ -21,6 +21,8 @@ import { StackNavigationProp } from '@react-navigation/stack'
 import { RootStackParamList } from 'src/types/type/navigation.type'
 import openWebView from 'src/utils/helpers/appHelper/openWebView'
 import i18next from 'src/locales/index'
+import { usePostHog } from 'posthog-react-native'
+import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
 
 
 const DeleteAccount = () => {
@@ -31,6 +33,7 @@ const DeleteAccount = () => {
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
 
   const toast = useToast()
+  const posthog = usePostHog()
   useEffect(() => {
     if (timer > 0) {
       setTimeout(() => {
@@ -58,8 +61,16 @@ const DeleteAccount = () => {
         return
       }
       if(result?.success){
+        captureAnalyticsEvent(posthog, AnalyticsEvents.ACCOUNT_DELETED)
         toast.show("Account Deleted")
-        await logoutUser()
+        // The account is gone whatever happens next. A logout that fails (the
+        // user closes the sign-out browser on iOS, say) must not land in the
+        // catch below and report "Account was not deleted".
+        try {
+          await logoutUser()
+        } catch (logoutError) {
+          console.error('Logout after account deletion failed', logoutError)
+        }
         dispatch(resetProjectState())
         dispatch(updateUserLogin(false))
         dispatch(resetUserDetails())
@@ -133,14 +144,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: '5%'
   },
   header: {
-    fontSize: 18,
+    fontSize: Typography.FONT_SIZE_18,
     color: Colors.DARK_TEXT_COLOR,
     fontFamily: Typography.FONT_FAMILY_BOLD,
     marginBottom: 10,
     marginTop:20
   },
   section: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     color: Colors.TEXT_COLOR,
     fontFamily: Typography.FONT_FAMILY_REGULAR,
     marginBottom: 10

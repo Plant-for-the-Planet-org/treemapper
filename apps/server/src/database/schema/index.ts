@@ -202,6 +202,11 @@ export const memberStatusEnum = pgEnum('member_status', [
   'suspended',
   'pending'
 ]);
+// A project email domain must be approved by a superadmin before it matches anyone.
+export const joinDomainStatusEnum = pgEnum('join_domain_status', ['pending', 'approved', 'rejected']);
+// How a member came into a project. Null on rows written before this existed,
+// and on the project creator's own row.
+export const memberJoinSourceEnum = pgEnum('member_join_source', ['invite', 'link', 'domain']);
 
 
 export const interventionTypeEnum = pgEnum('intervention_type', [
@@ -623,10 +628,64 @@ export const notifications = pgTable('notifications', {
     sql`retry_count >= 0 AND retry_count <= 10`),
 }));
 
+// Breakdown of the unsynced field work sitting on a device, reported with the
+// device registration on every app open.
+//
+// One jsonb column rather than a column per bucket: the sync state machine on
+// the phone keeps gaining statuses (the remeasurement ones arrived after the
+// first three), and nothing here is ever queried inside Postgres -- the
+// dashboard reads the object whole.
+//
+// It deliberately does NOT repeat `pendingInterventions` or `pendingTrees`.
+// Those two columns stay the single source for "uploadable work queued", which
+// is what the fleet stat and the update nudge are built on. `queued` below is
+// that same number split by where each record stopped.
+export interface DeviceSyncSnapshot {
+  // Started in the field and never finished, so the app does not even try to
+  // upload them. Invisible to a project owner before this existed.
+  drafts: number;
+  // Quarantined: the server rejected the payload, and the record will not
+  // retry until someone edits it on the phone. A push nudge cannot clear
+  // these, which is why they are counted apart from the queue.
+  fixRequired: number;
+  // The uploadable queue, split by status. Sums to pendingInterventions.
+  queued: {
+    dataUpload: number;
+    sampleTree: number;
+    treeImage: number;
+    remeasurement: number;
+    // A status this server build does not recognise. Keeps the sum honest
+    // when a newer app reports something we have no bucket for yet.
+    other: number;
+  };
+  // Intervention date of the oldest record counted above, ISO 8601. Null when
+  // the device has nothing unsynced. This is what turns "14 queued" into "14
+  // queued since March".
+  oldestPendingAt: string | null;
+}
+
+// One error from a device's on-device activity log, as the dashboard shows it.
+//
+// A projection of the mobile Realm row, not a copy: `logStack` is dropped
+// because the call sites fill it with `JSON.stringify(error)`, which yields
+// `{}` for a JS Error, and `referenceId` means nothing outside the app.
+//
+// This is not a log pipeline and must not become one. The device sends its
+// newest errors on every app open and the whole list is replaced, so there is
+// no history, nothing to paginate and nothing to prune. If error history over
+// time is ever needed, that is a table of its own with an ingest endpoint and
+// a retention policy, not this column growing.
+export interface DeviceErrorLog {
+  at: string;
+  type: string;
+  status: string | null;
+  message: string;
+}
+
 // One row per physical device (deviceId is the client-generated id stored on
 // the device). On app open the mobile app upserts this row: if the same
 // deviceId logs in as a different user, ownership (userId) is reassigned.
-// Used for push delivery (oneSignalId) and the web device-management view.
+// Used for push delivery (fcmToken) and the web device-management view.
 //
 // The telemetry block (battery/storage/network/pending*/lastSyncAt) is a
 // snapshot from the last app open, not a time series. It powers the dashboard's
@@ -638,7 +697,16 @@ export const userDevice = pgTable('user_device', {
   uid: text('uid').notNull().unique(),
   deviceId: text('device_id').notNull().unique(),
   userId: integer('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
-  oneSignalId: text('one_signal_id'),
+  // Firebase Cloud Messaging registration token, one per app install. Cleared
+  // when FCM reports it unregistered, and whenever the device row is retired
+  // or changes hands.
+  //
+  // The column keeps its OneSignal-era name on purpose: both are plain text,
+  // so reusing it moved push to Firebase with no migration. Rows written by
+  // app builds from before that move still hold a OneSignal id (a UUID) until
+  // the device updates; `isFcmToken` in push.service.ts keeps those away from
+  // FCM. Do not rename the column without a migration.
+  fcmToken: text('one_signal_id'),
   // Stored lowercase ('ios' | 'android') so dashboard filters can match
   // directly; the mobile app sends the platform-cased Device.osName and
   // `normalizeDeviceOs` in users.service.ts folds it. Deliberately NOT a CHECK
@@ -664,6 +732,15 @@ export const userDevice = pgTable('user_device', {
   // Field data recorded on the device but not yet uploaded.
   pendingInterventions: integer('pending_interventions'),
   pendingTrees: integer('pending_trees'),
+  // Per-status breakdown of the same backlog, including the drafts and
+  // quarantined records the two counters above leave out. Null means the
+  // device runs an app build that predates this field, which is not the same
+  // as a device reporting an empty backlog.
+  syncSnapshot: jsonb('sync_snapshot').$type<DeviceSyncSnapshot>(),
+  // The device's most recent errors, newest first, capped on both sides.
+  // Null means the app build does not report them; an empty array means it
+  // reported and had none.
+  recentErrors: jsonb('recent_errors').$type<DeviceErrorLog[]>(),
   lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
   lastActiveAt: timestamp('last_active_at', { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -673,8 +750,9 @@ export const userDevice = pgTable('user_device', {
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
 }, (table) => ({
   userDevicesIdx: index('user_device_user_idx').on(table.userId),
-  oneSignalIdx: index('user_device_one_signal_idx')
-    .on(table.oneSignalId)
+  // Index name and predicate match the existing column (see fcmToken above).
+  fcmTokenIdx: index('user_device_one_signal_idx')
+    .on(table.fcmToken)
     .where(sql`one_signal_id IS NOT NULL`),
   lastActiveIdx: index('user_device_last_active_idx').on(table.lastActiveAt),
   validBatteryLevel: check('valid_battery_level',
@@ -808,6 +886,7 @@ export const projectMember = pgTable('project_member', {
   restrictedSites: text('restricted_sites').array().default([]),
   extraPermissions: text('extra_permissions').array(),
   bulkInviteId: integer('bulk_invite_id').references(() => bulkInvite.id, { onDelete: 'set null' }),
+  joinSource: memberJoinSourceEnum('join_source'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }), // 🔧 ADD: Soft delete
@@ -870,6 +949,39 @@ export const bulkInvite = pgTable('bulk_invite', {
     sql`discarded_by_id IS NULL OR discarded_at IS NOT NULL`),
   validEmailDomains: check('valid_email_domains',
     sql`array_length(email_domain_restrictions, 1) IS NULL OR array_length(email_domain_restrictions, 1) > 0`),
+}));
+
+// An email domain a project claims for one-click join. A new user whose
+// verified email is on an approved domain is offered the project the first time
+// they sign in. Every domain needs a superadmin's approval before it matches,
+// and a domain can be live (pending or approved) on only one project at a time,
+// so one domain always leads to one project. Stored lowercase, without the "@".
+export const projectJoinDomain = pgTable('project_join_domain', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  projectId: integer('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+  domain: text('domain').notNull(),
+  status: joinDomainStatusEnum('status').notNull().default('pending'),
+  requestedById: integer('requested_by_id').references(() => user.id, { onDelete: 'set null' }),
+  reviewedById: integer('reviewed_by_id').references(() => user.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewNote: text('review_note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  liveDomainUnique: uniqueIndex('project_join_domain_live_unique')
+    .on(table.domain)
+    .where(sql`deleted_at IS NULL AND status IN ('pending', 'approved')`),
+  projectIdx: index('project_join_domain_project_idx')
+    .on(table.projectId)
+    .where(sql`deleted_at IS NULL`),
+  statusIdx: index('project_join_domain_status_idx')
+    .on(table.status)
+    .where(sql`deleted_at IS NULL`),
+  domainLowercase: check('project_join_domain_lowercase', sql`domain = lower(domain)`),
+  reviewedHasTimestamp: check('project_join_domain_reviewed_at',
+    sql`status = 'pending' OR reviewed_at IS NOT NULL`),
 }));
 
 
@@ -1632,6 +1744,8 @@ export interface TreematchAutomatchProgress {
   // decides whether the run can do anything at all.
   usableDonations: number;
   stopped?: boolean;
+  // ISO time of the last sign of life (each sweep page, and the apply claim).
+  heartbeatAt?: string;
 }
 
 export type TreematchAutomatchEmptyReason =

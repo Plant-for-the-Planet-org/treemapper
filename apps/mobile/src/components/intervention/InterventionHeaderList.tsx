@@ -3,7 +3,6 @@ import {
   StyleSheet,
   TextStyle,
   TouchableOpacity,
-  View,
   Text
 } from 'react-native'
 import React, { useEffect, useState } from 'react'
@@ -14,6 +13,8 @@ import { useRealm } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { useSelector } from 'react-redux'
 import { RootState } from 'src/store'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
   selectedLabel: string
@@ -67,7 +68,7 @@ const InterventionHeaderList = (props: Props) => {
     )
   }
   return (
-    <View>
+    <GuideTarget id={GUIDE_TARGETS.SYNC_FILTER}>
       <FlatList
         data={headerData}
         renderItem={({ item }) => headerChip(item)}
@@ -75,7 +76,7 @@ const InterventionHeaderList = (props: Props) => {
         contentContainerStyle={styles.container}
         showsHorizontalScrollIndicator={false}
       />
-    </View>
+    </GuideTarget>
   )
 }
 

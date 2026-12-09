@@ -12,7 +12,7 @@ const initialState: DisplayMapSlice = {
   activeInterventionIndex: 0,
   interventionFilter: 'always',
   selectedFilters: [...AllInterventionType],
-  mainMapView: 'VECTOR',
+  mainMapView: 'SATELLITE',
   showPlots: true,
   onlyRemeasurement: false,
   toggleProjectModal: false,

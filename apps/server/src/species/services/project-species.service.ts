@@ -150,7 +150,7 @@ export class ProjectSpeciesService {
         .returning();
 
     if (createDto.image) {
-      this.imageUpload('during', newUserSpecies[0].id, 'species', 'web', createDto.image, membership.userId)
+      await this.imageUpload('during', newUserSpecies[0].id, 'species', 'web', createDto.image, membership.userId)
     }
 
     this.auditService.log('project_species', {
@@ -172,16 +172,22 @@ export class ProjectSpeciesService {
     return newUserSpecies[0];
   }
 
+  // Side record, logged on failure rather than failing the save. See the
+  // matching note in InterventionsService.imageUpload.
   async imageUpload(type, id, entity, device, filename, userId) {
-    await this.drizzle.db.insert(image).values({
-      uid: generateUid('img'),
-      type: type,
-      entityId: id,
-      entityType: entity,
-      deviceType: device,
-      filename: filename,
-      uploadedById: userId
-    })
+    try {
+      await this.drizzle.db.insert(image).values({
+        uid: generateUid('img'),
+        type: type,
+        entityId: id,
+        entityType: entity,
+        deviceType: device,
+        filename: filename,
+        uploadedById: userId
+      })
+    } catch (error) {
+      this.logger.error(`Failed to save ${entity} image row for ${entity} ${id}: ${error?.message}`);
+    }
   }
 
   async getProjectSpeciesAggregated(projectId: number): Promise<ProjectSpeciesAggregatedResponse> {
@@ -929,12 +935,12 @@ export class ProjectSpeciesService {
         ),
       )
       .returning();
-    if (updateDto.image) {
-      this.imageUpload('during', updatedSpecies[0].id, 'species', 'web', updateDto.image, membership.userId)
-    }
-
     if (!updatedSpecies.length) {
       throw new NotFoundException('User species not found');
+    }
+
+    if (updateDto.image) {
+      await this.imageUpload('during', updatedSpecies[0].id, 'species', 'web', updateDto.image, membership.userId)
     }
 
     this.auditService.log('project_species', {

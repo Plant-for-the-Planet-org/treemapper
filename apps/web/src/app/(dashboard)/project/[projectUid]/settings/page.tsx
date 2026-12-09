@@ -1,12 +1,12 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams, useParams } from 'next/navigation'
 import {
   Settings, Users, MapPin, Shield, Trash2, Save, Leaf,
   Globe, Info, FileText, Upload, AlertTriangle, Lock,
   Check, Loader2, Video, AlertCircle, Image as ImageIcon, ImagePlus, X,
-  Key, Copy, RefreshCw,
+  Key, Copy, RefreshCw, AtSign,
 } from 'lucide-react'
 
 import UnifiedMapComponent from '@/component/MapSelect'
@@ -29,6 +29,10 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { assertOk, isApiOk } from '@/lib/apiResult'
+import { isProjectAdmin } from '@/lib/projectAccess'
+import JoinDomainsSettings from './component/JoinDomainsSettings'
+import { track } from '@/lib/analytics/client'
 
 // ---------- Approval settings helpers ----------
 
@@ -611,7 +615,7 @@ const FeaturesSettings = ({ projectData, handleToggleChange, handleApprovalSourc
 
 // ---------- Section: Danger Zone ----------
 
-const DangerZone = ({ projectData, showDeleteConfirm, setShowDeleteConfirm, handleDeleteProject, canEdit }: any) => {
+const DangerZone = ({ projectData, showDeleteConfirm, setShowDeleteConfirm, handleDeleteProject, canEdit, canDelete }: any) => {
 
   return (
     <div className="space-y-6">
@@ -646,7 +650,9 @@ const DangerZone = ({ projectData, showDeleteConfirm, setShowDeleteConfirm, hand
             <p className="text-sm text-destructive/80 mb-4 leading-relaxed">
               Permanently delete this project and all associated data. This includes all trees, locations, progress reports, and collaborator assignments. This action cannot be undone.
             </p>
-            {!showDeleteConfirm ? (
+            {!canDelete ? (
+              <p className="text-sm text-muted-foreground">Only the project owner can delete this project.</p>
+            ) : !showDeleteConfirm ? (
               <Button
                 type="button"
                 variant="outline"
@@ -692,6 +698,7 @@ const NAV_ITEMS = [
   { id: 'general', label: 'General settings', icon: Settings },
   { id: 'location', label: 'Location', icon: MapPin },
   { id: 'features', label: 'Features', icon: Shield },
+  { id: 'domains', label: 'Email domains', icon: AtSign },
   { id: 'danger', label: 'Danger zone', icon: Trash2, danger: true },
 ]
 
@@ -733,6 +740,9 @@ const ProjectSettings = () => {
     || (isPlatformWorkspace
       ? isWorkspaceOwner || (isProjectOwnerAdmin && isInReview)
       : isProjectOwnerAdmin)
+  // The server lets only the project owner delete (@ProjectRoles('owner')), so
+  // admins are not shown a button that can only fail.
+  const canDelete = canEdit && userRole === 'owner'
   // Settings now follow a single gate, including basic info (no separate platform lock).
   const canEditBasicInfo = canEdit
 
@@ -754,7 +764,7 @@ const ProjectSettings = () => {
     try {
       const result = await getSingleProjectDetails(accessToken, selectedProject?.uid || '')
       if (result.data) {
-        setProjectData({
+        const loaded = {
           name: result.data.name || '',
           slug: result.data.slug || '',
           type: result.data.type || '',
@@ -779,7 +789,9 @@ const ProjectSettings = () => {
           bulkUploadEnabled: result.data.bulkUploadEnabled ?? true,
           apiEnabled: result.data.apiEnabled ?? false,
           status: result.data.status || '',
-        })
+        }
+        setProjectData(loaded)
+        savedSnapshot.current = prepareDataForApi(loaded)
       }
     } catch (error) {
       setNotification({ type: 'error', message: 'Failed to load project details' })
@@ -911,6 +923,7 @@ const ProjectSettings = () => {
     setProjectData((prev: any) => ({ ...prev, apiEnabled: next }))
     const result = await updateProjectSettings(accessToken, { apiEnabled: next }, selectedProject.uid)
     if (result?.statusCode === 200 || result?.statusCode === 201) {
+      track('feature_toggled', { feature: 'project_api', state: next ? 'on' : 'off' })
       toast.success(next ? 'API access enabled' : 'API access disabled')
     } else {
       setProjectData((prev: any) => ({ ...prev, apiEnabled: !next }))
@@ -922,7 +935,7 @@ const ProjectSettings = () => {
     if (!canEdit) { setNotification({ type: 'error', message: 'You do not have permission to update project location.' }); return }
     setLoading(true)
     try {
-      await updateProjectSettings(accessToken, { originalGeometry: geoData }, selectedProject.uid)
+      assertOk(await updateProjectSettings(accessToken, { originalGeometry: geoData }, selectedProject.uid), 'Failed to update project location')
       setProjectData((prev: any) => ({ ...prev, originalGeometry: geoData }))
       setNotification({ type: 'success', message: 'Project location updated successfully!' })
     } catch (error: any) {
@@ -931,6 +944,32 @@ const ProjectSettings = () => {
     } finally {
       setLoading(false)
     }
+  }
+
+  // What the server holds, in the same shape prepareDataForApi produces. A save
+  // sends only what differs from it. Sending everything let one admin's save
+  // put back the approval settings another admin had just changed, from the
+  // copy loaded when the page opened.
+  const savedSnapshot = useRef<Record<string, unknown> | null>(null)
+
+  // Fields a person may empty. Leaving one blank sends null, which clears it;
+  // before, a blank was dropped and the old value stayed.
+  const CLEARABLE_FIELDS = [
+    'description', 'purpose', 'classification', 'ecosystem', 'scale', 'intensity',
+    'revisionPeriodicity', 'country', 'website', 'videoUrl', 'target',
+  ]
+
+  const changedFields = (current: Record<string, unknown>) => {
+    const saved = savedSnapshot.current
+    if (!saved) return current
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(current)) {
+      if (JSON.stringify(current[key]) !== JSON.stringify(saved[key])) out[key] = current[key]
+    }
+    for (const key of CLEARABLE_FIELDS) {
+      if (saved[key] !== undefined && current[key] === undefined) out[key] = null
+    }
+    return out
   }
 
   const prepareDataForApi = (data: any) => {
@@ -966,7 +1005,17 @@ const ProjectSettings = () => {
     setLoading(true)
     try {
       const cleanedData = prepareDataForApi(projectData)
-      await updateProjectSettings(accessToken, cleanedData, selectedProject.uid)
+      const changes = changedFields(cleanedData)
+      if (Object.keys(changes).length === 0) {
+        setNotification({ type: 'success', message: 'Nothing to save. Your settings are up to date.' })
+        return
+      }
+      assertOk(await updateProjectSettings(accessToken, changes, selectedProject.uid), 'Failed to save project settings')
+      savedSnapshot.current = cleanedData
+      // changedFields only lists what differs from the last save.
+      if (typeof changes.approvalBoardEnabled === 'boolean') {
+        track('feature_toggled', { feature: 'approval_board', state: changes.approvalBoardEnabled ? 'on' : 'off' })
+      }
       setNotification({ type: 'success', message: 'Project settings updated successfully!' })
     } catch (error: any) {
       const errorMessage = error?.response?.data?.error || error?.message || 'Failed to save project settings'
@@ -977,9 +1026,9 @@ const ProjectSettings = () => {
   }
 
   const handleDeleteProject = async () => {
-    if (!canEdit) { toast.error('You do not have permission to delete this project.'); return }
+    if (!canDelete) { toast.error('Only the project owner can delete this project.'); return }
     const response = await deleteProject(accessToken, selectedProject.uid)
-    if (response.statusCode !== 200 && response.statusCode !== 201) { toast.error('Something went wrong'); return }
+    if (response.statusCode !== 200 && response.statusCode !== 201) { toast.error(response?.message || 'Could not delete the project'); return }
     window.location.reload()
   }
 
@@ -989,8 +1038,13 @@ const ProjectSettings = () => {
         return <LocationSettings handleLocationUpdate={handleLocationUpdate} existingGeoJSON={projectData.originalGeometry} loading={loading} canEdit={canEdit} />
       case 'features':
         return <FeaturesSettings projectData={projectData} handleToggleChange={handleToggleChange} handleApprovalSourceToggle={handleApprovalSourceToggle} handleSiteApprovalToggle={handleSiteApprovalToggle} handleSubmit={handleSubmit} loading={loading} canEdit={canEdit} projectUid={selectedProject?.uid} accessToken={accessToken} onApiToggle={handleApiToggle} />
+      case 'domains':
+        // Gated on the project role alone, not `canEdit`: the platform
+        // workspace's read-only rule is about the public listing, and a school
+        // in that workspace still needs to manage who may join.
+        return <JoinDomainsSettings projectUid={selectedProject?.uid || ''} accessToken={accessToken} canManage={isProjectAdmin(userRole) || isImpersonatingSuperAdmin} />
       case 'danger':
-        return <DangerZone projectData={projectData} showDeleteConfirm={showDeleteConfirm} setShowDeleteConfirm={setShowDeleteConfirm} handleDeleteProject={handleDeleteProject} canEdit={canEdit} />
+        return <DangerZone projectData={projectData} showDeleteConfirm={showDeleteConfirm} setShowDeleteConfirm={setShowDeleteConfirm} handleDeleteProject={handleDeleteProject} canEdit={canEdit} canDelete={canDelete} />
       default:
         return <GeneralSettings projectData={projectData} handleInputChange={handleInputChange} handleSubmit={handleSubmit} loading={loading} validationErrors={validationErrors} projectImages={projectImages} onImageUpload={handleImageUpload} onImageDelete={handleImageDelete} imageUploading={imageUploading} canEdit={canEditBasicInfo} />
     }

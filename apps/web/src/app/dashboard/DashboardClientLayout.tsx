@@ -10,6 +10,7 @@ import { TopBarActionsProvider } from '@/component/header/TopBarActions';
 import { TokenProvider } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import ImpersonationBanner from '@/component/header/ImpersonationBanner';
+import DomainJoinBanner from '@/component/header/DomainJoinBanner';
 import useHomeStore from '@shared-core/store/useHomeStore';
 import Spinner from '../../component/Spinner';
 import { useEffect, useState, useCallback } from 'react';
@@ -27,6 +28,7 @@ import { logout } from '@/lib/logout';
 import { getAccessTokenSilently } from '@/lib/auth/auth0-config';
 import { emailFromAccessToken } from '@/lib/auth/token-claims';
 import { useAuthStore } from '@/stores/auth-store';
+import { noteProfileLoaded } from '@/lib/analytics/signIn';
 
 const STANDALONE_ROUTES = [
   'profile',
@@ -172,6 +174,7 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
       useUserStore.getState().setUser(userData);
       const projectInviteId = searchParams.get('project-invite');
       const projectLinkInviteId = searchParams.get('project-link');
+      noteProfileLoaded(userData.createdAt, projectInviteId || projectLinkInviteId ? 'invite' : 'direct');
       if (projectInviteId || projectLinkInviteId) {
         setAppState('success');
         return;
@@ -474,9 +477,20 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
               {showSidebar && (variant === 'workspace' ? <WorkspaceSidebar /> : <DashboardSidebar {...navigationHandlers} />)}
               <SidebarInset className="flex flex-col overflow-hidden min-h-0">
                 <ImpersonationBanner />
+                {/* Join by email domain, for users not on a team yet. Project
+                    pages only, and not while an invite is being handled. */}
+                {showSidebar && variant !== 'workspace' && !inviteFound && <DomainJoinBanner />}
                 <TopBarActionsProvider>
                   {showSidebar && variant !== 'workspace' && <DashboardTopBar />}
-                  {renderMainContent()}
+                  {/* The one scroll area for page content. The shell above is
+                      locked to the window height with overflow hidden, so a page
+                      taller than the screen (small laptops) needs this to be
+                      reachable at all. Full-height pages (overview, TreeMatch,
+                      form builder) still fit with h-full / flex-1 min-h-0 and
+                      scroll inside themselves, so they never trigger it. */}
+                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                    {renderMainContent()}
+                  </div>
                 </TopBarActionsProvider>
               </SidebarInset>
             </SidebarProvider>

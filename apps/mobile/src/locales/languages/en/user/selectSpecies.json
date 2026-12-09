@@ -75,5 +75,8 @@
   "explore_and_manage_species": "Explore and manage species",
   "search": "Search ",
   "number_species": " 60,000 species ",
-  "add_species_in_fav": "and add species to \n your favourites."
+  "add_species_in_fav": "and add species to \n your favourites.",
+  "edit_species": "Edit species",
+  "project_species_not_editable": "Project species can't be edited here. Turn off '{{toggle}}' to edit your favourite species.",
+  "unknown_species_not_editable": "Unknown species can't be edited."
 }

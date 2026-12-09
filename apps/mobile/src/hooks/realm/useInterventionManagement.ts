@@ -12,6 +12,26 @@ import { useToast } from 'react-native-toast-notifications'
 import { useDispatch } from 'react-redux'
 import { File } from 'expo-file-system';
 import { updateImageSize } from 'src/store/slice/appStateSlice'
+import { v4 as uuid } from 'uuid'
+import { slugifyLabel } from 'src/utils/helpers/formHelper/slugifyLabel'
+import { LocationMetaEntry, LocationProvenance } from 'src/gps/provenance'
+
+// The stored shape of one metadata entry, shared by every writer below so a
+// GPS entry and a typed one look the same to the sync and the review screen.
+const buildMetaEntry = (label: string, value: string, visibility: 'public' | 'private') => {
+  const key = slugifyLabel(label)
+  return {
+    key,
+    originalKey: key,
+    value,
+    label,
+    type: 'input',
+    unit: '',
+    visibility,
+    dataType: 'string',
+    elementType: 'metaData',
+  }
+}
 
 const useInterventionManagement = () => {
   const realm = useRealm()
@@ -290,14 +310,18 @@ const useInterventionManagement = () => {
     }
   };
 
-  const updatePlannedTreeLocation = async (interventionID: string, treeId: string, longitude: number, latitude: number, accuracy?: number): Promise<boolean> => {
+  // `accuracy`: the phone's estimate for this coordinate in metres; null when
+  // the phone did not measure it (tapped, or from a Garmin), which clears what
+  // the tree held so a radius that belonged to another position is not kept;
+  // undefined when the coordinate is the one the tree already had.
+  const updatePlannedTreeLocation = async (interventionID: string, treeId: string, longitude: number, latitude: number, accuracy?: number | null): Promise<boolean> => {
     try {
       realm.write(() => {
         const treeDetails = realm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, treeId);
         treeDetails.latitude = latitude
         treeDetails.longitude = longitude
         if (accuracy !== undefined) {
-          treeDetails.location_accuracy = String(accuracy)
+          treeDetails.location_accuracy = accuracy !== null ? String(accuracy) : ''
         }
         treeDetails.image_data = {
           ...treeDetails.image_data,
@@ -377,8 +401,14 @@ const useInterventionManagement = () => {
     try {
       realm.write(() => {
         const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+        if (!intervention) throw new Error(`Intervention not found: ${interventionID}`)
         intervention.is_complete = true
         intervention.status = 'PENDING_DATA_UPLOAD'
+        // A quarantined record is out of the sync queue until someone changes it.
+        // Saving is that change, so the flag clears here and the record is tried
+        // again. Without this it stayed quarantined however often it was edited.
+        intervention.fix_required = 'NO'
+        intervention.fix_reason = ''
         intervention.last_updated_at = Date.now()
       });
       addNewLog({
@@ -755,6 +785,100 @@ const useInterventionManagement = () => {
     }
   };
 
+  // Appends one field the user typed on the review screen to this one
+  // intervention. Stored as a FormElement so it renders and syncs exactly like
+  // the answers the built-in form produces: `handleAdditionalData` in syncHelper
+  // keys the upload payload by `key`, so a label that slugs to an existing key
+  // gets a numeric suffix rather than overwriting the earlier field.
+  const addInterventionAdditionalField = async (
+    interventionID: string,
+    field: { label: string; value: string; unit: string; visibility: 'public' | 'private' }
+  ): Promise<boolean> => {
+    try {
+      realm.write(() => {
+        const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+        const taken = new Set([...intervention.additional_data, ...intervention.form_data].map(el => el.key))
+        const baseKey = slugifyLabel(field.label)
+        let key = baseKey
+        let suffix = 2
+        while (taken.has(key)) {
+          key = `${baseKey}-${suffix}`
+          suffix += 1
+        }
+        // Only the properties without a schema default are set; the rest come
+        // from the FormElement schema, which is also why `condition` and
+        // `sub_form` are left out (they are strings in Realm, objects in TS).
+        const element: FormElement = {
+          element_id: uuid(),
+          index: intervention.additional_data.length,
+          key,
+          label: field.label,
+          type: 'INPUT',
+          unit: field.unit,
+          visibility: field.visibility,
+          data_type: 'string',
+          value: field.value,
+          keyboard_type: 'default',
+        }
+        intervention.additional_data.push(element)
+        intervention.last_updated_at = Date.now()
+      });
+      addNewLog({
+        logType: 'INTERVENTION',
+        message: 'Added a field to intervention' + `(${interventionID}).`,
+        logLevel: 'info',
+        statusCode: '',
+      })
+      return true
+    } catch (error) {
+      addNewLog({
+        logType: 'INTERVENTION',
+        message: 'Error while adding a field to intervention' + `(${interventionID}).`,
+        logLevel: 'error',
+        statusCode: '',
+        logStack: JSON.stringify(error)
+      })
+      return false;
+    }
+  };
+
+  // Adds one key/value pair straight into this intervention's meta_data, in the
+  // same entry shape Forms and the device metadata use, so the review screen and
+  // the upload payload both read it without a special case. A repeated label
+  // replaces the earlier entry in its bucket, which is what a key/value list
+  // means.
+  const addInterventionMetadataEntry = async (
+    interventionID: string,
+    entry: { label: string; value: string; visibility: 'public' | 'private' }
+  ): Promise<boolean> => {
+    try {
+      realm.write(() => {
+        const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+        const parsed = intervention.meta_data ? JSON.parse(intervention.meta_data) : {}
+        const bucket = { ...(parsed[entry.visibility] || {}) }
+        bucket[slugifyLabel(entry.label)] = buildMetaEntry(entry.label, entry.value, entry.visibility)
+        intervention.meta_data = JSON.stringify({ ...parsed, [entry.visibility]: bucket })
+        intervention.last_updated_at = Date.now()
+      });
+      addNewLog({
+        logType: 'INTERVENTION',
+        message: 'Added a metadata entry to intervention' + `(${interventionID}).`,
+        logLevel: 'info',
+        statusCode: '',
+      })
+      return true
+    } catch (error) {
+      addNewLog({
+        logType: 'INTERVENTION',
+        message: 'Error while adding a metadata entry to intervention' + `(${interventionID}).`,
+        logLevel: 'error',
+        statusCode: '',
+        logStack: JSON.stringify(error)
+      })
+      return false;
+    }
+  };
+
   const updateInterventionStatus = async (interventionID: string, hid: string, location_id: string, status: INTERVENTION_STATUS): Promise<boolean> => {
     try {
       realm.write(() => {
@@ -883,11 +1007,15 @@ const useInterventionManagement = () => {
   };
 
 
-  const updateFixRequireIntervention = async (interventionID: string, fix: FIX_REQUIRED): Promise<boolean> => {
+  // The reason travels with the flag. A record that only says "Fix required"
+  // asks the user to guess, which is what the preview banner exists to stop.
+  const updateFixRequireIntervention = async (interventionID: string, fix: FIX_REQUIRED, reason = ''): Promise<boolean> => {
     try {
       realm.write(() => {
         const Intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+        if (!Intervention) throw new Error(`Intervention not found: ${interventionID}`)
         Intervention.fix_required = fix
+        Intervention.fix_reason = fix === 'NO' ? '' : reason
         Intervention.last_updated_at = Date.now()
       });
       return true
@@ -1127,7 +1255,51 @@ const useInterventionManagement = () => {
     }
   };
 
-  return { addMigrationInventory, resetIntervention, initializeIntervention, updateInterventionLocation, updateInterventionPlantedSpecies, updateSampleTreeSpecies, updateInterventionLastScreen, updateSampleTreeDetails, addSampleTrees, updateLocalFormDetailsIntervention, updateDynamicFormDetails, updateInterventionMetaData, saveIntervention, addNewIntervention, refreshSyncedIntervention, interventionExists, removeInterventionPlantedSpecies, addPlantHistory, deleteAllSyncedIntervention, deleteSampleTreeIntervention, updateEditAdditionalData, updateSampleTreeImage, deleteIntervention, updateInterventionStatus, updateTreeStatus, updateTreeImageStatus, checkAndUpdatePlantHistory, updateInterventionDate, updatePlantedSpeciesIntervention, updateInterventionProjectAndSite, updateFixRequireIntervention, updateTreeStatusFixRequire, updateProjectIdMissing, EditHistory, updateRemeasurementStatus, updateInterventionsWithEmptyProjectIdWithCount, updatePlannedTreeLocation, markPlannedInterventionSynced }
+  // Where the intervention's location came from (see src/gps/provenance.ts).
+  // One write: the structured record into meta_data.app.location, and the
+  // readable entries into the private bucket, after clearing `clearLabels` so
+  // a location captured again does not keep entries from the attempt before.
+  const setInterventionLocationProvenance = async (
+    interventionID: string,
+    provenance: LocationProvenance,
+    entries: LocationMetaEntry[],
+    clearLabels: string[],
+  ): Promise<boolean> => {
+    try {
+      realm.write(() => {
+        const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+        if (!intervention) {
+          throw new Error('Intervention not found')
+        }
+        const parsed = intervention.meta_data ? JSON.parse(intervention.meta_data) : {}
+        const bucket = { ...(parsed.private || {}) }
+        clearLabels.forEach(label => {
+          delete bucket[slugifyLabel(label)]
+        })
+        entries.forEach(entry => {
+          bucket[slugifyLabel(entry.label)] = buildMetaEntry(entry.label, entry.value, entry.visibility)
+        })
+        intervention.meta_data = JSON.stringify({
+          ...parsed,
+          app: { ...(parsed.app || {}), location: provenance },
+          private: bucket,
+        })
+        intervention.last_updated_at = Date.now()
+      });
+      return true
+    } catch (error) {
+      addNewLog({
+        logType: 'INTERVENTION',
+        message: 'Error while saving the location source of intervention' + `(${interventionID}).`,
+        logLevel: 'error',
+        statusCode: '',
+        logStack: JSON.stringify(error)
+      })
+      return false;
+    }
+  }
+
+  return { setInterventionLocationProvenance, addMigrationInventory, resetIntervention, initializeIntervention, updateInterventionLocation, updateInterventionPlantedSpecies, updateSampleTreeSpecies, updateInterventionLastScreen, updateSampleTreeDetails, addSampleTrees, updateLocalFormDetailsIntervention, updateDynamicFormDetails, updateInterventionMetaData, saveIntervention, addNewIntervention, refreshSyncedIntervention, interventionExists, removeInterventionPlantedSpecies, addPlantHistory, deleteAllSyncedIntervention, deleteSampleTreeIntervention, updateEditAdditionalData, addInterventionAdditionalField, addInterventionMetadataEntry, updateSampleTreeImage, deleteIntervention, updateInterventionStatus, updateTreeStatus, updateTreeImageStatus, checkAndUpdatePlantHistory, updateInterventionDate, updatePlantedSpeciesIntervention, updateInterventionProjectAndSite, updateFixRequireIntervention, updateTreeStatusFixRequire, updateProjectIdMissing, EditHistory, updateRemeasurementStatus, updateInterventionsWithEmptyProjectIdWithCount, updatePlannedTreeLocation, markPlannedInterventionSynced }
 }
 
 export default useInterventionManagement

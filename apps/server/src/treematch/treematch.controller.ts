@@ -101,10 +101,11 @@ export class TreeMatchController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard, TreeMatchAccessGuard)
   async setContributionIgnore(
+    @Membership() membership: ProjectGuardResponse,
     @Param('contributionId', ParseIntPipe) contributionId: number,
     @Body() dto: SetContributionIgnoreDto,
   ) {
-    return this.treeMatchService.setContributionIgnore(contributionId, dto);
+    return this.treeMatchService.setContributionIgnore(membership.projectId, contributionId, dto);
   }
 
   // --- Auto-match rules -----------------------------------------------------

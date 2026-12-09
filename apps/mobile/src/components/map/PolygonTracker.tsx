@@ -6,6 +6,8 @@ import MapPin from 'assets/images/svg/MapPin.svg'
 import * as turf from '@turf/turf';
 import { Feature } from '@turf/helpers';
 import { useToast } from 'react-native-toast-notifications';
+import useLocationPermission, { subscribeToLiveFixes } from 'src/hooks/useLocationPermission';
+import { judgeTrackFix, TrackFix } from 'src/gps/trackFilter';
 
 
 interface Coordinates {
@@ -23,12 +25,21 @@ export interface Location {
   timestamp?: number;
 }
 
+// What the walk kept and dropped, for the record saved with the boundary.
+// Covers this session only: a route restored after a crash has no readings.
+export interface TrackStats {
+  kept: number
+  skipped: number
+  // Accuracy of each kept reading, in metres.
+  accuracies: number[]
+  mocked: boolean
+}
+
 interface Props {
-  latestCoords: Location;
   isPaused: boolean
   startCoord: number[]
   handleCompletePress: boolean
-  handleTrackComplete: (e: Feature) => void
+  handleTrackComplete: (e: Feature, stats: TrackStats) => void
   handleInvalidArea: () => void
   isSatellite: boolean
   // Route recovered from a killed session, as [lng, lat] pairs. Walking is
@@ -37,7 +48,14 @@ interface Props {
   // Reports the walked route so the parent can save it. `force` asks for an
   // immediate save, bypassing the parent's throttle.
   onPathChange?: (path: number[][], force?: boolean) => void
+  // True while readings are arriving but too weak to keep, so the screen can
+  // say so instead of leaving the user to wonder why the line stopped.
+  onGpsWeakChange?: (weak: boolean) => void
 }
+
+// Weak readings in a row before the screen is told. One or two are normal
+// under a single tree; a run means the line has stopped growing.
+const WEAK_RUN = 3
 
 const toLocations = (coords: number[][]): Location[] =>
   coords.map(c => ({ coords: { longitude: c[0], latitude: c[1] } }))
@@ -97,10 +115,19 @@ const simplifyPath = (points: Location[], epsilon: number): Location[] => {
   return [firstPoint, lastPoint];
 };
 
-const PolygonTracker: React.FC<Props> = ({ latestCoords, startCoord, isPaused, handleCompletePress, handleTrackComplete, isSatellite, handleInvalidArea, initialCoordinates, onPathChange }) => {
+const PolygonTracker: React.FC<Props> = ({ startCoord, isPaused, handleCompletePress, handleTrackComplete, isSatellite, handleInvalidArea, initialCoordinates, onPathChange, onGpsWeakChange }) => {
+  // Hold the shared GPS watch for the whole walk. The locate button, which was
+  // the only thing holding it on this screen, is hidden while walking, so the
+  // watch used to stop and the header tile froze on its last value.
+  useLocationPermission({ track: true })
   const restored = useRef<Location[]>(toLocations(initialCoordinates ?? [])).current
   const [simplifiedCoordinates, setSimplifiedCoordinates] = useState<Location[]>(restored);
   const coordinatesBuffer = useRef<Location[]>([]);
+  // The last point the line kept, which every new reading is judged against.
+  const lastKeptRef = useRef<TrackFix | null>(null)
+  const statsRef = useRef<TrackStats>({ kept: 0, skipped: 0, accuracies: [], mocked: false })
+  const weakRunRef = useRef(0)
+  const [weak, setWeak] = useState(false)
   const toast = useToast()
   const [finalGeoJSON, setFinalGeoJSON] = useState(null)
   useEffect(() => {
@@ -109,7 +136,9 @@ const PolygonTracker: React.FC<Props> = ({ latestCoords, startCoord, isPaused, h
     // straight back to corner A, so the buffer continues from the last point
     // that was actually recorded.
     if (restored.length > 0) {
-      coordinatesBuffer.current = [restored[restored.length - 1]]
+      const last = restored[restored.length - 1]
+      coordinatesBuffer.current = [last]
+      lastKeptRef.current = { lng: last.coords.longitude, lat: last.coords.latitude }
       return
     }
     if (startCoord) {
@@ -120,6 +149,7 @@ const PolygonTracker: React.FC<Props> = ({ latestCoords, startCoord, isPaused, h
         }
       }
       coordinatesBuffer.current.push(firstCoord);
+      lastKeptRef.current = { lng: startCoord[0], lat: startCoord[1] }
     }
   }, [startCoord])
 
@@ -156,14 +186,60 @@ const PolygonTracker: React.FC<Props> = ({ latestCoords, startCoord, isPaused, h
     }
   }, []);
 
+  // Every live reading, filtered before it can touch the line.
+  //
+  // This used to take Maplibre's own position stream and keep every reading,
+  // a second after it arrived. Nothing was refused, so canopy put 30-50 m
+  // spikes in the boundary and standing still drew a scribble, both of which
+  // went straight into the area in hectares. The delay also let a reading
+  // land after Pause had been pressed. The readings now come from the same
+  // shared watch as the header tile and the saved points, through the
+  // filter in src/gps/trackFilter.ts.
+  const recording = !isPaused && !handleCompletePress
   useEffect(() => {
-    if (latestCoords && !isPaused) {
-      setTimeout(() => {
-        coordinatesBuffer.current.push(latestCoords);
-        processBuffer();
-      }, 1000);
+    if (!recording) {
+      weakRunRef.current = 0
+      setWeak(false)
+      return
     }
-  }, [latestCoords, processBuffer, isPaused]);
+    return subscribeToLiveFixes(fix => {
+      const next: TrackFix = {
+        lng: fix.coords[0],
+        lat: fix.coords[1],
+        timestamp: fix.timestamp,
+        accuracy: fix.accuracy,
+      }
+      const verdict = judgeTrackFix(lastKeptRef.current, next)
+      if (verdict === 'weak') {
+        statsRef.current.skipped += 1
+        weakRunRef.current += 1
+        if (weakRunRef.current >= WEAK_RUN) setWeak(true)
+        return
+      }
+      // Anything past the weak check had a usable accuracy, so the signal is
+      // back even if this one reading is not kept.
+      weakRunRef.current = 0
+      setWeak(false)
+      if (verdict === 'jump') {
+        statsRef.current.skipped += 1
+        return
+      }
+      if (verdict !== 'accept') return
+      lastKeptRef.current = next
+      statsRef.current.kept += 1
+      if (fix.accuracy != null && fix.accuracy > 0) statsRef.current.accuracies.push(fix.accuracy)
+      if (fix.mocked) statsRef.current.mocked = true
+      coordinatesBuffer.current.push({
+        coords: { longitude: next.lng, latitude: next.lat, accuracy: fix.accuracy ?? undefined },
+        timestamp: fix.timestamp,
+      })
+      processBuffer()
+    })
+  }, [recording, processBuffer]);
+
+  useEffect(() => {
+    onGpsWeakChange?.(weak)
+  }, [weak])
 
   useEffect(() => {
     if (handleCompletePress) {
@@ -193,7 +269,13 @@ const PolygonTracker: React.FC<Props> = ({ latestCoords, startCoord, isPaused, h
 
 
   const handleComplete = () => {
-    const finalCoord = simplifiedCoordinates.map(coord => [
+    // The last kept readings can still be waiting in the buffer for the next
+    // simplification pass. Leaving them out cut off the last stretch walked,
+    // and with readings now filtered that stretch can be several seconds long.
+    // The buffer's first entry is the carried-over last point, already in the
+    // line once the line has anything in it.
+    const pending = coordinatesBuffer.current.slice(simplifiedCoordinates.length > 0 ? 1 : 0)
+    const finalCoord = [...simplifiedCoordinates, ...pending].map(coord => [
       coord.coords.longitude,
       coord.coords.latitude
     ])
@@ -259,7 +341,7 @@ const PolygonTracker: React.FC<Props> = ({ latestCoords, startCoord, isPaused, h
         type: 'Polygon',
         coordinates: [[...finalCoord, startCoord]]
       }
-    })
+    }, { ...statsRef.current, accuracies: [...statsRef.current.accuracies] })
   }
 
   const renderStartingPoint = () => {

@@ -11,6 +11,7 @@ import { InterventionTypeSelector } from './components/InterventionTypeSelector'
 import { SpeciesSelector } from './components/SpeciesSelector';
 import { LocationSelector } from './components/LocationSelector';
 import { TreeRegistration } from './components/TreeRegistration';
+import { InterventionDateInput } from './components/InterventionDateInput';
 import { MultiSingleTreePanel } from './components/MultiSingleTreePanel';
 import { DescriptionInput } from './components/DescriptionInput';
 import { ImageUpload } from './components/ImageUpload';
@@ -19,6 +20,7 @@ import { FormData, ValidationErrors } from './types';
 import { interventionConfigurations } from './constants';
 import { validateForm } from './utils/validation';
 import { buildApiPayload, buildPlanningPayload, buildBulkSingleTreePlanPayload } from './utils/payloadBuilder';
+import { todayInput } from '@/lib/localDate';
 
 const PLANNABLE_TYPES = ['single-tree-registration', 'multi-tree-registration'];
 
@@ -48,7 +50,7 @@ const InterventionCreator = ({ goBack }) => {
       tagPrefix: '',
       height: '',
       width: '',
-      plantingDate: new Date().toISOString().split('T')[0]
+      plantingDate: todayInput()
     },
     image: null
   });
@@ -236,6 +238,14 @@ const InterventionCreator = ({ goBack }) => {
 
           {/* Location Selection */}
           <LocationSelector
+            formData={formData}
+            setFormData={setFormData}
+            currentConfig={currentConfig}
+            errors={errors}
+          />
+
+          {/* Intervention Date (types without the tree registration panel) */}
+          <InterventionDateInput
             formData={formData}
             setFormData={setFormData}
             currentConfig={currentConfig}

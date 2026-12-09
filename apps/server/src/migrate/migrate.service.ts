@@ -36,6 +36,15 @@ import { NotificationService } from 'src/notification/notification.service';
 import { NotificationType } from 'src/notification/dto/notification.dto';
 import { User } from 'src/users/entities/user.entity';
 import { UserCacheService } from 'src/cache/user-cache.service';
+import { createHash } from 'crypto';
+
+/**
+ * Log tag for a migrating user. Every migration line used to start with the
+ * user's email; a short hash still lets one user's lines be grepped together
+ * without putting the address in the log drain.
+ */
+const who = (email: string | null | undefined) =>
+  email ? `u:${createHash('sha256').update(email.toLowerCase()).digest('hex').slice(0, 10)}` : 'u:unknown';
 
 // user.type values that may originate from the external (old) backend during
 // migration. 'superadmin' is deliberately excluded -- it is a privilege-bearing
@@ -312,23 +321,23 @@ export class MigrationService {
         // }
         try {
             userMigrationRecord = await this.createMigrationRecord(userData.id, userData.uid);
-            this.logger.log(`[${email}] Migration record — id=${userMigrationRecord.id} status=${userMigrationRecord.status} entities=${JSON.stringify(userMigrationRecord.migratedEntities)}`);
+            this.logger.log(`[${who(email)}] Migration record — id=${userMigrationRecord.id} status=${userMigrationRecord.status} entities=${JSON.stringify(userMigrationRecord.migratedEntities)}`);
 
             if (userMigrationRecord.status === 'completed') {
-                this.logger.log(`[${email}] Migration already completed, skipping`);
+                this.logger.log(`[${who(email)}] Migration already completed, skipping`);
                 this.addLog(userMigrationRecord.id, 'info', 'Migration already done', 'users');
                 await this.logMigration();
                 return;
             }
 
             if (userMigrationRecord.status === 'in_progress') {
-                this.logger.warn(`[${email}] Migration already in_progress — another process may be running`);
+                this.logger.warn(`[${who(email)}] Migration already in_progress — another process may be running`);
                 this.addLog(userMigrationRecord.id, 'info', 'Migration in progress', 'users');
                 return;
             }
 
             if (userMigrationRecord.status === 'failed' || userMigrationRecord.status === 'started') {
-                this.logger.log(`[${email}] Resuming migration from status=${userMigrationRecord.status}`);
+                this.logger.log(`[${who(email)}] Resuming migration from status=${userMigrationRecord.status}`);
                 await this.continueMigration(userMigrationRecord.id);
                 this.addLog(userMigrationRecord.id, 'info', 'Migration resumed', 'users');
             }
@@ -337,19 +346,19 @@ export class MigrationService {
 
             // Step 1: Migrate user profile
             if (!userMigrationRecord.migratedEntities.user) {
-                this.logger.log(`[${email}] Step 1/5: Migrating user profile`);
+                this.logger.log(`[${who(email)}] Step 1/5: Migrating user profile`);
                 stop = await this.migrateUserData(userData.id, '', userMigrationRecord.id, email);
             } else {
-                this.logger.log(`[${email}] Step 1/5: User profile already migrated, skipping`);
+                this.logger.log(`[${who(email)}] Step 1/5: User profile already migrated, skipping`);
             }
 
             if (stop) {
-                this.logger.error(`[${email}] Step 1/5: User profile migration failed — aborting`);
+                this.logger.error(`[${who(email)}] Step 1/5: User profile migration failed — aborting`);
                 this.addLog(userMigrationRecord.id, 'error', 'Migration stopped for user and will not proceed further', 'users');
                 await this.updateMigrationProgress(userMigrationRecord.id, 'user', false, true);
                 return;
             } else {
-                this.logger.log(`[${email}] Step 1/5: User profile migrated successfully`);
+                this.logger.log(`[${who(email)}] Step 1/5: User profile migrated successfully`);
                 await this.updateMigrationProgress(userMigrationRecord.id, 'user', true, false);
 
                 // Update migration record with the actual old planet user ID now that
@@ -364,7 +373,7 @@ export class MigrationService {
                         .update(migration)
                         .set({ planetId: refreshedUser.uid })
                         .where(eq(migration.id, userMigrationRecord.id));
-                    this.logger.log(`[${email}] Updated migration.planetId → ${refreshedUser.uid}`);
+                    this.logger.log(`[${who(email)}] Updated migration.planetId → ${refreshedUser.uid}`);
                 }
             }
 
@@ -374,17 +383,17 @@ export class MigrationService {
                 .where(and(eq(project.createdById, userData.id), eq(project.isPersonal, true)))
                 .limit(1);
             if (personalProject.length > 0) {
-                this.logger.log(`[${email}] Personal project found: "${personalProject[0].name}" (id=${personalProject[0].id})`);
+                this.logger.log(`[${who(email)}] Personal project found: "${personalProject[0].name}" (id=${personalProject[0].id})`);
                 this.addLog(userMigrationRecord.id, 'info', `Personal project found: ${personalProject[0].name}`, 'projects');
             } else {
-                this.logger.warn(`[${email}] Personal project not found — creating new one`);
+                this.logger.warn(`[${who(email)}] Personal project not found — creating new one`);
                 this.addLog(userMigrationRecord.id, 'warning', `Personal project not found. Creating new`, 'projects');
                 const newPersonalProject = await this.projectService.createMigrationProject(userData);
                 if (newPersonalProject.statusCode === 201 || newPersonalProject.statusCode === 200) {
-                    this.logger.log(`[${email}] Personal project created successfully`);
+                    this.logger.log(`[${who(email)}] Personal project created successfully`);
                     this.addLog(userMigrationRecord.id, 'info', 'Personal project created', 'projects');
                 } else {
-                    this.logger.error(`[${email}] Failed to create personal project — statusCode=${newPersonalProject.statusCode}`);
+                    this.logger.error(`[${who(email)}] Failed to create personal project — statusCode=${newPersonalProject.statusCode}`);
                     this.addLog(userMigrationRecord.id, 'error', `Failed to create personal project — statusCode=${newPersonalProject.statusCode}`, 'projects');
                     stop = true;
                 }
@@ -392,19 +401,19 @@ export class MigrationService {
 
             // Step 2: Migrate Projects
             if (!userMigrationRecord.migratedEntities.projects) {
-                this.logger.log(`[${email}] Step 2/5: Migrating projects`);
+                this.logger.log(`[${who(email)}] Step 2/5: Migrating projects`);
                 stop = await this.migrateUserProjects(userData, '', userMigrationRecord.id, email);
             } else {
-                this.logger.log(`[${email}] Step 2/5: Projects already migrated, skipping`);
+                this.logger.log(`[${who(email)}] Step 2/5: Projects already migrated, skipping`);
             }
 
             if (stop) {
-                this.logger.error(`[${email}] Step 2/5: Project migration failed — aborting`);
+                this.logger.error(`[${who(email)}] Step 2/5: Project migration failed — aborting`);
                 this.addLog(userMigrationRecord.id, 'error', 'Migration stopped for project', 'projects');
                 await this.updateMigrationProgress(userMigrationRecord.id, 'projects', false, true);
                 return;
             } else {
-                this.logger.log(`[${email}] Step 2/5: Projects migrated successfully`);
+                this.logger.log(`[${who(email)}] Step 2/5: Projects migrated successfully`);
                 await this.updateMigrationProgress(userMigrationRecord.id, 'projects', true, false);
             }
 
@@ -424,63 +433,63 @@ export class MigrationService {
                     .update(user)
                     .set({ primaryProjectUid: personalProjectData.uid, primaryWorkspaceUid: personalProjectData.workspaceUid })
                     .where(eq(user.id, userData.id));
-                this.logger.log(`[${email}] Primary project set — projectUid=${personalProjectData.uid} workspaceUid=${personalProjectData.workspaceUid}`);
+                this.logger.log(`[${who(email)}] Primary project set — projectUid=${personalProjectData.uid} workspaceUid=${personalProjectData.workspaceUid}`);
                 this.addLog(userMigrationRecord.id, 'info', `Primary project and workspace set for user`, 'projects', personalProjectData.uid);
             } else {
-                this.logger.warn(`[${email}] Personal project not found after migration — cannot set primary`);
+                this.logger.warn(`[${who(email)}] Personal project not found after migration — cannot set primary`);
                 this.addLog(userMigrationRecord.id, 'warning', `Personal project not found — primary project/workspace not set`, 'projects');
             }
 
             // Step 3: Migrate sites
             if (!userMigrationRecord.migratedEntities.sites) {
-                this.logger.log(`[${email}] Step 3/5: Migrating sites`);
+                this.logger.log(`[${who(email)}] Step 3/5: Migrating sites`);
                 stop = await this.migrateUserSites(userData.id, '', userMigrationRecord.id, email);
             } else {
-                this.logger.log(`[${email}] Step 3/5: Sites already migrated, skipping`);
+                this.logger.log(`[${who(email)}] Step 3/5: Sites already migrated, skipping`);
             }
             if (stop) {
-                this.logger.error(`[${email}] Step 3/5: Site migration failed — aborting`);
+                this.logger.error(`[${who(email)}] Step 3/5: Site migration failed — aborting`);
                 this.addLog(userMigrationRecord.id, 'error', 'Migration stopped for site', 'sites');
                 await this.updateMigrationProgress(userMigrationRecord.id, 'sites', false, true);
                 return;
             } else {
-                this.logger.log(`[${email}] Step 3/5: Sites migrated successfully`);
+                this.logger.log(`[${who(email)}] Step 3/5: Sites migrated successfully`);
                 await this.updateMigrationProgress(userMigrationRecord.id, 'sites', true, false);
             }
 
             // Step 4: Migrate User Species
             if (!userMigrationRecord.migratedEntities.species) {
-                this.logger.log(`[${email}] Step 4/5: Migrating species`);
+                this.logger.log(`[${who(email)}] Step 4/5: Migrating species`);
                 stop = await this.migrateUserSpecies(userData.id, '', userMigrationRecord.id, email);
             } else {
-                this.logger.log(`[${email}] Step 4/5: Species already migrated, skipping`);
+                this.logger.log(`[${who(email)}] Step 4/5: Species already migrated, skipping`);
             }
 
             if (stop) {
-                this.logger.error(`[${email}] Step 4/5: Species migration failed — aborting`);
+                this.logger.error(`[${who(email)}] Step 4/5: Species migration failed — aborting`);
                 this.addLog(userMigrationRecord.id, 'error', 'Migration stopped for species', 'species');
                 await this.updateMigrationProgress(userMigrationRecord.id, 'species', false, true);
                 return;
             } else {
-                this.logger.log(`[${email}] Step 4/5: Species migrated successfully`);
+                this.logger.log(`[${who(email)}] Step 4/5: Species migrated successfully`);
                 await this.updateMigrationProgress(userMigrationRecord.id, 'species', true, false);
             }
 
             // Step 5: Migrate Interventions
             if (!userMigrationRecord.migratedEntities.interventions) {
-                this.logger.log(`[${email}] Step 5/5: Migrating interventions`);
+                this.logger.log(`[${who(email)}] Step 5/5: Migrating interventions`);
                 stop = await this.migrateUserInterventions(userData.id, '', userMigrationRecord.id, email);
             } else {
-                this.logger.log(`[${email}] Step 5/5: Interventions already migrated, skipping`);
+                this.logger.log(`[${who(email)}] Step 5/5: Interventions already migrated, skipping`);
             }
 
             if (stop) {
-                this.logger.error(`[${email}] Step 5/5: Intervention migration failed — aborting`);
+                this.logger.error(`[${who(email)}] Step 5/5: Intervention migration failed — aborting`);
                 this.addLog(userMigrationRecord.id, 'error', 'Migration stopped for intervention', 'interventions');
                 await this.updateMigrationProgress(userMigrationRecord.id, 'interventions', false, true);
                 return;
             } else {
-                this.logger.log(`[${email}] Step 5/5: Interventions migrated successfully`);
+                this.logger.log(`[${who(email)}] Step 5/5: Interventions migrated successfully`);
                 await this.updateMigrationProgress(userMigrationRecord.id, 'interventions', true, false);
             }
 
@@ -708,26 +717,26 @@ export class MigrationService {
             this.addLog(migrationId, 'info', 'Starting user data migration', 'users');
             const userResponse = await this.makeApiCall(`/treemapper/profile`, authToken, impersonate);
             if (!userResponse || userResponse === null) {
-                this.logger.error(`[${impersonate}] User profile API returned null`);
+                this.logger.error(`[${who(impersonate)}] User profile API returned null`);
                 this.addLog(migrationId, 'error', `User migration failed. No response received from /treemapper/profile`, 'users');
                 return true;
             }
             const oldUserData = userResponse.data;
-            this.logger.log(`[${impersonate}] Old profile fetched — id=${oldUserData?.id} type=${oldUserData?.type} country=${oldUserData?.country}`);
+            this.logger.log(`[${who(impersonate)}] Old profile fetched — id=${oldUserData?.id} type=${oldUserData?.type} country=${oldUserData?.country}`);
             const transformedUser = this.transformUserData(oldUserData, userId);
-            this.logger.log(`[${impersonate}] Transformed user — slug=${transformedUser.slug} displayName=${transformedUser.displayName}`);
+            this.logger.log(`[${who(impersonate)}] Transformed user profile`);
             await this.usersetvice.update(userId, transformedUser).catch(async (err) => {
                 const msg = err?.message || JSON.stringify(err);
-                this.logger.error(`[${impersonate}] Failed to write user to DB: ${msg}`);
+                this.logger.error(`[${who(impersonate)}] Failed to write user to DB: ${msg}`);
                 this.addLog(migrationId, 'error', `User migration failed writing to DB: ${msg}`, 'users', JSON.stringify(transformedUser));
                 throw new Error(msg);
             });
-            this.logger.log(`[${impersonate}] User profile written to DB successfully`);
+            this.logger.log(`[${who(impersonate)}] User profile written to DB successfully`);
             this.addLog(migrationId, 'info', 'User data migration completed', 'users');
             return false;
         } catch (error) {
             const msg = error?.message || (typeof error === 'string' ? error : JSON.stringify(error));
-            this.logger.error(`[${impersonate}] migrateUserData failed: ${msg}`, error?.stack);
+            this.logger.error(`[${who(impersonate)}] migrateUserData failed: ${msg}`, error?.stack);
             this.addLog(migrationId, 'error', `User migration failed: ${msg}`, 'users', error?.stack);
             return true;
         }
@@ -744,7 +753,9 @@ export class MigrationService {
     }
 
     private transformUserData(oldUserData: any, userId: number): any {
-        const userFinalType = ['individual', 'tpo', 'organization', 'other', 'school', 'superadmin'].includes(oldUserData.type) ? oldUserData.type : 'other'
+        // Same allow-list as sanitizeExternalUserType: 'superadmin' is never taken
+        // from the old backend, even though prepareUpdateData would drop it later.
+        const userFinalType = (EXTERNAL_ASSIGNABLE_USER_TYPES as readonly string[]).includes(oldUserData.type) ? oldUserData.type : 'other'
         let flag = false
         let flagReason: FlagReasonEntry[] = []
         if (userFinalType === 'other') {
@@ -803,7 +814,15 @@ export class MigrationService {
             entity,
             stackTrace
         });
+        // The buffer lives on a singleton and was only written out on a
+        // failure, so every successful migration left its entries behind for
+        // the life of the dyno. Write it out as it fills.
+        if (this.currentOperationLogs.length >= MigrationService.LOG_FLUSH_AT) {
+            void this.logMigration();
+        }
     }
+
+    private static readonly LOG_FLUSH_AT = 200;
 
     private async flushLogs() {
         if (this.currentOperationLogs.length > 0) {
@@ -828,13 +847,18 @@ export class MigrationService {
     }
 
     private async logMigration(): Promise<void> {
-        try {
-            if (this.currentOperationLogs.length > 0) {
-                await this.drizzleService.db.insert(migrationLog).values(this.currentOperationLogs);
-                this.flushLogs()
+        // Take the batch first: entries added while the insert is in flight
+        // belong to the next write. Clearing after the await used to drop them.
+        const batch = this.currentOperationLogs;
+        this.currentOperationLogs = [];
+        for (let i = 0; i < batch.length; i += 500) {
+            try {
+                await this.drizzleService.db.insert(migrationLog).values(batch.slice(i, i + 500));
+            } catch (error) {
+                // Dropped rather than kept: a buffer that cannot be written must
+                // not grow forever.
+                this.logger.error(`Failed to write ${Math.min(500, batch.length - i)} migration log rows: ${error.message}`);
             }
-        } catch (error) {
-            this.logger.error(`Failed to log migration: ${error.message}`);
         }
     }
 
@@ -874,7 +898,7 @@ export class MigrationService {
         for (let attempt = 1; attempt <= retries; attempt++) {
             const t0 = Date.now();
             try {
-                this.logger.log(`[${impersonate}] API GET ${endpoint} (attempt ${attempt}/${retries})`);
+                this.logger.log(`[${who(impersonate)}] API GET ${endpoint} (attempt ${attempt}/${retries})`);
                 const response = await firstValueFrom(
                     this.httpService.get(`${baseUrl}${endpoint}`, {
                         headers: {
@@ -884,18 +908,18 @@ export class MigrationService {
                         timeout: 30000
                     })
                 );
-                this.logger.log(`[${impersonate}] API GET ${endpoint} → HTTP ${response.status} (${Date.now() - t0}ms)`);
+                this.logger.log(`[${who(impersonate)}] API GET ${endpoint} → HTTP ${response.status} (${Date.now() - t0}ms)`);
                 return response;
             } catch (error) {
                 const status = error?.response?.status;
                 const msg = error?.message || 'unknown';
-                this.logger.error(`[${impersonate}] API GET ${endpoint} → FAILED attempt=${attempt}/${retries} status=${status ?? 'N/A'} error="${msg}" (${Date.now() - t0}ms)`);
+                this.logger.error(`[${who(impersonate)}] API GET ${endpoint} → FAILED attempt=${attempt}/${retries} status=${status ?? 'N/A'} error="${msg}" (${Date.now() - t0}ms)`);
                 if (attempt === retries) {
-                    this.logger.error(`[${impersonate}] API GET ${endpoint} — all ${retries} attempts exhausted, returning null`);
+                    this.logger.error(`[${who(impersonate)}] API GET ${endpoint} — all ${retries} attempts exhausted, returning null`);
                     return null;
                 }
                 const delay = Math.pow(2, attempt) * 1000;
-                this.logger.log(`[${impersonate}] Retrying in ${delay}ms...`);
+                this.logger.log(`[${who(impersonate)}] Retrying in ${delay}ms...`);
                 await new Promise(resolve => setTimeout(resolve, delay));
             }
         }
@@ -906,24 +930,24 @@ export class MigrationService {
         try {
             const projectsResponse = await this.makeApiCall(`/treemapper/profile/projects?_scope=extended`, authToken, email);
             if (!projectsResponse || projectsResponse === null) {
-                this.logger.error(`[${email}] Projects API returned null`);
+                this.logger.error(`[${who(email)}] Projects API returned null`);
                 this.addLog(migrationId, 'error', `Project migration failed. No response received from /treemapper/profile/projects`, 'projects');
                 return true;
             }
 
             const workspaceSlug = userData.type === 'tpo' ? 'platform-projects' : 'private-projects';
-            this.logger.log(`[${email}] User type=${userData.type} → workspace slug="${workspaceSlug}"`);
+            this.logger.log(`[${who(email)}] User type=${userData.type} → workspace slug="${workspaceSlug}"`);
             const [workspaceData] = await this.drizzleService.db
                 .select({ id: workspace.id })
                 .from(workspace)
                 .where(eq(workspace.slug, workspaceSlug))
                 .limit(1);
             if (!workspaceData) {
-                this.logger.error(`[${email}] Workspace "${workspaceSlug}" not found in DB`);
+                this.logger.error(`[${who(email)}] Workspace "${workspaceSlug}" not found in DB`);
                 this.addLog(migrationId, 'error', `Workspace '${workspaceSlug}' not found in DB`, 'projects');
                 return true;
             }
-            this.logger.log(`[${email}] Workspace found — id=${workspaceData.id} slug="${workspaceSlug}"`);
+            this.logger.log(`[${who(email)}] Workspace found — id=${workspaceData.id} slug="${workspaceSlug}"`);
 
             const existingWorkspaceMember = await this.drizzleService.db
                 .select({ id: workspaceMember.id })
@@ -942,27 +966,27 @@ export class MigrationService {
             }
 
             const oldProjects = projectsResponse.data;
-            this.logger.log(`[${email}] Found ${oldProjects.length} projects to migrate`);
+            this.logger.log(`[${who(email)}] Found ${oldProjects.length} projects to migrate`);
             this.addLog(migrationId, 'info', `Found ${oldProjects.length} projects from old backend`, 'projects');
             let stop = false;
             let projectsCreated = 0, projectsSkipped = 0;
             for (const oldProject of oldProjects) {
                 if (stop) {
-                    this.logger.error(`[${email}] Project loop aborted due to previous error`);
+                    this.logger.error(`[${who(email)}] Project loop aborted due to previous error`);
                     this.addLog(migrationId, 'error', `Project loop stopped`, 'projects');
                     return true;
                 }
                 try {
                     const transformedProject = this.transformProjectData(oldProject, userId);
                     transformedProject.workspaceId = workspaceData.id;
-                    this.logger.log(`[${email}] Processing project uid=${transformedProject.uid} name="${transformedProject.name}" flag=${transformedProject.flag}`);
+                    this.logger.log(`[${who(email)}] Processing project uid=${transformedProject.uid} name="${transformedProject.name}" flag=${transformedProject.flag}`);
                     const existingProject = await this.drizzleService.db
                         .select()
                         .from(project)
                         .where(eq(project.uid, transformedProject.uid))
                         .limit(1);
                     if (existingProject.length > 0) {
-                        this.logger.warn(`[${email}] Project uid=${transformedProject.uid} already exists, skipping`);
+                        this.logger.warn(`[${who(email)}] Project uid=${transformedProject.uid} already exists, skipping`);
                         this.addLog(migrationId, 'warning', `Project uid=${transformedProject.uid} already exists, skipping`, 'projects');
                         projectsSkipped++;
                     } else {
@@ -988,7 +1012,7 @@ export class MigrationService {
                                     createdAt: new Date(),
                                 },
                             ];
-                            this.logger.warn(`[${email}] Slug conflict for uid=${transformedProject.uid}: "${originalSlug}" → "${transformedProject.slug}"`);
+                            this.logger.warn(`[${who(email)}] Slug conflict for uid=${transformedProject.uid}: "${originalSlug}" → "${transformedProject.slug}"`);
                             this.addLog(migrationId, 'warning', `Slug conflict resolved for uid=${transformedProject.uid}: "${originalSlug}" → "${transformedProject.slug}"`, 'projects');
                         }
                         await this.drizzleService.db.transaction(async (tx) => {
@@ -1024,13 +1048,13 @@ export class MigrationService {
                                             uploadedById: userId,
                                         });
                                 }
-                                this.logger.log(`[${email}] Project inserted — uid=${projectResult[0].uid} id=${newProjectId}`);
+                                this.logger.log(`[${who(email)}] Project inserted — uid=${projectResult[0].uid} id=${newProjectId}`);
                                 this.addLog(migrationId, 'info', `Migrated project uid=${projectResult[0].uid}`, 'projects', projectResult[0].uid);
                                 projectsCreated++;
                                 stop = false;
                             } catch (error) {
                                 const msg = error?.message || JSON.stringify(error);
-                                this.logger.error(`[${email}] Project transaction failed for uid=${oldProject?.properties?.id}: ${msg}`, error?.stack);
+                                this.logger.error(`[${who(email)}] Project transaction failed for uid=${oldProject?.properties?.id}: ${msg}`, error?.stack);
                                 this.addLog(migrationId, 'error', `Project transaction failed for uid=${oldProject?.properties?.id}: ${msg}`, 'projects', error?.stack);
                                 stop = true;
                             }
@@ -1038,18 +1062,18 @@ export class MigrationService {
                     }
                 } catch (error) {
                     const msg = error?.message || JSON.stringify(error);
-                    this.logger.error(`[${email}] Project loop error for uid=${oldProject?.properties?.id}: ${msg}`, error?.stack);
+                    this.logger.error(`[${who(email)}] Project loop error for uid=${oldProject?.properties?.id}: ${msg}`, error?.stack);
                     this.addLog(migrationId, 'error', `Project loop error for uid=${oldProject?.properties?.id}: ${msg}`, 'projects', error?.stack);
                     stop = true;
                 }
             }
-            this.logger.log(`[${email}] Projects done — created=${projectsCreated} skipped=${projectsSkipped} total=${oldProjects.length}`);
+            this.logger.log(`[${who(email)}] Projects done — created=${projectsCreated} skipped=${projectsSkipped} total=${oldProjects.length}`);
             await this.updateMigrationProgress(migrationId, 'projects', true);
             this.addLog(migrationId, 'info', `All projects migrated — created=${projectsCreated} skipped=${projectsSkipped}`, 'projects');
             return false;
         } catch (error) {
             const msg = error?.message || JSON.stringify(error);
-            this.logger.error(`[${email}] migrateUserProjects outer catch: ${msg}`, error?.stack);
+            this.logger.error(`[${who(email)}] migrateUserProjects outer catch: ${msg}`, error?.stack);
             this.addLog(migrationId, 'error', `Projects migration failed: ${msg}`, 'projects', error?.stack);
             await this.updateMigrationProgress(migrationId, 'projects', false, true);
             return true;
@@ -1156,35 +1180,35 @@ export class MigrationService {
             this.addLog(migrationId, 'info', 'Starting sites migration', 'sites');
             const sitesResponse = await this.makeApiCall(`/treemapper/profile/projects?_scope=extended`, authToken, email);
             if (!sitesResponse || sitesResponse === null) {
-                this.logger.error(`[${email}] Sites API returned null`);
+                this.logger.error(`[${who(email)}] Sites API returned null`);
                 this.addLog(migrationId, 'error', `Site migration failed. No response received`, 'sites');
                 return true;
             }
             const allProjects = sitesResponse.data;
-            this.logger.log(`[${email}] Found ${allProjects.length} projects to scan for sites`);
+            this.logger.log(`[${who(email)}] Found ${allProjects.length} projects to scan for sites`);
             for (const oldProject of allProjects) {
                 try {
                     const projectId = oldProject?.properties?.id;
-                    this.logger.log(`[${email}] Processing sites for project uid=${projectId}`);
+                    this.logger.log(`[${who(email)}] Processing sites for project uid=${projectId}`);
                     const hadFatalError = await this.transformSiteData(oldProject, uid, migrationId);
                     if (hadFatalError) {
-                        this.logger.error(`[${email}] Fatal DB error processing sites for project uid=${projectId} — aborting site migration`);
+                        this.logger.error(`[${who(email)}] Fatal DB error processing sites for project uid=${projectId} — aborting site migration`);
                         this.addLog(migrationId, 'error', `Fatal error while migrating sites for project uid=${projectId} — aborting`, 'sites', JSON.stringify(oldProject));
                         return true;
                     }
                 } catch (error) {
                     const msg = error?.message || JSON.stringify(error);
-                    this.logger.error(`[${email}] Site transform threw for project uid=${oldProject?.properties?.id}: ${msg}`, error?.stack);
+                    this.logger.error(`[${who(email)}] Site transform threw for project uid=${oldProject?.properties?.id}: ${msg}`, error?.stack);
                     this.addLog(migrationId, 'error', `Site migration failed for project ${oldProject?.properties?.id}: ${msg}`, 'sites', error?.stack);
                     return true;
                 }
             }
-            this.logger.log(`[${email}] Sites migration completed`);
+            this.logger.log(`[${who(email)}] Sites migration completed`);
             this.addLog(migrationId, 'info', `Sites migration completed`, 'sites');
             return false;
         } catch (error) {
             const msg = error?.message || JSON.stringify(error);
-            this.logger.error(`[${email}] migrateUserSites outer catch: ${msg}`, error?.stack);
+            this.logger.error(`[${who(email)}] migrateUserSites outer catch: ${msg}`, error?.stack);
             this.addLog(migrationId, 'error', `Sites migration failed: ${msg}`, 'sites', error?.stack);
             return true;
         }
@@ -1303,7 +1327,7 @@ export class MigrationService {
             this.addLog(migrationId, 'info', 'Starting user species migration', 'species');
             const speciesResponse = await this.makeApiCall(`/treemapper/species`, authToken, email);
             if (!speciesResponse || speciesResponse === null) {
-                this.logger.error(`[${email}] Species API returned null`);
+                this.logger.error(`[${who(email)}] Species API returned null`);
                 this.addLog(migrationId, 'error', `Species migration failed. No response received from /treemapper/species`, 'species');
                 return true;
             }
@@ -1314,20 +1338,20 @@ export class MigrationService {
                 .where(and(eq(project.isPersonal, true), eq(project.createdById, uid)))
                 .limit(1);
             if (!personalProject || personalProject.length === 0) {
-                this.logger.error(`[${email}] Personal project not found for userId=${uid} — cannot attach species`);
+                this.logger.error(`[${who(email)}] Personal project not found for userId=${uid} — cannot attach species`);
                 throw new Error(`Personal project not found for userId=${uid}`);
             } else {
                 projectId = personalProject[0].id;
-                this.logger.log(`[${email}] Personal project found — id=${projectId}`);
+                this.logger.log(`[${who(email)}] Personal project found — id=${projectId}`);
             }
             if (speciesResponse.data.length === 0) {
-                this.logger.log(`[${email}] No species found in old backend`);
+                this.logger.log(`[${who(email)}] No species found in old backend`);
                 this.addLog(migrationId, 'info', `Species migration done — no species found`, 'species');
                 return false;
             }
-            this.logger.log(`[${email}] Fetched ${speciesResponse.data.length} species from old backend`);
+            this.logger.log(`[${who(email)}] Fetched ${speciesResponse.data.length} species from old backend`);
             const cleanData = removeDuplicatesByScientificSpeciesId(speciesResponse.data);
-            this.logger.log(`[${email}] After dedup: ${cleanData.length} unique species`);
+            this.logger.log(`[${who(email)}] After dedup: ${cleanData.length} unique species`);
             const speciesIds = cleanData.map(el => el.scientificSpecies);
             const existingSciSpecies = await this.drizzleService.db
                 .select({
@@ -1337,7 +1361,7 @@ export class MigrationService {
                 })
                 .from(scientificSpecies)
                 .where(inArray(scientificSpecies.uid, speciesIds));
-            this.logger.log(`[${email}] Matched ${existingSciSpecies.length}/${cleanData.length} species by uid in scientificSpecies table`);
+            this.logger.log(`[${who(email)}] Matched ${existingSciSpecies.length}/${cleanData.length} species by uid in scientificSpecies table`);
 
             const existingSpeciesMapByUid = new Map(
                 existingSciSpecies.map(species => [species.uid, { id: species.id, scientificName: species.scientificName }])
@@ -1358,10 +1382,10 @@ export class MigrationService {
             const filteredData = transformedData.filter(el => el.scientificSpeciesId);
             const droppedCount = transformedData.length - filteredData.length;
             if (droppedCount > 0) {
-                this.logger.warn(`[${email}] ${droppedCount} species dropped — no matching scientificSpeciesId found`);
+                this.logger.warn(`[${who(email)}] ${droppedCount} species dropped — no matching scientificSpeciesId found`);
                 this.addLog(migrationId, 'warning', `${droppedCount} species had no matching scientificSpeciesId and were not inserted`, 'species');
             }
-            this.logger.log(`[${email}] Inserting ${filteredData.length} species into projectSpecies`);
+            this.logger.log(`[${who(email)}] Inserting ${filteredData.length} species into projectSpecies`);
             const result = await this.drizzleService.db
                 .insert(projectSpecies)
                 .values(filteredData)
@@ -1369,16 +1393,16 @@ export class MigrationService {
                     target: [projectSpecies.projectId, projectSpecies.scientificSpeciesId]
                 });
             if (result) {
-                this.logger.log(`[${email}] Species migration done — inserted up to ${filteredData.length} (conflicts silently skipped)`);
+                this.logger.log(`[${who(email)}] Species migration done — inserted up to ${filteredData.length} (conflicts silently skipped)`);
                 this.addLog(migrationId, 'info', `Species migration done — attempted=${filteredData.length} dropped=${droppedCount}`, 'species');
                 return false;
             }
-            this.logger.error(`[${email}] Species bulk insert returned falsy result`);
+            this.logger.error(`[${who(email)}] Species bulk insert returned falsy result`);
             this.addLog(migrationId, 'error', `Species migration failed — bulk insert returned no result`, 'species');
             return true;
         } catch (error) {
             const msg = error?.message || (typeof error === 'string' ? error : JSON.stringify(error));
-            this.logger.error(`[${email}] migrateUserSpecies failed: ${msg}`, error?.stack);
+            this.logger.error(`[${who(email)}] migrateUserSpecies failed: ${msg}`, error?.stack);
             this.addLog(migrationId, 'error', `Species migration failed: ${msg}`, 'species', error?.stack);
             return true;
         }
@@ -1422,24 +1446,24 @@ export class MigrationService {
         try {
             this.addLog(migrationId, 'info', 'Starting user intervention migration', 'interventions');
             const { projectMapping, personalProjectId } = await this.buildProjectMapping(uid);
-            this.logger.log(`[${email}] Project mapping built — ${projectMapping.size} projects, personalProjectId=${personalProjectId}`);
+            this.logger.log(`[${who(email)}] Project mapping built — ${projectMapping.size} projects, personalProjectId=${personalProjectId}`);
             const { siteMapping } = await this.buildSiteMapping(uid);
-            this.logger.log(`[${email}] Site mapping built — ${siteMapping.size} sites`);
+            this.logger.log(`[${who(email)}] Site mapping built — ${siteMapping.size} sites`);
             if (!personalProjectId) {
-                this.logger.warn(`[${email}] personalProjectId is null — interventions without a project will have no fallback project`);
+                this.logger.warn(`[${who(email)}] personalProjectId is null — interventions without a project will have no fallback project`);
                 this.addLog(migrationId, 'warning', `personalProjectId is null — some interventions may not attach to a project`, 'interventions');
             }
             const needToStop = await this.migrateInterventionWithSampleTrees(uid, projectMapping, authToken, migrationId, personalProjectId, siteMapping, email);
             if (needToStop) {
-                this.logger.error(`[${email}] migrateInterventionWithSampleTrees signalled stop`);
+                this.logger.error(`[${who(email)}] migrateInterventionWithSampleTrees signalled stop`);
                 throw new Error('migrateInterventionWithSampleTrees signalled stop');
             }
-            this.logger.log(`[${email}] Interventions migration completed`);
+            this.logger.log(`[${who(email)}] Interventions migration completed`);
             this.addLog(migrationId, 'info', `Interventions migration completed`, 'interventions');
             return false;
         } catch (error) {
             const msg = error?.message || (typeof error === 'string' ? error : JSON.stringify(error));
-            this.logger.error(`[${email}] migrateUserInterventions failed: ${msg}`, error?.stack);
+            this.logger.error(`[${who(email)}] migrateUserInterventions failed: ${msg}`, error?.stack);
             this.addLog(migrationId, 'error', `Interventions migration failed: ${msg}`, 'interventions', error?.stack);
             return true;
         }
@@ -1519,7 +1543,7 @@ export class MigrationService {
         let currentPage = 1;
         let totalPages: number | null = null;
         while (true) {
-            this.logger.log(`[${email}] Fetching interventions page=${currentPage}${totalPages ? ` of ${totalPages}` : ''}`);
+            this.logger.log(`[${who(email)}] Fetching interventions page=${currentPage}${totalPages ? ` of ${totalPages}` : ''}`);
             const interventionResponse = await this.makeApiCall(
                 `/treemapper/interventions?limit=${batchSize}&_scope=extended&page=${currentPage}`,
                 authToken,
@@ -1527,23 +1551,23 @@ export class MigrationService {
             );
 
             if (!interventionResponse) {
-                this.logger.error(`[${email}] Interventions API returned null on page=${currentPage}`);
+                this.logger.error(`[${who(email)}] Interventions API returned null on page=${currentPage}`);
                 this.addLog(migrationId, 'error', `Interventions migration failed — no response on page=${currentPage}`, 'interventions');
                 return true;
             }
             const responseData = interventionResponse.data;
             const items = responseData?.items;
             if (!items || items.length === 0) {
-                this.logger.log(`[${email}] No interventions on page=${currentPage} — done`);
+                this.logger.log(`[${who(email)}] No interventions on page=${currentPage} — done`);
                 break;
             }
 
             if (totalPages === null && responseData.total != null && responseData.count != null && responseData.count > 0) {
                 totalPages = Math.ceil(responseData.total / responseData.count);
-                this.logger.log(`[${email}] Total interventions: ${responseData.total}, pages: ${totalPages}`);
+                this.logger.log(`[${who(email)}] Total interventions: ${responseData.total}, pages: ${totalPages}`);
             }
 
-            this.logger.log(`[${email}] Page ${currentPage}: ${items.length} interventions to process`);
+            this.logger.log(`[${who(email)}] Page ${currentPage}: ${items.length} interventions to process`);
 
             const parentInterventions: any[] = [];
             const interventionTreesMap: Record<string, any[]> = {};
@@ -1560,11 +1584,11 @@ export class MigrationService {
                 if (item.scientificSpecies) allSpeciesUids.push(item.scientificSpecies);
             }
             const globalSpeciesMapping = await this.buildSpeciesMapping([...new Set(allSpeciesUids)]);
-            this.logger.log(`[${email}] Species mapping built: ${globalSpeciesMapping.size}/${allSpeciesUids.length} resolved for page ${currentPage}`);
+            this.logger.log(`[${who(email)}] Species mapping built: ${globalSpeciesMapping.size}/${allSpeciesUids.length} resolved for page ${currentPage}`);
 
             // Transform all interventions in parallel
             const transformResults = await Promise.all(items.map(async (oldIntervention) => {
-                this.logger.log(`[${email}] Transforming intervention id=${oldIntervention.id} type=${oldIntervention.type}`);
+                this.logger.log(`[${who(email)}] Transforming intervention id=${oldIntervention.id} type=${oldIntervention.type}`);
                 const siteId = oldIntervention.plantProjectSite ? siteMapping.get(oldIntervention.plantProjectSite) ?? null : null;
                 const projectId = oldIntervention.plantProject
                     ? projectMapping.get(oldIntervention.plantProject) ?? personalProjectId
@@ -1573,14 +1597,14 @@ export class MigrationService {
             }));
 
             for (const { parentFinalData, treeData } of transformResults) {
-                this.logger.log(`[${email}] Transform done id=${parentFinalData.uid} trees=${treeData.length} species=${parentFinalData.species?.length ?? 0} flag=${parentFinalData.flag}`);
+                this.logger.log(`[${who(email)}] Transform done id=${parentFinalData.uid} trees=${treeData.length} species=${parentFinalData.species?.length ?? 0} flag=${parentFinalData.flag}`);
                 parentInterventions.push(parentFinalData);
                 interventionTreesMap[parentFinalData.uid] = treeData;
                 interventionSpeciesMap[parentFinalData.uid] = parentFinalData.species ?? [];
             }
 
             // Step 1: Insert interventions (skip duplicates)
-            this.logger.log(`[${email}] Inserting ${parentInterventions.length} interventions (batch) for page ${currentPage}`);
+            this.logger.log(`[${who(email)}] Inserting ${parentInterventions.length} interventions (batch) for page ${currentPage}`);
             const finalInterventionIDMapping: { id: number; uid: string; success: boolean; error: string | null }[] = [];
 
             try {
@@ -1599,17 +1623,17 @@ export class MigrationService {
                     .where(inArray(intervention.uid, insertedUids));
 
                 existingResult.forEach(el => finalInterventionIDMapping.push({ id: el.id, uid: el.uid, success: true, error: null }));
-                this.logger.log(`[${email}] Batch intervention insert OK: ${existingResult.length} total (new + already existing)`);
+                this.logger.log(`[${who(email)}] Batch intervention insert OK: ${existingResult.length} total (new + already existing)`);
             } catch (error) {
-                this.logger.error(`[${email}] Batch intervention insert FAILED — falling back to individual inserts. Error: ${error?.message || error}`, error?.stack);
+                this.logger.error(`[${who(email)}] Batch intervention insert FAILED — falling back to individual inserts. Error: ${error?.message || error}`, error?.stack);
                 const chunkResults = await this.insertChunkIndividually(
                     parentInterventions.map(p => { const { species, ...rest } = p; return rest; }),
                     migrationId
                 );
                 finalInterventionIDMapping.push(...chunkResults);
                 const failed = chunkResults.filter(r => !r.success);
-                this.logger.log(`[${email}] Individual insert results: ${chunkResults.length - failed.length} ok, ${failed.length} failed`);
-                failed.forEach(r => this.logger.error(`[${email}] FAILED intervention uid=${r.uid} error=${r.error}`));
+                this.logger.log(`[${who(email)}] Individual insert results: ${chunkResults.length - failed.length} ok, ${failed.length} failed`);
+                failed.forEach(r => this.logger.error(`[${who(email)}] FAILED intervention uid=${r.uid} error=${r.error}`));
             }
 
             // Step 2: Batch insert ALL intervention species
@@ -1627,7 +1651,7 @@ export class MigrationService {
                 }));
             });
 
-            this.logger.log(`[${email}] Inserting ${allSpeciesToInsert.length} intervention species (batch)`);
+            this.logger.log(`[${who(email)}] Inserting ${allSpeciesToInsert.length} intervention species (batch)`);
             if (allSpeciesToInsert.length > 0) {
                 try {
                     await this.drizzleService.db
@@ -1635,7 +1659,7 @@ export class MigrationService {
                         .values(allSpeciesToInsert)
                         .onConflictDoNothing();
                 } catch (error) {
-                    this.logger.error(`[${email}] Intervention species batch insert FAILED — falling back to individual inserts. Error: ${error?.message || error}`, error?.stack);
+                    this.logger.error(`[${who(email)}] Intervention species batch insert FAILED — falling back to individual inserts. Error: ${error?.message || error}`, error?.stack);
                     await this.insertInteventionSpeciesInfcidual(allSpeciesToInsert, migrationId);
                 }
             }
@@ -1649,7 +1673,7 @@ export class MigrationService {
                     .where(inArray(interventionSpecies.uid, allSpeciesToInsert.map(s => s.uid)));
                 insertedSpecies.forEach(s => speciesIdByUid.set(s.uid, s.id));
             }
-            this.logger.log(`[${email}] Intervention species phase done — resolved=${speciesIdByUid.size} total`);
+            this.logger.log(`[${who(email)}] Intervention species phase done — resolved=${speciesIdByUid.size} total`);
 
             // Step 3: Batch insert ALL trees
             const imageUploadData: any[] = [];
@@ -1663,7 +1687,7 @@ export class MigrationService {
                         const fallbackSpecies = allSpeciesToInsert.find(s => s.interventionId === inv.id);
                         speciesId = fallbackSpecies ? speciesIdByUid.get(fallbackSpecies.uid) : undefined;
                         if (speciesId) {
-                            this.logger.warn(`[${email}] Using fallback species for tree interventionSpeciesId=${e.interventionSpeciesId} in intervention uid=${inv.uid}`);
+                            this.logger.warn(`[${who(email)}] Using fallback species for tree interventionSpeciesId=${e.interventionSpeciesId} in intervention uid=${inv.uid}`);
                             const existingFlagReason = Array.isArray(e.flagReason) ? e.flagReason : [];
                             e = {
                                 ...e,
@@ -1693,7 +1717,7 @@ export class MigrationService {
                                     createdAt: new Date()
                                 }]
                             };
-                            this.logger.error(`[${email}] No species resolved for tree in intervention uid=${inv.uid} — tree skipped`);
+                            this.logger.error(`[${who(email)}] No species resolved for tree in intervention uid=${inv.uid} — tree skipped`);
                             return acc;
                         }
                     }
@@ -1702,7 +1726,7 @@ export class MigrationService {
                 }, []);
             });
 
-            this.logger.log(`[${email}] Inserting ${allTreesToInsert.length} trees (batch) for page ${currentPage}`);
+            this.logger.log(`[${who(email)}] Inserting ${allTreesToInsert.length} trees (batch) for page ${currentPage}`);
             if (allTreesToInsert.length > 0) {
                 // Build a lookup map so we can retrieve planting fields after insert
                 const treeInsertMap = new Map(allTreesToInsert.map(t => [t.uid, t]));
@@ -1741,7 +1765,7 @@ export class MigrationService {
                         await this.drizzleService.db.insert(treeRecord).values(treeRecordsToInsert).onConflictDoNothing();
                     }
                 } catch (error) {
-                    this.logger.error(`[${email}] Tree batch insert FAILED — falling back to individual inserts. Error: ${error?.message || error}`, error?.stack);
+                    this.logger.error(`[${who(email)}] Tree batch insert FAILED — falling back to individual inserts. Error: ${error?.message || error}`, error?.stack);
                     const chunkResults = await this.insertTreeChunkIndividually(allTreesToInsert, migrationId);
                     imageUploadData.push(...chunkResults.filter(r => r.entityId));
                 }
@@ -1754,7 +1778,7 @@ export class MigrationService {
                     await this.drizzleService.db.insert(image).values(filteredImages).onConflictDoNothing();
                 }
             } catch (error) {
-                this.logger.error(`[${email}] Image insert failed on page ${currentPage}: ${error?.message || error}`, error?.stack);
+                this.logger.error(`[${who(email)}] Image insert failed on page ${currentPage}: ${error?.message || error}`, error?.stack);
             }
 
             currentPage++;

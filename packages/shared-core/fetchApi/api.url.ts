@@ -65,6 +65,8 @@ export const postUrlApi = {
   addAdminSiteComment: `${baseUrl}/approval-board/projects`,
   addFieldWorkerSiteComment: `${baseUrl}/approval-board/sites`,
   generateProjectApiKey: `${baseUrl}/projects`,
+  addProjectJoinDomain: `${baseUrl}/projects`,
+  joinProjectByDomain: `${baseUrl}/domain-join/join`,
   // Forms (project-scoped)
   projectForms: `${baseUrl}/projects`,
   // Device management (project-scoped)
@@ -131,6 +133,9 @@ export const getUrlApi = {
   getWorkspaceSpeciesRequests: `${baseUrl}/species-requests/workspaces`,
   getWorkspaceSiteReviewQueue: `${baseUrl}/approval-board/workspaces`,
   projectApiKey: `${baseUrl}/projects`,
+  projectJoinDomains: `${baseUrl}/projects`,
+  domainJoinMatch: `${baseUrl}/domain-join/match`,
+  adminJoinDomains: `${baseUrl}/admin/join-domains`,
   // Monitoring plots (shared base for all verbs)
   monitoringPlots: `${baseUrl}/monitoring-plots`,
   // Forms (project-scoped; shared base for all verbs)
@@ -142,6 +147,7 @@ export const getUrlApi = {
 } as const;
 
 export const patchUrlApi = {
+  reviewJoinDomain: `${baseUrl}/admin/join-domains`,
   userMigrated: `${baseUrl}/users/migrated`,
   updateWorkspace: `${baseUrl}/workspace`,
   updateWorkspaceSettings: `${baseUrl}/workspace`,
@@ -169,10 +175,13 @@ export const deleteUrlApi = {
   deleteProject: `${baseUrl}/projects`,
   deleteProjectImage: `${baseUrl}/projects`,
   revokeProjectApiKey: `${baseUrl}/projects`,
+  removeProjectJoinDomain: `${baseUrl}/projects`,
   // Forms (project-scoped)
   projectForms: `${baseUrl}/projects`,
   // TreeMatch: discard an auto-match run (project-scoped)
   treematch: `${baseUrl}/treematch/projects`,
+  // Devices (project-scoped)
+  projectDevice: `${baseUrl}/projects`,
 } as const;
 
 export const putUrlApi = {

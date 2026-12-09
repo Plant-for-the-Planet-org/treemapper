@@ -37,6 +37,12 @@ const CreatePlotMapView = () => {
     const [plantedTrees, setPlantedTrees] = useState<PlantedPlotSpecies[]>([])
     const toast = useToast()
     const [showDimensionModal, setShowDimensionModal] = useState(false)
+    // The map follows the user until they pan; the locate button resumes it.
+    const [following, setFollowing] = useState(false)
+    const [recenterRequest, setRecenterRequest] = useState(0)
+    // The tour only ever reaches this screen in its create mode; the marking
+    // and edit modes are past the last step it owns, so the sync is a no-op
+    // there rather than something to gate on.
 
     useEffect(() => {
         getPlotDetails()
@@ -80,7 +86,7 @@ const CreatePlotMapView = () => {
                 {plantId ? <Text style={styles.noteLabel}>Mark the location of plant on the plot.</Text> : <Text style={styles.noteLabel}>{i18next.t('label.plot_map_note_1')} {plotName} {i18next.t('label.plot_map_note_2')}.</Text>}
             </View>
             {isEdit && <NewDimensionModal
-                isVisible={showDimensionModal} toogleModal={() => {
+                isVisible={showDimensionModal} toggleModal={() => {
                     setShowDimensionModal(!showDimensionModal)
                 }} updatedDimensions={handleUpdateDimension} initialValue={{
                     h: String(plotLength),
@@ -94,8 +100,12 @@ const CreatePlotMapView = () => {
                 plantId={plantId}
                 isEdit={isEdit}
                 plantedTrees={plantedTrees}
-                plot_shape={plotShape} radius={plotRadius} length={plotLength} width={plotWidth} plotId={plotID} />
-            <UserlocationMarker />
+                plot_shape={plotShape} radius={plotRadius} length={plotLength} width={plotWidth} plotId={plotID}
+                recenterRequest={recenterRequest}
+                onFollowingChange={setFollowing} />
+            {/* The press reaches the map as a bump of recenterRequest, which
+                turns following back on. */}
+            <UserlocationMarker active={following} onLocate={() => setRecenterRequest(n => n + 1)} />
         </SafeAreaView>
     )
 }
@@ -118,7 +128,7 @@ const styles = StyleSheet.create({
         fontSize: scaleFont(12),
         fontFamily: Typography.FONT_FAMILY_REGULAR,
         color: Colors.TEXT_COLOR,
-        lineHeight: 20,
+        lineHeight: Typography.LINE_HEIGHT_20,
         textAlign: 'left'
     },
 })

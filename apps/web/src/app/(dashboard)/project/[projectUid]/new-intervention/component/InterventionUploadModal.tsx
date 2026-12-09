@@ -14,6 +14,22 @@ import {
     TreePine
 } from 'lucide-react';
 import { createNewIntervention, createPlannedIntervention, createBulkSingleTreePlan, generatePreSignUrl } from '@shared-core/fetchApi/api.fetch';
+import { failureReason, track } from '@/lib/analytics/client';
+
+// One key per submit, reused by Retry. If the first attempt saved but the
+// answer never arrived, the server sees the same key and does not create a
+// second intervention. Keyed by the payload object, not held in component
+// state: the page keeps this modal mounted, and each new submit hands it a
+// new payload, so a second intervention always gets a fresh key.
+const submitKeys = new WeakMap<object, string>();
+const idempotencyKeyFor = (payload: object) => {
+    let key = submitKeys.get(payload);
+    if (!key) {
+        key = `web_${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+        submitKeys.set(payload, key);
+    }
+    return key;
+};
 
 const InterventionUploadModal = ({ isOpen, onClose, onSuccess, formData, image, accessToken, isPlanning = false, isBulkSingleTreePlan = false }) => {
     const [currentStep, setCurrentStep] = useState('form'); // 'form', 'uploading', 'success', 'error'
@@ -109,6 +125,8 @@ const InterventionUploadModal = ({ isOpen, onClose, onSuccess, formData, image, 
             // plantProject is only used to build the request URL, the server
             // DTOs reject it as an unknown body property, so keep it out of the body.
             const { plantProject, ...body } = formData;
+            // Only the plain create takes the key; the plan DTOs would refuse it.
+            if (apiCall === createNewIntervention) body.idempotencyKey = idempotencyKeyFor(formData);
             const response = await apiCall(accessToken, body, plantProject)
             if (response.statusCode !== 201 && response.statusCode !== 200) {
                 throw new Error(response.message || 'Failed to upload intervention data');
@@ -138,13 +156,24 @@ const InterventionUploadModal = ({ isOpen, onClose, onSuccess, formData, image, 
                 throw new Error(result.message);
             }
 
+            track('intervention_recorded', { type: interventionType(), planning_mode: isPlanning || isBulkSingleTreePlan });
             setCurrentStep('success');
         } catch (error) {
             console.error('Submit error:', error);
+            track('intervention_create_failed', {
+                type: interventionType(),
+                planning_mode: isPlanning || isBulkSingleTreePlan,
+                // submitIntervention wraps the message as "Error: ...".
+                reason: failureReason(String(error?.message ?? error).replace(/^(Error:\s*)+/, '')),
+            });
             setError(error.message || 'An unexpected error occurred');
             setCurrentStep('error');
         }
     };
+
+    // The bulk single-tree plan payload carries no type of its own.
+    const interventionType = (): string =>
+        formData?.type || (isBulkSingleTreePlan ? 'single-tree-registration' : 'unknown');
 
     const handleRetry = () => {
         setError('');

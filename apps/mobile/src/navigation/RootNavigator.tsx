@@ -26,17 +26,17 @@ const RootNavigator = () => {
       <Stack.Screen name="ManageProjects" component={Screens.ManageProjects} />
       <Stack.Screen name="DataExplorer" component={Screens.DataExplore} />
       <Stack.Screen name="InterventionPreview" component={Screens.InterventionPreview} />
-      <Stack.Screen name="AdditionalData" component={Screens.AdditionalData} />
       <Stack.Screen name="OfflineMap" component={Screens.OfflineMap} />
       <Stack.Screen name="OfflineMapSelection" component={Screens.OfflineMapSelection} />
+      <Stack.Screen name="OfflineArea" component={Screens.OfflineArea} />
       <Stack.Screen name='ReviewTreeDetails' component={Screens.ReviewTreeDetails} />
       <Stack.Screen name='ActivityLog' component={Screens.ActivityLogs} />
-      <Stack.Screen name='MetaDataElement' component={Screens.MetaDataElement} />
-      <Stack.Screen name='AdditionDataElement' component={Screens.AdditionDataElement} />
-      <Stack.Screen name='SelectElement' component={Screens.SelectElement} />
-      <Stack.Screen name='LocalForm' component={Screens.LocalForm} />
-      <Stack.Screen name='ImportForm' component={Screens.ImportForm} />
+      {/* Additional Data is retired (AdditionalData, AdditionDataElement,
+          SelectElement, LocalForm, ImportForm, MetaDataElement are no longer
+          registered). EditAdditionData stays: it still edits the built-in
+          intervention form, and legacy answers on older records. */}
       <Stack.Screen name='EditAdditionData' component={Screens.EditAdditionData} />
+      <Stack.Screen name='AddInterventionData' component={Screens.AddInterventionData} />
       <Stack.Screen name='EditPolygon' component={Screens.EditPolygon} />
       <Stack.Screen name='CreatePlot' component={Screens.CreatePlot} />
       <Stack.Screen name='CreatePlotDetail' component={Screens.CreatePlotDetail} />
@@ -59,6 +59,7 @@ const RootNavigator = () => {
       <Stack.Screen name="DeleteAccount" component={Screens.DeleteAccount} />
       <Stack.Screen name="CreateProject" component={Screens.CreateProject} />
       <Stack.Screen name="Guide" component={Screens.Guide} />
+      <Stack.Screen name="GuidedTours" component={Screens.GuidedTours} />
       <Stack.Screen name="Notification" component={Screens.Notification} />
       <Stack.Screen name="NotificationDetail" component={Screens.NotificationDetail} />
       <Stack.Screen name="Language" component={Screens.Language} />
@@ -67,6 +68,8 @@ const RootNavigator = () => {
       <Stack.Screen name="PlannedTreeLocation" component={Screens.PlannedTreeLocation} />
       <Stack.Screen name="Forms" component={Screens.Forms} />
       <Stack.Screen name="FormDetail" component={Screens.FormDetail} />
+      <Stack.Screen name="LegacyForms" component={Screens.LegacyForms} />
+      <Stack.Screen name="LegacyFormSync" component={Screens.LegacyFormSync} />
       <Stack.Screen
         name="HomeSideDrawer"
         component={Screens.HomeSideDrawer}

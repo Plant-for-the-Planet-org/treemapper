@@ -29,6 +29,7 @@ import {
 } from '@shared-core/fetchApi/api.fetch';
 import UnifiedMapComponent from '@/component/MapSelect';
 import { cdnUrl } from '@/lib/cdn';
+import { dateInputToISO, dateInputValue } from '@/lib/localDate';
 
 const SINGLE_TREE_TYPE = 'single-tree-registration';
 
@@ -157,7 +158,7 @@ export default function EditTreeModal({
     intervention.originalGeometry?.type === 'MultiPolygon';
 
   const interventionStartDate = intervention.interventionStartDate
-    ? new Date(intervention.interventionStartDate).toISOString().split('T')[0]
+    ? dateInputValue(intervention.interventionStartDate)
     : '';
 
   const today = (() => {
@@ -176,7 +177,7 @@ export default function EditTreeModal({
       setWidth(tree.width?.toString() || '');
       setPlantingDate(
         tree.plantingDate
-          ? new Date(tree.plantingDate).toISOString().split('T')[0]
+          ? dateInputValue(tree.plantingDate)
           : '',
       );
       setPlantingDateError('');
@@ -437,9 +438,9 @@ export default function EditTreeModal({
       if (width !== (tree.width?.toString() || '')) payload.width = parseFloat(width) || undefined;
 
       const origPlanting = tree.plantingDate
-        ? new Date(tree.plantingDate).toISOString().split('T')[0]
+        ? dateInputValue(tree.plantingDate)
         : '';
-      if (plantingDate !== origPlanting) payload.plantingDate = plantingDate || undefined;
+      if (plantingDate !== origPlanting) payload.plantingDate = plantingDate ? dateInputToISO(plantingDate) : undefined;
 
       if (locationChanged && location) payload.location = location;
 

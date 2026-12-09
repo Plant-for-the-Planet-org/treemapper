@@ -103,13 +103,14 @@ return (
     <DeleteModal isVisible={editModal !== null} toggleModal={setEditModal} removeFavSpecie={handleEdit} headerLabel={'Edit Intervention'} noteLabel={'Do you want to edit intervention.'} primeLabel={'Edit'} secondaryLabel={'Cancel'} extra={editModal} secondaryHandler={closeAllModals} />
     <FlashList
       data={interventionData}
-      renderItem={({ item }) => (
+      renderItem={({ item, index }) => (
         <InterventionCard
           item={item}
           key={item.intervention_id}
           openIntervention={showInfoModal}
           deleteHandler={showDeleteModal}
           openEditModal={openEditModal}
+          isTourTarget={index === 0}
         />
       )}
       estimatedItemSize={100}
@@ -149,7 +150,7 @@ const styles = StyleSheet.create({
     marginTop: 80
   },
   emptyHeaderLabel: {
-    fontSize: 18,
+    fontSize: Typography.FONT_SIZE_18,
     color: Colors.TEXT_COLOR,
     fontFamily: Typography.FONT_FAMILY_BOLD,
     width: '100%',
@@ -157,7 +158,7 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   emptyLabel: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     color: Colors.TEXT_COLOR,
     fontFamily: Typography.FONT_FAMILY_REGULAR,
     marginTop: 10,

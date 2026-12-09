@@ -1,4 +1,4 @@
-import { IsArray, IsDate, IsEmail, IsEnum, IsOptional, IsString } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsDateString, IsEmail, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class InviteProjectMemberDto {
   @IsEmail()
@@ -9,8 +9,11 @@ export class InviteProjectMemberDto {
   })
   role: 'admin'| 'contributor' | 'observer';
 
+  // Goes into an email sent from our address; capped so the invite form
+  // cannot be used to mail long text to any address.
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   message?: string;
 }
 
@@ -18,9 +21,12 @@ export class InviteProjectMemberDto {
 export class InviteProjectLinkDto {
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
   @IsString({ each: true })
+  @MaxLength(253, { each: true })
   restriction?: string[];
 
-  @IsString()
+  // Must be in the future and at most INVITE_LINK_MAX_DAYS ahead (service).
+  @IsDateString()
   expiry: string;
 }

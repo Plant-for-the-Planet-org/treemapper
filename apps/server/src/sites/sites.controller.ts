@@ -77,14 +77,22 @@ async getAllSites(
 async getProjectSitesMap(
   @Membership() membership: ProjectGuardResponse,
 ) {
-  return this.siteService.getProjectSitesMap(membership.projectId);
+  return this.siteService.getProjectSitesMap(membership.projectId, membership);
 }
 
 
+// Owner/admin only, and scoped to the project in the path. It used to have no
+// guard at all, so any signed-in user holding a site uid (site uids are public
+// on the external API and the Impact Page) got every project member's email.
 @Get(':siteUid/members')
-async getSiteMembers(@Param('siteUid') siteUid: string) {
+@ProjectRoles('owner', 'admin')
+@UseGuards(ProjectPermissionsGuard)
+async getSiteMembers(
+  @Param('siteUid') siteUid: string,
+  @Membership() membership: ProjectGuardResponse,
+) {
   try {
-    const members = await this.siteService.getSiteMembers(siteUid);
+    const members = await this.siteService.getSiteMembers(siteUid, membership.projectId);
     return {
       statusCode: HttpStatus.OK,
       data: members

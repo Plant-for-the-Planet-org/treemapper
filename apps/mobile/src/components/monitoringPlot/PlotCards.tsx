@@ -20,6 +20,15 @@ const PlotCards = (props: Props) => {
     const { handleSelection, item } = props;
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
 
+    // A plot the server refused, or one whose payload could not be built, stays
+    // out of the sync queue until it is edited. Say so on the card, otherwise the
+    // plot just sits there looking unsynced with no reason given.
+    const fixLabel = () => {
+        if (item.fix_required === 'SERVER_REJECTED') return i18next.t('label.plot_upload_rejected')
+        if (item.fix_required === 'UNKNOWN') return i18next.t('label.plot_incomplete_data')
+        return i18next.t('label.plot_fix_required')
+    }
+
     const renderLabel = () => {
         let l = ''
         if (item.complexity === 'SIMPLE') l += "Simple"
@@ -41,15 +50,25 @@ const PlotCards = (props: Props) => {
                 <View style={styles.sectionWrapper}>
                     <View style={styles.sectionHeader}>
                         <Text style={styles.idLabel}>{item.name}</Text>
-                        {item.lastScreen !== 'location' && <View style={styles.sectionHeader}>
-                            <Text style={styles.chipLabel}>{i18next.t("label.incomplete")}</Text>
-                        </View>}
+                        {item.fix_required !== 'NO'
+                            ? <View style={styles.sectionHeader}>
+                                <Text style={styles.fixChipLabel}>{fixLabel()}</Text>
+                            </View>
+                            : item.lastScreen !== 'location' && <View style={styles.sectionHeader}>
+                                <Text style={styles.chipLabel}>{i18next.t("label.incomplete")}</Text>
+                            </View>}
                     </View>
-                    <View style={styles.sectionHeader}>
-                        <Text style={styles.plantedLabel}>{renderLabel()}</Text>
-                        <DividerDot width={20} height={20} size={20} color={Colors.DARK_TEXT_COLOR} />
-                        <Text style={styles.plantedLabel}>{item.observations.length} obs.</Text>
-                    </View>
+                    {item.fix_required !== 'NO' && !!item.fix_reason ? (
+                        // One line of the real reason. The full text and what to do
+                        // about it are on the plot itself, which this row opens.
+                        <Text style={styles.fixReasonLabel} numberOfLines={2}>{item.fix_reason}</Text>
+                    ) : (
+                        <View style={styles.sectionHeader}>
+                            <Text style={styles.plantedLabel}>{renderLabel()}</Text>
+                            <DividerDot width={20} height={20} size={20} color={Colors.DARK_TEXT_COLOR} />
+                            <Text style={styles.plantedLabel}>{item.observations.length} obs.</Text>
+                        </View>
+                    )}
                     <Text style={styles.speciesLabel}>{formatRelativeTimeCustom(item.plot_created_at)}</Text>
                 </View>
                 {item.plot_group.length > 0 && <View style={styles.plotDetailsWrapper}>
@@ -107,12 +126,27 @@ const styles = StyleSheet.create({
         backgroundColor: "#FCF4DB"
     },
     chipLabel: {
-        fontSize: 10,
+        fontSize: Typography.FONT_SIZE_10,
         fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
         letterSpacing: 0.2,
         paddingHorizontal: 10,
         paddingVertical: 5,
         color: "#F39F53"
+    },
+    fixReasonLabel: {
+        fontSize: Typography.FONT_SIZE_11,
+        fontFamily: Typography.FONT_FAMILY_REGULAR,
+        color: Colors.ALERT,
+        lineHeight: Typography.LINE_HEIGHT_15,
+        paddingRight: 40,
+    },
+    fixChipLabel: {
+        fontSize: Typography.FONT_SIZE_10,
+        fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+        letterSpacing: 0.2,
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        color: Colors.ALERT
     },
     avatar: {
         width: 70,
@@ -124,23 +158,23 @@ const styles = StyleSheet.create({
         marginLeft: 10
     },
     idLabel: {
-        fontSize: 16,
+        fontSize: Typography.FONT_SIZE_16,
         fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
         color: Colors.DARK_TEXT_COLOR
     },
     dateLabel: {
-        fontSize: 16,
+        fontSize: Typography.FONT_SIZE_16,
         fontFamily: Typography.FONT_FAMILY_REGULAR,
         color: Colors.TEXT_LIGHT
     },
     plantedLabel: {
-        fontSize: 11,
+        fontSize: Typography.FONT_SIZE_11,
         fontFamily: Typography.FONT_FAMILY_REGULAR,
         color: Colors.TEXT_LIGHT,
         letterSpacing: 0.2
     },
     speciesLabel: {
-        fontSize: 10,
+        fontSize: Typography.FONT_SIZE_10,
         fontFamily: Typography.FONT_FAMILY_REGULAR,
         color: Colors.TEXT_LIGHT
     },
@@ -157,7 +191,7 @@ const styles = StyleSheet.create({
         borderTopRightRadius: 12
     },
     plotTitle: {
-        fontSize: 10,
+        fontSize: Typography.FONT_SIZE_10,
         fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
         color: Colors.DARK_TEXT
     },

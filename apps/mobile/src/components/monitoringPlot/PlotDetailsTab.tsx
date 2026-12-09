@@ -2,6 +2,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import React from 'react'
 import { Typography, Colors } from 'src/utils/constants'
 import i18next from 'src/locales/index'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 
 interface Props {
@@ -12,7 +14,7 @@ interface Props {
 const PlotDetailsTab = (props: Props) => {
     const { changeIndex, selectedIndex } = props
     return (
-        <View style={styles.container}>
+        <GuideTarget id={GUIDE_TARGETS.PLOT_TABS} style={styles.container}>
             <View style={styles.wrapper}>
                 <Pressable style={styles.cardWrapper} onPress={() => {
                     changeIndex(0)
@@ -51,7 +53,7 @@ const PlotDetailsTab = (props: Props) => {
                     </View>}
                 </Pressable>
             </View>
-        </View>
+        </GuideTarget>
     )
 }
 
@@ -80,7 +82,7 @@ const styles = StyleSheet.create({
         paddingBottom:5
     },
     cardLabel: {
-        fontSize: 16,
+        fontSize: Typography.FONT_SIZE_16,
         fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
         color: Colors.DARK_TEXT_COLOR,
         marginHorizontal: 5

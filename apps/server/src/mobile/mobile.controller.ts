@@ -1,3 +1,4 @@
+import { assertSiteAccess } from '../common/site-access';
 import {
   Controller,
   Get,
@@ -123,6 +124,7 @@ export class MobileController {
     @Body() createInterventionDto: any,
     @Membership() membership: any
   ): Promise<InterventionResponseDto> {
+    assertSiteAccess(membership, createInterventionDto?.plantProjectSite, 'write');
     return this.appservice.createNewInterventionMobile(createInterventionDto, membership);
   }
 

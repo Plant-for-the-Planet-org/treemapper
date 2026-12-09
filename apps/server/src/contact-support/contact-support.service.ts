@@ -1,5 +1,6 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { EmailService } from 'src/email/email.service';
+import { maskEmail } from '../common/utils/mask-email';
 
 interface ContactFormData {
   name: string;
@@ -34,7 +35,7 @@ export class ContactSupportService {
     });
 
     if (!sent) {
-      this.logger.error(`Failed to send contact support email from ${email}`);
+      this.logger.error(`Failed to send contact support email from ${maskEmail(email)}`);
     }
   }
 }

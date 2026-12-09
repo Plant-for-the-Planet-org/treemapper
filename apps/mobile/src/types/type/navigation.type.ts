@@ -1,3 +1,4 @@
+import type { LngLatBounds } from '@maplibre/maplibre-react-native'
 import { AFTER_CAPTURE, FORM_TYPE, INTERVENTION_TYPE } from './app.type'
 
 export type BottomTabParamList = {
@@ -23,17 +24,26 @@ export type RootStackParamList = {
   TotalTrees: TotalTreesView
   ManageProjects: undefined
   DataExplorer: undefined
+  // Retired with Additional Data. The names stay so the orphaned screen files
+  // still compile, but none of them is registered in RootNavigator: navigating
+  // to one now fails at runtime. Use Forms instead.
   AdditionalData: undefined
   OfflineMap: undefined
-  OfflineMapSelection: undefined
+  // With no params: frame a new area. `bounds` and `name` prefill it (saving
+  // an old-version area again); `legacyId` is that old area, removed once the
+  // new download starts.
+  OfflineMapSelection: { bounds?: LngLatBounds; name?: string; legacyId?: string } | undefined
+  OfflineArea: { areaId: string }
   ReviewTreeDetails: ReviewTreeDetailsView
   ActivityLog: undefined
+  // Retired with Additional Data, see the note above.
   MetaDataElement: MetaDataElementView
   AdditionDataElement: AdditionDataElementView
   SelectElement: SelectElementView
   LocalForm: LocalFormView
   ImportForm: undefined
   EditAdditionData: EditAdditionDataView
+  AddInterventionData: AddInterventionDataView
   EditPolygon: EditPolygonView
   CreatePlot: undefined
   CreatePlotDetail: CreatePlotDetails
@@ -56,6 +66,7 @@ export type RootStackParamList = {
   DeleteAccount: undefined
   CreateProject: undefined
   Guide: undefined
+  GuidedTours: undefined
   Notification: undefined
   NotificationDetail: NotificationDetailView
   Language: undefined
@@ -64,6 +75,14 @@ export type RootStackParamList = {
   PlannedTreeLocation: PlannedTreeLocationView
   Forms: undefined
   FormDetail: FormDetailView
+  // Forms left on the device by the retired Additional Data builder, and the
+  // screen that pushes one into a project's Forms.
+  LegacyForms: undefined
+  LegacyFormSync: LegacyFormSyncView
+}
+
+type LegacyFormSyncView = {
+  formId: string
 }
 
 type FormDetailView = {
@@ -160,6 +179,13 @@ type AdditionDataElementView = {
 type SelectElementView = {
   form_id: string
   element_order: number
+}
+
+type AddInterventionDataView = {
+  interventionId: string
+  // Which review-screen list the new entry joins: a typed field on
+  // Intervention.additional_data, or a key/value pair in Intervention.meta_data.
+  target: 'additional' | 'metadata'
 }
 
 type EditAdditionDataView = {

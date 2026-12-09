@@ -34,6 +34,12 @@ export const postUrlNewApi = {
   registerDevice: `${mobileBaseUrl}/users/devices`,
   submitFeedback: `${mobileBaseUrl}/mobile/feedback`,
   monitoringPlot: `${mobileBaseUrl}/monitoring-plots/projects`,
+  plotGroup: `${mobileBaseUrl}/monitoring-plots/projects`,
+  // Same project-scoped forms API the web dashboard writes to. Used to push a
+  // form built offline with the retired Additional Data builder into a project.
+  createProjectForm: `${mobileBaseUrl}/projects`,
+  // One-click join of the project that owns the user's email domain.
+  joinProjectByDomain: `${mobileBaseUrl}/domain-join/join`,
 };
 
 export const getUrlMobileApi = {
@@ -51,6 +57,8 @@ export const getUrlMobileApi = {
   getSingleIntervention: `${mobileBaseUrl}/mobile/intervention`,
   // Project-scoped forms built on the web app. Same /projects API as sites.
   getProjectForms: `${mobileBaseUrl}/projects`,
+  // Shared with the web dashboard, so not under /mobile.
+  getDomainJoinMatch: `${mobileBaseUrl}/domain-join/match`,
 };
 
 

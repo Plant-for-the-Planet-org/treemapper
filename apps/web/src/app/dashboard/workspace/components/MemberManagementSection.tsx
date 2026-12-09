@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, FolderOpen, Globe, Mail, MapPin, Search, User as UserIcon, UserCheck } from 'lucide-react';
 import { getWorkspaceMembersApi, startImpersonationWork } from '@shared-core/fetchApi/api.fetch';
 import { useToken } from '@/context/useTokenContext';
+import { toast } from 'react-toastify';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import { Avatar, Badge, Button, Card, CardContent, CardHeader, CardTitle, ConfirmationModal, Input } from './workspace-ui';
 
@@ -54,6 +55,9 @@ function UserRow({ user, token }: { user: UserDetail; token: string }) {
         window.location.href = '/';
         return;
       }
+      // The server only allows plain members (never owners, admins or
+      // superadmins), so say why instead of doing nothing.
+      toast.error(resp?.message || 'Could not start impersonation');
     } finally {
       setIsImpersonating(false);
     }
@@ -144,6 +148,7 @@ function UserRow({ user, token }: { user: UserDetail; token: string }) {
                 <span className="text-gray-800">{user.primaryProjectName ?? '—'}</span>
               </div>
             </div>
+            {user.type !== 'superadmin' && (
             <div className="mt-4 pt-3 border-t flex justify-end">
               <Button
                 onClick={(e) => { e.stopPropagation(); setShowConfirm(true); }}
@@ -154,6 +159,7 @@ function UserRow({ user, token }: { user: UserDetail; token: string }) {
                 {isImpersonating ? 'Starting...' : 'Impersonate'}
               </Button>
             </div>
+            )}
           </td>
         </tr>
       )}

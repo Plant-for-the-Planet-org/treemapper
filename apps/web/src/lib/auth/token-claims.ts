@@ -46,3 +46,20 @@ export function emailFromAccessToken(token?: string | null): string | undefined 
   }
   return undefined;
 }
+
+/**
+ * How the person signed in, from the standard `sub` claim
+ * (`google-oauth2|...`, `apple|...`, `facebook|...`, `auth0|...`), plus when
+ * Auth0 issued the token. For analytics only; the server parses `sub` the
+ * same way in `connectionOf` (apps/server/src/auth/jwt.strategy.ts).
+ */
+export function signInFromAccessToken(token?: string | null): {
+  connection: string | undefined;
+  issuedAt: number | undefined;
+} {
+  const payload = token ? decodePayload(token) : null;
+  const sub = typeof payload?.sub === 'string' ? payload.sub : '';
+  const connection = sub.includes('|') ? sub.split('|')[0] : undefined;
+  const issuedAt = typeof payload?.iat === 'number' ? payload.iat : undefined;
+  return { connection, issuedAt };
+}

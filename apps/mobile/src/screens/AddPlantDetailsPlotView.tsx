@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Header from 'src/components/common/Header'
@@ -234,7 +234,7 @@ const AddPlantDetailsPlotView = () => {
                     avoidOffset={20}
                     showAnimationDuration={200}
                     style={styles.container}>
-                    <PlantPlotListModal isVisible={speciesModal} toogleModal={toggleSpeciesModal} setSpecies={setSpecies} />
+                    <PlantPlotListModal isVisible={speciesModal} toggleModal={toggleSpeciesModal} setSpecies={setSpecies} />
                     <View style={styles.wrapper}>
                         {!isEdit && (
                             <AddPlantImage

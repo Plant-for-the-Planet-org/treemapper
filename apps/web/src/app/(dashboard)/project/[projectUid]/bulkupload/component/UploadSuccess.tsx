@@ -1,15 +1,28 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { CheckCircle, XCircle, ArrowLeft, RefreshCw, FileText, Mail, ExternalLink } from 'lucide-react'
 import ForestBulkLoader from './ForestBulkLoader'
 import { createBulkIntervention } from '@shared-core/fetchApi/api.fetch'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { failureReason, track } from '@/lib/analytics/client'
+
+// One id per row, kept for as long as the same validated data is on screen.
+// The server uses it as the intervention uid, so a retry or a remount sends
+// the same ids and an already saved row is refused instead of saved twice.
+const clientIdsFor = new WeakMap<object, string[]>()
+
+type RowResult = { passed: number; failed: { uid: string; error: string }[] }
 
 const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, onStartOver, accessToken }: any) => {
-  const [uploadState, setUploadState] = useState<'uploading' | 'success' | 'error'>('uploading')
+  const [uploadState, setUploadState] = useState<'uploading' | 'success' | 'partial' | 'error'>('uploading')
   const [errorMessage, setErrorMessage] = useState('')
+  const [result, setResult] = useState<RowResult>({ passed: 0, failed: [] })
+  // Guards the automatic start: StrictMode mounts twice in development, and
+  // two uploads in flight would race each other.
+  const inFlight = useRef(false)
+  const started = useRef(false)
 
   // 16 random bytes as hex, trimmed to 24 chars. Uses the Web Crypto API rather
   // than Node's crypto module, since this runs in the browser.
@@ -46,11 +59,20 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       updatedAt: new Date(),
     }))
 
+  const clientIds = (() => {
+    let ids = clientIdsFor.get(validatedData)
+    if (!ids || ids.length !== validatedData.length) {
+      ids = validatedData.map(() => generateUid('inv'))
+      clientIdsFor.set(validatedData, ids as string[])
+    }
+    return ids as string[]
+  })()
+
   const transformDataForUpload = (data: any[]) =>
-    data.map((record) => {
+    data.map((record, index) => {
       const interventionType = record.TYPE !== 'single' ? 'multi-tree-registration' : 'single-tree-registration'
       const payload: any = {
-        clientId: generateUid('inv'),
+        clientId: clientIds[index],
         type: interventionType,
         plantProject: selectedProject.id,
         interventionStartDate: parseDMY(record['PLANTATION START DATE']),
@@ -75,23 +97,53 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       return payload
     })
 
+  // Rows still to send: everything at first, then only what failed. A row
+  // the server reports as already uploaded counts as saved.
+  const pendingIds = useRef<Set<string> | null>(null)
+
   const uploadData = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
     try {
       setUploadState('uploading')
-      const data = transformDataForUpload(validatedData)
+      const all = transformDataForUpload(validatedData)
+      const data = pendingIds.current ? all.filter((row) => pendingIds.current!.has(row.clientId)) : all
       const response = await createBulkIntervention(accessToken, data, selectedProject.id)
-      if (response.statusCode === 200 || response.statusCode === 201) {
-        setUploadState('success')
-      } else {
-        throw new Error('Failed to upload data. Please try again.')
+      if (response.statusCode !== 200 && response.statusCode !== 201) {
+        // The server's own words (row cap, permissions) beat a generic line.
+        throw new Error(response.message || 'Failed to upload data. Please try again.')
       }
+      const body = response.data ?? {}
+      const reported: { uid: string; error: string }[] = body.failedInterventionUid ?? []
+      const failed = reported.filter((f) => f.error !== 'already_uploaded')
+      const savedNow = data.length - failed.length
+      setResult((prev) => ({ passed: (pendingIds.current ? prev.passed : 0) + savedNow, failed }))
+      pendingIds.current = new Set(failed.map((f) => f.uid))
+      setUploadState(failed.length ? 'partial' : 'success')
+      track('bulk_upload_step_completed', { step: 'success', flow: 'template', error_count: failed.length })
     } catch (error: any) {
+      track('bulk_upload_failed', { step: 'submit', flow: 'template', reason: failureReason(error) })
       setUploadState('error')
       setErrorMessage(error.message || 'An unexpected error occurred during upload.')
+    } finally {
+      inFlight.current = false
     }
   }
 
-  useEffect(() => { uploadData() }, [])
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    uploadData()
+  }, [])
+
+  // Name a failed row the way the person knows it: the ID or location from
+  // their spreadsheet, not our generated uid.
+  const rowLabel = (uid: string) => {
+    const index = clientIds.indexOf(uid)
+    const record = index >= 0 ? validatedData[index] : null
+    if (!record) return uid
+    return record['ID'] || record['LOCATION NAME'] || `Row ${index + 1}`
+  }
 
   const SummaryRow = ({ label, value, tone = 'muted' }: { label: string; value: string; tone?: 'muted' | 'primary' | 'destructive' }) => (
     <div className="flex justify-between text-sm">
@@ -131,7 +183,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       <div className="bg-primary/10 border border-primary/20 rounded-lg p-5 max-w-md mx-auto mb-5 space-y-2">
         <SummaryRow label="Project" value={selectedProject.name} tone="primary" />
         {selectedSite && <SummaryRow label="Site" value={selectedSite.name} tone="primary" />}
-        <SummaryRow label="Records uploaded" value={String(validatedData.length)} tone="primary" />
+        <SummaryRow label="Records uploaded" value={String(result.passed || validatedData.length)} tone="primary" />
         <SummaryRow
           label="Upload date"
           value={new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
@@ -163,6 +215,38 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       <div className="flex flex-col sm:flex-row gap-2 justify-center">
         <Button onClick={() => (window.location.href = `/project/${selectedProject?.uid}/intervention`)}>Go to intervention</Button>
         <Button variant="outline" onClick={() => (window.location.href = '/')}>Home</Button>
+      </div>
+    </div>
+  )
+
+  const renderPartial = () => (
+    <div className="text-center">
+      <XCircle size={56} className="text-amber-600 mx-auto mb-5" />
+      <h2 className="text-xl font-semibold text-foreground mb-2">Some rows were not saved</h2>
+      <p className="text-sm text-muted-foreground mb-6">
+        {result.passed} of {validatedData.length} rows were saved. The rows below were not. Retry sends only these rows.
+      </p>
+
+      <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-5 max-w-lg mx-auto mb-6 text-left">
+        <h3 className="text-sm font-semibold text-destructive mb-2">Not saved ({result.failed.length})</h3>
+        <ul className="space-y-1 max-h-60 overflow-y-auto text-sm">
+          {result.failed.map((f) => (
+            <li key={f.uid} className="flex justify-between gap-4">
+              <span className="font-medium text-foreground">{rowLabel(f.uid)}</span>
+              <span className="text-destructive/80 text-right">{f.error}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-2 justify-center">
+        <Button onClick={uploadData}>
+          <RefreshCw size={14} className="mr-1.5" />
+          Retry failed rows
+        </Button>
+        <Button variant="outline" onClick={() => (window.location.href = `/project/${selectedProject?.uid}/intervention`)}>
+          Go to interventions
+        </Button>
       </div>
     </div>
   )
@@ -222,6 +306,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       <CardContent className="p-8 lg:p-12">
         {uploadState === 'uploading' && renderUploading()}
         {uploadState === 'success' && renderSuccess()}
+        {uploadState === 'partial' && renderPartial()}
         {uploadState === 'error' && renderError()}
       </CardContent>
     </Card>

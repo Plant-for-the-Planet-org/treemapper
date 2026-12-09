@@ -15,9 +15,11 @@ import { RootState } from 'src/store';
 import { updateInviteId, markInviteHandled } from 'src/store/slice/tempStateSlice';
 import { useDeepLinking } from 'src/hooks/useDeeplink';
 import { acceptEmailInvite, acceptLinkInvite, getMobileInviteStatus, getMobileInviteStatusEmail, getUserProjects } from 'src/api/api.fetch';
-import { updateProjectState, updateCurrentProject } from 'src/store/slice/projectStateSlice';
+import { updateProjectState, updateCurrentProject, updateProjectAppModes } from 'src/store/slice/projectStateSlice';
+import { appModesFromProjects } from 'src/hooks/useAppMode';
 import useProjectManagement from 'src/hooks/realm/useProjectManagement';
 
+import { Typography } from 'src/utils/constants'
 type InviteStatus = 'pending' | 'accepted' | 'declined' | 'expired' | 'discarded';
 
 interface InviteData {
@@ -77,6 +79,7 @@ const DeepLinkModal = () => {
       const result = await addAllProjects(responseData);
       if (result) {
         dispatch(updateProjectState(true));
+        dispatch(updateProjectAppModes(appModesFromProjects(responseData)));
         if (!currentProject.projectId) {
           const firstProject = responseData[0];
           dispatch(updateCurrentProject({
@@ -130,10 +133,12 @@ const DeepLinkModal = () => {
         setTimeout(() => {
           handleClose();
         }, 2500);
-      } else if (result?.response?.message) {
+      } else if (!result?.success) {
         // Server sent a specific reason (wrong account, expired, already a
-        // member, restricted domain, ...). Show it as-is.
-        showError(result.response.message, result.response.code);
+        // member, restricted domain, ...): show it as-is. With no reason (a
+        // network failure has no body at all) say it failed. This used to fall
+        // through to the success message below.
+        showError(result?.response?.message || 'Failed to accept invitation. Please try again.', result?.response?.code);
       } else {
         setSuccessMessage('Invitation accepted successfully');
         refreshProjectsAfterAccept();
@@ -465,17 +470,17 @@ const styles = StyleSheet.create({
     borderColor: '#E8F5EC',
   },
   title: {
-    fontSize: 26,
+    fontSize: Typography.FONT_SIZE_26,
     fontWeight: '700',
     color: '#1A1A1A',
     textAlign: 'center',
     marginBottom: 12,
   },
   description: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     color: '#666666',
     textAlign: 'center',
-    lineHeight: 24,
+    lineHeight: Typography.LINE_HEIGHT_24,
     marginBottom: 24,
     paddingHorizontal: 4,
   },
@@ -483,7 +488,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   codeLabel: {
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: '#666666',
     marginBottom: 8,
     fontWeight: '500',
@@ -496,7 +501,7 @@ const styles = StyleSheet.create({
     borderColor: '#E0E0E0',
   },
   codeText: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     color: '#1A1A1A',
     fontFamily: 'monospace',
     textAlign: 'center',
@@ -513,9 +518,9 @@ const styles = StyleSheet.create({
   },
   errorText: {
     flex: 1,
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: '#D32F2F',
-    lineHeight: 20,
+    lineHeight: Typography.LINE_HEIGHT_20,
   },
   buttonContainer: {
     flexDirection: 'row',
@@ -534,7 +539,7 @@ const styles = StyleSheet.create({
     borderColor: '#E0E0E0',
   },
   declineButtonText: {
-    fontSize: 17,
+    fontSize: Typography.FONT_SIZE_17,
     fontWeight: '600',
     color: '#666666',
   },
@@ -565,7 +570,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   acceptButtonText: {
-    fontSize: 17,
+    fontSize: Typography.FONT_SIZE_17,
     fontWeight: '600',
     color: '#FFFFFF',
   },
@@ -576,7 +581,7 @@ const styles = StyleSheet.create({
     paddingVertical: 80,
   },
   loadingText: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     color: '#666666',
     marginTop: 16,
     fontWeight: '500',
@@ -590,11 +595,11 @@ const styles = StyleSheet.create({
     borderColor: '#FFE0B2',
   },
   statusMessage: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     color: '#E65100',
     textAlign: 'center',
     fontWeight: '600',
-    lineHeight: 22,
+    lineHeight: Typography.LINE_HEIGHT_22,
   },
   projectContainer: {
     backgroundColor: '#F0F9F5',
@@ -605,7 +610,7 @@ const styles = StyleSheet.create({
     borderColor: '#E8F5EC',
   },
   projectLabel: {
-    fontSize: 12,
+    fontSize: Typography.FONT_SIZE_12,
     color: '#666666',
     marginBottom: 4,
     fontWeight: '500',
@@ -613,7 +618,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   projectName: {
-    fontSize: 20,
+    fontSize: Typography.FONT_SIZE_20,
     fontWeight: '700',
     color: '#007A49',
     marginBottom: 4,
@@ -622,9 +627,9 @@ const styles = StyleSheet.create({
     maxHeight: 120,
   },
   projectDescription: {
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: '#666666',
-    lineHeight: 20,
+    lineHeight: Typography.LINE_HEIGHT_20,
   },
   metaContainer: {
     marginBottom: 24,
@@ -640,13 +645,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   metaLabel: {
-    fontSize: 12,
+    fontSize: Typography.FONT_SIZE_12,
     color: '#999999',
     marginBottom: 2,
     fontWeight: '500',
   },
   metaValue: {
-    fontSize: 15,
+    fontSize: Typography.FONT_SIZE_15,
     color: '#1A1A1A',
     fontWeight: '600',
   },
@@ -668,7 +673,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   retryButtonText: {
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: '#007A49',
     fontWeight: '600',
   },
@@ -685,9 +690,9 @@ const styles = StyleSheet.create({
   },
   successText: {
     flex: 1,
-    fontSize: 15,
+    fontSize: Typography.FONT_SIZE_15,
     color: '#2E7D32',
-    lineHeight: 22,
+    lineHeight: Typography.LINE_HEIGHT_22,
     fontWeight: '600',
   },
 });

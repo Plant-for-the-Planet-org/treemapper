@@ -20,7 +20,7 @@ import { DropdownData } from 'src/types/interface/app.interface'
 import { v4 as uuid } from 'uuid'
 import useInterventionManagement from 'src/hooks/realm/useInterventionManagement'
 import { useToast } from 'react-native-toast-notifications'
-import { useSelector } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import { SCALE_26, SCALE_36 } from 'src/utils/constants/spacing'
 import { AvoidSoftInput, AvoidSoftInputView } from 'react-native-avoid-softinput'
@@ -31,9 +31,14 @@ import { measurementValidation } from 'src/utils/constants/measurementValidation
 import AlertModal from 'src/components/common/AlertModal'
 import DeleteModal from 'src/components/common/DeleteModal'
 import getUserLocation from 'src/utils/helpers/getUserLocation'
-import { point } from '@turf/helpers';
-import distance from '@turf/distance';
+import useLocationPermission from 'src/hooks/useLocationPermission'
+import { judgeProximity, ProximityResult } from 'src/gps/proximity'
+import { parseAccuracy } from 'src/gps/provenance'
 import * as ExpoImage from 'expo-image'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { guideEvent } from 'src/guide/guideStore'
+import { registerRatingEvent } from 'src/store/slice/appStateSlice'
 
 const PredefineReasons: Array<{
     label: string
@@ -69,11 +74,15 @@ const PredefineReasons: Array<{
 
 
 
+// How close counts as "at the tree" before allowing for GPS error.
+const REMEASURE_RANGE_M = 20
+
 const TreeRemeasurementView = () => {
     const [treeDetails, setTreeDetails] = useState<SampleTree | null>(null)
     const [height, setHeight] = useState('')
     const [width, setWidth] = useState('')
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
+    const dispatch = useDispatch()
     const { addPlantHistory, checkAndUpdatePlantHistory, EditHistory } = useInterventionManagement()
     const route = useRoute<RouteProp<RootStackParamList, 'TreeRemeasurement'>>()
     const [isAlive, setIsAlive] = useState(true)
@@ -99,6 +108,11 @@ const TreeRemeasurementView = () => {
     const isNonISUCountry = nonISUCountries.includes(Country)
     const [showSkipModal, setShowSkipModal] = useState(false)
     const [showAccuracyModal, setShowAccuracyModal] = useState(false)
+    // Why the location warning is up: too far, or GPS too weak to tell.
+    const [proximity, setProximity] = useState<ProximityResult | null>(null)
+    // The 20 m proximity gate below is only meaningful against a live fix, and
+    // this screen has no map to keep one running.
+    useLocationPermission({ track: true })
     useEffect(() => {
         if (treeId) {
             const treeData = realm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, treeId);
@@ -125,24 +139,44 @@ const TreeRemeasurementView = () => {
         };
     })
 
-    function isWithinRange(currentLat, currentLng, targetLat, targetLng, range = 20) {
-        // Create point features for the current location and the target location
-        const currentLocation = point([currentLng, currentLat]);
-        const targetLocation = point([targetLng, targetLat]);
-
-        // Calculate the distance between the two points in meters
-        const distanceInMeters = distance(currentLocation, targetLocation, { units: 'meters' });
-
-        // Check if the distance is within the specified range
-        return distanceInMeters <= range;
+    // Whether the phone is at the tree, allowing for the accuracy of both the
+    // phone's reading and the tree's recorded point (src/gps/proximity.ts). It
+    // used to be a flat 20 m on two positions treated as exact, so a person at
+    // the tree with an ordinary ±15 m reading was told they were not.
+    const checkProximity = (): ProximityResult => {
+        const { lat, long, accuracy, isStale } = getUserLocation()
+        return judgeProximity({
+            phone: { lat, lng: long, accuracy, isStale },
+            target: {
+                lat: treeDetails.latitude,
+                lng: treeDetails.longitude,
+                accuracy: parseAccuracy(treeDetails.location_accuracy),
+            },
+            rangeM: REMEASURE_RANGE_M,
+        })
     }
+
+    // Stored with the record, so "submitted away from the tree" can later be
+    // told apart from "submitted on weak GPS".
+    const proximityDetail = (result: ProximityResult) => ({
+        key: 'proximity',
+        value: JSON.stringify({
+            verdict: result.verdict,
+            distanceM: result.distanceM !== null ? Math.round(result.distanceM * 10) / 10 : null,
+            allowedM: Math.round(result.allowedM * 10) / 10,
+            accuracyM: result.phoneAccuracyM !== null ? Math.round(result.phoneAccuracyM * 10) / 10 : null,
+        }),
+        accessType: 'app' as const,
+    })
 
     const handleSkip = async () => {
         setShowSkipModal(false)
         const updatedHeight = height.replace(/,/g, '.');
         const updatedWidth = width.replace(/,/g, '.');
         const { lat, long } = getUserLocation()
-        const isWithin20m = isWithinRange(lat, long, treeDetails.latitude, treeDetails.longitude)
+        // Weak or stale GPS cannot confirm proximity, so it must not read as "yes".
+        const skipProximity = checkProximity()
+        const isWithin20m = skipProximity.verdict === 'near'
         const param: History = {
             history_id: uuid(),
             eventName: 'skip',
@@ -182,7 +216,8 @@ const TreeRemeasurementView = () => {
                     key: 'withinRange',
                     value: String(isWithin20m),
                     accessType: 'private',
-                }
+                },
+                proximityDetail(skipProximity),
             ]
         }
         const result = await addPlantHistory(treeId, param, true)
@@ -288,9 +323,12 @@ const TreeRemeasurementView = () => {
         const finalHeight = updatedHeight || treeDetails.specie_height
         const finalWidth = updatedWidth || treeDetails.specie_diameter
         const { lat, long } = getUserLocation()
-        const isWithin20m = isWithinRange(lat, long, treeDetails.latitude, treeDetails.longitude)
+        // Weak or stale GPS cannot confirm proximity, so it must not read as "yes".
+        const submitProximity = checkProximity()
+        const isWithin20m = submitProximity.verdict === 'near'
 
         if (!gpsValidated && !isWithin20m) {
+            setProximity(submitProximity)
             setShowAccuracyModal(true)
             return
         }
@@ -334,11 +372,19 @@ const TreeRemeasurementView = () => {
                     key: 'withinRange',
                     value: String(isWithin20m),
                     accessType: 'private',
-                }
+                },
+                proximityDetail(submitProximity),
             ]
         }
         const result = await finalResult(param)
         if (result) {
+            // Finishes the remeasure walkthrough. Only reached once the write
+            // succeeded: a measurement held back by validation or the
+            // proximity alert returns above.
+            guideEvent(GUIDE_FACTS.TREE_REMEASURED)
+            // A saved remeasurement is a happy moment for the store review
+            // card, like a saved intervention. AppRatingGate decides.
+            dispatch(registerRatingEvent())
             setTimeout(async () => {
                 await checkAndUpdatePlantHistory(interventionId)
             }, 300);
@@ -395,11 +441,13 @@ const TreeRemeasurementView = () => {
                     showAnimationDuration={200}
                     style={styles.container}>
                     <View style={styles.wrapper}>
-                        <PlaceHolderSwitch
-                            description={'This tree is still alive'}
-                            selectHandler={setIsAlive}
-                            value={isAlive}
-                        />
+                        <GuideTarget id={GUIDE_TARGETS.REMEASURE_ALIVE} style={styles.tourFill}>
+                            <PlaceHolderSwitch
+                                description={'This tree is still alive'}
+                                selectHandler={setIsAlive}
+                                value={isAlive}
+                            />
+                        </GuideTarget>
                         {isAlive ? <>
                             {!!imageUri && <View style={styles.imageWrapper}><View style={styles.imageContainer}>
                                 <ExpoImage.Image
@@ -417,6 +465,7 @@ const TreeRemeasurementView = () => {
                                     </TouchableOpacity>
                                 </View>
                             </View></View>}
+                            <GuideTarget id={GUIDE_TARGETS.REMEASURE_MEASURE} style={styles.tourFill}>
                             <View style={styles.inputWrapper}>
                                 <OutlinedTextInput
                                     placeholder={i18next.t('label.select_species_height')}
@@ -448,7 +497,8 @@ const TreeRemeasurementView = () => {
                                     keyboardType={'default'}
                                     defaultValue={comment}
                                     trailingText={''} errMsg={''} />
-                            </View></> :
+                            </View>
+                            </GuideTarget></> :
                             <>
                                 <CustomDropDownPicker
                                     label={'Reason'}
@@ -487,20 +537,28 @@ const TreeRemeasurementView = () => {
                     labelStyle={styles.skipText}
                     pressHandler={() => { setShowSkipModal(true) }}
                 />}
-                <CustomButton
-                    label={!isAlive ? "Save" : imageURL()}
-                    containerStyle={styles.btnContainer}
-                    pressHandler={validateData}
-                    loading={loading}
-                    disable={loading}
-                />
+                <GuideTarget id={GUIDE_TARGETS.REMEASURE_SAVE} style={styles.btnContainer}>
+                    <CustomButton
+                        label={!isAlive ? "Save" : imageURL()}
+                        pressHandler={validateData}
+                        loading={loading}
+                        disable={loading}
+                    />
+                </GuideTarget>
             </View>
             <AlertModal
                 visible={showAccuracyModal}
-                heading={"Location Warning"}
-                message={"Your device is more than 20 meters away from the tree you are remeasuring. Do you still want to submit the data?"}
-                primaryBtnText={'cancel'}
-                secondaryBtnText={'Continue'}
+                heading={i18next.t('label.gps_location_warning')}
+                message={
+                    proximity?.verdict === 'far' && proximity.distanceM !== null
+                        ? i18next.t('label.gps_remeasure_far_message', {
+                            distance: Math.round(proximity.distanceM),
+                            allowed: Math.round(proximity.allowedM),
+                        })
+                        : i18next.t('label.gps_remeasure_unsure_message')
+                }
+                primaryBtnText={i18next.t('label.cancel')}
+                secondaryBtnText={i18next.t('label.continue')}
                 onPressPrimaryBtn={acceptAccuracyAlert}
                 onPressSecondaryBtn={rejectAccuracyAlert}
                 showSecondaryButton={true}
@@ -522,6 +580,14 @@ const styles = StyleSheet.create({
     },
     inputWrapper: {
         width: '95%',
+    },
+    // GuideTarget wraps its children in a plain View, and the form is laid out
+    // with percentage widths inside a centred column. Without a width of its
+    // own that wrapper sizes to its content, and a child asking for 95% of it
+    // has nothing to measure against.
+    tourFill: {
+        width: '100%',
+        alignItems: 'center',
     },
     footer: {
         width: "100%",
@@ -547,7 +613,7 @@ const styles = StyleSheet.create({
     },
     skipText: {
         color: Colors.NEW_PRIMARY,
-        fontSize: 18,
+        fontSize: Typography.FONT_SIZE_18,
         fontFamily: Typography.FONT_FAMILY_REGULAR
     },
     btnContainer: {

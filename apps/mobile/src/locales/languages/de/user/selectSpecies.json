@@ -75,5 +75,8 @@
   "explore_and_manage_species": "Durchsuche und verwalte Arten",
   "search": "Durchsuche ",
   "number_species": "60.000 Arten ",
-  "add_species_in_fav": "und füge Arten zu \ndeinen Favoriten hinzu."
+  "add_species_in_fav": "und füge Arten zu \ndeinen Favoriten hinzu.",
+  "edit_species": "Art bearbeiten",
+  "project_species_not_editable": "Projektarten können hier nicht bearbeitet werden. Schalte '{{toggle}}' aus, um deine Favoriten zu bearbeiten.",
+  "unknown_species_not_editable": "Unbekannte Arten können nicht bearbeitet werden."
 }

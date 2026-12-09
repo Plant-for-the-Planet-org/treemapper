@@ -25,7 +25,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getAllWorkspacesApi, getWorkspaceProjectsApi, startImpersonationWork, transferProjectApi, updateProjectStatusApi } from '@shared-core/fetchApi/api.fetch';
+import { toast } from 'react-toastify';
+import { getMyAdminWorkspaces, getWorkspaceProjectsApi, startImpersonationWork, transferProjectApi, updateProjectStatusApi } from '@shared-core/fetchApi/api.fetch';
 import { sanitizeAvatarUrl } from '@shared-core/utils/avatarUrl';
 import { useToken } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
@@ -75,6 +76,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import ProjectSettingsModal from './ProjectSettingsModal';
+import { csvCell } from '@/utils/spreadsheet/writeTable'
+import { track } from '@/lib/analytics/client'
 
 /* ─── status tones ───────────────────────────────────────────────────────────
  * shadcn Badge has no success/warning variants, so we map each domain status to
@@ -211,7 +214,7 @@ const PROJECT_STATUSES: { value: 'active' | 'in_review' | 'suspended' | 'disable
   { value: 'disabled', label: 'Disabled' },
 ];
 
-type WorkspaceOption = { uid: string; name: string; slug: string; type: string };
+type WorkspaceOption = { uid: string; name: string; slug: string; type?: string };
 
 /* ─── email templates ────────────────────────────────────────────────────────── */
 
@@ -234,10 +237,6 @@ const EMAIL_TEMPLATES = [
 
 /* ─── CSV export ─────────────────────────────────────────────────────────────── */
 
-function csvCell(value: string | number) {
-  const s = String(value ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 function exportProjectsToCsv(projects: Project[], workspaceName: string) {
   const headers = ['Name', 'Slug', 'Status', 'Visibility', 'Members', 'Sites', 'Country', 'Created'];
@@ -402,7 +401,10 @@ function ProjectDetailModal({
 
   useEffect(() => {
     if (!accessToken) return;
-    getAllWorkspacesApi(accessToken).then((res) => {
+    // Only workspaces the user owns or admins: that is what the transfer
+    // route requires on the destination. The full list (/workspace/all) is
+    // superadmin-only on the server.
+    getMyAdminWorkspaces(accessToken).then((res) => {
       if (Array.isArray(res?.data)) {
         setWorkspaces(res.data.filter((w: WorkspaceOption) => w.uid !== workspaceUid));
       }
@@ -445,7 +447,9 @@ function ProjectDetailModal({
       if (resp?.statusCode === 200) {
         window.location.replace('/');
         window.location.reload();
+        return;
       }
+      toast.error(resp?.message || 'Could not start impersonation');
     } finally {
       setImpersonating(false);
     }
@@ -891,7 +895,10 @@ export function ProjectManagementSection() {
               size="sm"
               className="gap-2"
               disabled={projects.length === 0}
-              onClick={() => exportProjectsToCsv(filteredProjects, selectedWorkspace?.name ?? '')}
+              onClick={() => {
+                track('data_exported', { what: 'projects', format: 'csv', source: 'workspace_projects' })
+                exportProjectsToCsv(filteredProjects, selectedWorkspace?.name ?? '')
+              }}
             >
               <Download className="h-4 w-4" />
               Export

@@ -32,6 +32,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { track } from '@/lib/analytics/client';
 
 const DataValidation = ({ fileData, onBack, onNext }) => {
   const [isValidating, setIsValidating] = useState(true);
@@ -390,6 +391,16 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
 
       setData(processedFileData);
       setValidationResults(results);
+
+      const rowsWithErrors = results.filter(r => r.hasErrors).length;
+      if (rowsWithErrors > 0) {
+        track('bulk_upload_failed', {
+          step: 'validate',
+          flow: 'template',
+          reason: 'rows_with_errors',
+          error_count: rowsWithErrors,
+        });
+      }
 
       setTimeout(() => {
         setIsValidating(false);

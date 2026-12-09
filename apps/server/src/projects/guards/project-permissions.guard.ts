@@ -6,6 +6,12 @@ import { PROJECT_PERMISSIONS_KEY } from '../decorators/project-permissions.decor
 
 const PROJECT_PARAM_ALIASES = ['id', 'projectId', 'projectUid', 'uid'] as const;
 
+// A suspended or disabled project is read-only for its members. Requests are
+// judged by method: a POST that only reads (an export, say) is refused too,
+// which is the safe side for a project someone chose to suspend.
+const LOCKED_STATUSES = new Set(['suspended', 'disabled']);
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 // Resolve the project identifier from the request. Route params take priority,
 // then the body, then the query. This lets routes that carry the project id in
 // the body (e.g. POST /mobile/site) pass the guard without a :id path param.
@@ -37,16 +43,36 @@ export class ProjectPermissionsGuard implements CanActivate {
     }
     const request = context.switchToHttp().getRequest();
     const userId = request.user?.id;
-    this.logger.log(`[ProjectGuard] ${request.method} ${request.url} userId=${userId} roles=${JSON.stringify(roles)} perms=${JSON.stringify(requiredPerms)}`);
+    this.logger.debug(`[ProjectGuard] ${request.method} ${request.url} userId=${userId} roles=${JSON.stringify(roles)} perms=${JSON.stringify(requiredPerms)}`);
     if (!userId) {
       this.logger.warn(`[ProjectGuard] DENY: no userId (unauthenticated)`);
       throw new UnauthorizedException('Authentication required');
     }
     const projectUid = resolveProjectUid(request.params, request.body, request.query);
     if (!projectUid) {
-      this.logger.warn(`[ProjectGuard] DENY: project identifier missing from params=${JSON.stringify(request.params)} body=${JSON.stringify(request.body)}`);
+      this.logger.warn(`[ProjectGuard] DENY: project identifier missing from ${request.method} ${request.url} (param keys: ${Object.keys(request.params ?? {}).join(',') || 'none'})`);
       throw new BadRequestException('Project identifier missing from request');
     }
+    // Deleted and suspended projects. Checked before membership because the
+    // membership entry is cached for 50 minutes and knows nothing of either.
+    const state = await this.projectsService.getProjectAccessState(projectUid);
+    if (!state || state.deleted) {
+      this.logger.warn(`[ProjectGuard] DENY: project ${projectUid} missing or deleted`);
+      throw new ForbiddenException('You do not have access to this project');
+    }
+    const isRealSuperAdmin = request.user?.type === 'superadmin' && request.user?.impersonated !== true;
+    if (
+      LOCKED_STATUSES.has(state.status) &&
+      !READ_METHODS.has(String(request.method).toUpperCase()) &&
+      !isRealSuperAdmin
+    ) {
+      this.logger.warn(`[ProjectGuard] DENY: project ${projectUid} is ${state.status} (read-only)`);
+      throw new ForbiddenException({
+        message: 'This project is suspended. You can view its data, but not change it.',
+        code: 'project_read_only',
+      });
+    }
+
     let membership = await this.projectCacheService.getUserProject(projectUid, userId);
     let source = membership ? 'cache' : 'none';
     if (!membership) {
@@ -73,7 +99,7 @@ export class ProjectPermissionsGuard implements CanActivate {
       };
       source = 'workspaceAdmin';
     }
-    this.logger.log(`[ProjectGuard] membership source=${source} projectId=${membership.projectId} role=${membership.role} extraPerms=${JSON.stringify(membership.extraPermissions ?? [])}`);
+    this.logger.debug(`[ProjectGuard] membership source=${source} projectId=${membership.projectId} role=${membership.role} extraPerms=${JSON.stringify(membership.extraPermissions ?? [])}`);
     const hasRole = roles ? roles.includes(membership.role) : false;
     const hasPerm = requiredPerms
       ? requiredPerms.some(p => (membership.extraPermissions ?? []).includes(p))
@@ -83,7 +109,7 @@ export class ProjectPermissionsGuard implements CanActivate {
       throw new ForbiddenException(`You need one of these roles: ${(roles ?? []).join(', ')} or a matching extra permission to access this resource`);
     }
     request.membership = membership;
-    this.logger.log(`[ProjectGuard] ALLOW projectId=${membership.projectId} role=${membership.role}`);
+    this.logger.debug(`[ProjectGuard] ALLOW projectId=${membership.projectId} role=${membership.role}`);
     return true;
   }
 }

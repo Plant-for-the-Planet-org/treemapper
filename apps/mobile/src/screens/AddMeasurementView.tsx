@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from 'src/utils/constants'
 import { AvoidSoftInput, AvoidSoftInputView } from "react-native-avoid-softinput";
 import getUserLocation from 'src/utils/helpers/getUserLocation'
+import useLocationPermission from 'src/hooks/useLocationPermission'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
 import i18next from 'i18next'
@@ -29,9 +30,14 @@ import { setUpIntervention } from 'src/utils/helpers/formHelper/selectInterventi
 import { errorHaptic } from 'src/utils/helpers/hapticFeedbackHelper'
 import { useToast } from 'react-native-toast-notifications'
 import { measurementValidation } from 'src/utils/constants/measurementValidation'
+import { readLocationProvenance } from 'src/gps/provenance'
 
 const AddMeasurement = () => {
   const realm = useRealm()
+  // This screen has no map, but it writes device_latitude/longitude at save
+  // time. Without its own watch it would record wherever the last map screen
+  // left the fix, which can be minutes and several hundred metres ago.
+  useLocationPermission({ track: true })
   const SampleTreeData = useSelector((state: RootState) => state.sampleTree)
   const Intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, SampleTreeData.form_id);
   const [showOptimalAlert, setShowOptimalAlert] = useState(false)
@@ -150,7 +156,16 @@ const AddMeasurement = () => {
   const submitDetails = async () => {
     const updatedHeight = height.replace(/,/g, '.');
     const updatedWidth = width.replace(/,/g, '.');
-    const { lat, long, accuracy } = getUserLocation()
+    const { lat, long } = getUserLocation()
+    // The accuracy of the reading the tree's pin stands on, not of whatever the
+    // GPS says now: this screen comes after the photo and the measurements,
+    // and the person may have walked on. Empty when the phone did not measure
+    // the point (tapped, or from a Garmin). It used to be the live figure at
+    // submit, and "0" with no fix at all, which read as a perfect reading.
+    const pinFix = Intervention && setUpIntervention(Intervention.intervention_key).has_sample_trees
+      ? SampleTreeData.location_fix
+      : readLocationProvenance(Intervention?.meta_data)
+    const pinAccuracy = pinFix?.accuracy ?? null
     const treeDetails: SampleTree = {
       tree_id: id,
       species_guid: SampleTreeData.current_species.guid,
@@ -160,7 +175,7 @@ const AddMeasurement = () => {
       longitude: SampleTreeData.coordinates[0][0],
       device_latitude: lat || 0,
       device_longitude: long || 0,
-      location_accuracy: String(accuracy),
+      location_accuracy: pinAccuracy !== null ? String(pinAccuracy) : '',
       image_url: SampleTreeData.image_url,
       cdn_image_url: '',
       specie_name: SampleTreeData.current_species.scientificName,

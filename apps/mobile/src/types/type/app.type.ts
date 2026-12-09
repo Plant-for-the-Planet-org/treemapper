@@ -9,7 +9,7 @@ export type DATA_VISIBILITY = 'public' | 'private' | 'app'
 
 export type MAP_BOUNDS = "DISPLAY_MAP" | "POINT_MAP" | "POLYGON_MAP" | "PREVIEW_MAP" | "UNKNOWN"
 
-export type SIDE_DRAWER_ELEMENTS = 'logout' | 'manage_species' | 'manage_projects' | 'additional_data' | 'offline_map' | 'data_explorer' | 'activity_log' | 'inventory' | 'language' | 'delete' | 'guide' | 'notification' | 'features' | 'feedback' | 'forms'
+export type SIDE_DRAWER_ELEMENTS = 'logout' | 'manage_species' | 'manage_projects' | 'additional_data' | 'offline_map' | 'data_explorer' | 'activity_log' | 'inventory' | 'language' | 'delete' | 'guide' | 'notification' | 'features' | 'feedback' | 'forms' | 'tours' | 'analytics_consent' | 'app_mode'
 
 
 export type INTERVENTION_STATUS = 'SYNCED' | 'INITIALIZED' | 'PENDING_DATA_UPLOAD' | 'PENDING_SAMPLE_TREE' | "PENDING_TREE_IMAGE" | "PENDING_REMEASUREMENT_SYNC" | "REMEASUREMENT_DATA_UPLOAD" | "REMEASUREMENT_EVENT_UPDATE" | "SKIP_REMEASUREMENT"
@@ -41,4 +41,12 @@ export type LAST_SCREEN = "FORM" | "LOCATION" | "SPECIES" | "TOTAL_TREES" | "TRE
 // the server returned a 4xx for this payload, so retrying the same data can
 // never succeed. Both quarantine the record out of the sync queue until the
 // user edits it (editing resets fix_required to "NO").
-export type FIX_REQUIRED = "NO" | "PROJECT_ID_MISSING" | "UNKNOWN" | "SERVER_REJECTED"
+// "INCOMPLETE_DATA": the record arrived from the server with fields missing
+// or unreadable, so defaults were stored in their place. It is already
+// uploaded, so this never holds back a sync; it marks the record in the
+// list and carries the reason in fix_reason.
+export type FIX_REQUIRED = "NO" | "PROJECT_ID_MISSING" | "UNKNOWN" | "SERVER_REJECTED" | "INCOMPLETE_DATA"
+
+// Simple shows only what a planter needs; Full is the whole toolbox.
+// See src/hooks/useAppMode.ts for how the two are chosen.
+export type AppMode = 'simple' | 'full'

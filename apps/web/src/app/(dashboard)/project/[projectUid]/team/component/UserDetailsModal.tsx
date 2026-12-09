@@ -19,6 +19,9 @@ const ALL_PERMISSIONS = [
   { key: 'approve_site', label: 'Approve Site' },
   { key: 'add_site', label: 'Add Site' },
   { key: 'request_species', label: 'Request Species' },
+  // Lets a contributor build and publish project forms. The server has always
+  // honoured it; it just could not be granted from here.
+  { key: 'manage_form', label: 'Manage Forms' },
 ] as const
 
 function capitalize(str: string) {

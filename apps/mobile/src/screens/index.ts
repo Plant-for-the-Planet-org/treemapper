@@ -15,17 +15,13 @@ import AddMeasurementView from './AddMeasurementView'
 import DynamicFormView from './DynamicFormView'
 import ManageProjectsView from './ManageProjectsView'
 import DataExplorerView from './DataExplorerView'
-import AdditionalDataView from './AdditionalDataView'
 import OfflineMapSelectionView from './OfflineMapSelectionView'
 import OfflineMapView from './OfflineMapView'
+import OfflineAreaView from './OfflineAreaView'
 import ReviewTreeDetails from './ReviewTreeDetails'
 import ActivityLogsView from './ActivityLogsView'
-import MetaDataElementView from './MetaDataElementView'
-import AdditionDataElementView from './AdditionDataElement'
-import SelectElement from './SelectElementView'
-import LocalFormView from './LocalFormView'
-import ImportForm from './ImportFormView'
 import EditAdditionData from './EditAdditionDataView'
+import AddInterventionDataView from './AddInterventionDataView'
 import EditPolygonView from './EditPolygonView'
 import CreatePlotView from './CreatePlotView'
 import CreatePlotDetailsView from './CreatePlotDetailsView'
@@ -48,6 +44,7 @@ import ProjectSites from './ProjectSitesView'
 import DeleteAccount from './DeleteAccount'
 import CreateProjectScreen from './CreateProject'
 import GuideView from './GuideView'
+import GuidedToursView from './GuidedToursView'
 import NotificationView from './NotificationView'
 import NotificationDetailView from './NotificationDetailView'
 import LanguageSettingsView from './LanguageSettingsView'
@@ -56,6 +53,8 @@ import PlannedTreeEditView from './PlannedTreeEditView'
 import PlannedTreeLocationView from './PlannedTreeLocationView'
 import FormsView from './FormsView'
 import FormDetailView from './FormDetailView'
+import LegacyFormsView from './LegacyFormsView'
+import LegacyFormSyncView from './LegacyFormSyncView'
 
 export default {
   HomeMapView: HomeMapView,
@@ -75,17 +74,17 @@ export default {
   ManageProjects: ManageProjectsView,
   DataExplore: DataExplorerView,
   InterventionPreview: InterventionPreview,
-  AdditionalData: AdditionalDataView,
   OfflineMap: OfflineMapView,
   OfflineMapSelection: OfflineMapSelectionView,
+  OfflineArea: OfflineAreaView,
   ReviewTreeDetails: ReviewTreeDetails,
   ActivityLogs: ActivityLogsView,
-  MetaDataElement: MetaDataElementView,
-  AdditionDataElement: AdditionDataElementView,
-  SelectElement: SelectElement,
-  LocalForm: LocalFormView,
-  ImportForm: ImportForm,
+  // Additional Data is retired: AdditionalDataView, MetaDataElementView,
+  // AdditionDataElement, SelectElementView, LocalFormView and ImportFormView
+  // are no longer reachable. EditAdditionData still edits the built-in
+  // intervention form.
   EditAdditionData: EditAdditionData,
+  AddInterventionData: AddInterventionDataView,
   EditPolygon: EditPolygonView,
   CreatePlot: CreatePlotView,
   CreatePlotDetail: CreatePlotDetailsView,
@@ -108,6 +107,7 @@ export default {
   DeleteAccount: DeleteAccount,
   CreateProject:CreateProjectScreen,
   Guide: GuideView,
+  GuidedTours: GuidedToursView,
   Notification: NotificationView,
   NotificationDetail: NotificationDetailView,
   Language: LanguageSettingsView,
@@ -116,4 +116,6 @@ export default {
   PlannedTreeLocation: PlannedTreeLocationView,
   Forms: FormsView,
   FormDetail: FormDetailView,
+  LegacyForms: LegacyFormsView,
+  LegacyFormSync: LegacyFormSyncView,
 }

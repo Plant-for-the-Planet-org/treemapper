@@ -26,6 +26,8 @@ import { DropdownData } from 'src/types/interface/app.interface'
 import { AvoidSoftInput, AvoidSoftInputView } from 'react-native-avoid-softinput'
 import { validateNumber } from 'src/utils/helpers/formHelper/validationHelper'
 import i18next from 'src/locales/index'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 
 const CreatePlotDetailsView = () => {
@@ -167,6 +169,9 @@ const CreatePlotDetailsView = () => {
         }
     };
 
+    // Backdrop presses on the Create step run the real submit, so the
+    // validation toasts stay the single source of "this is not filled in yet".
+
     const openInfo = () => {
         navigation.navigate('MonitoringInfo')
     }
@@ -181,7 +186,7 @@ const CreatePlotDetailsView = () => {
                     style={styles.container}>
                     <Header label={i18next.t('label.create_plot_header')} rightComponent={<Pressable onPress={openInfo} style={styles.infoWrapper}><InfoIcon style={styles.infoWrapper} onPress={openInfo} /></Pressable>} />
                     <View style={styles.wrapper}>
-                        <View style={{ paddingHorizontal: 20 }}>
+                        <GuideTarget id={GUIDE_TARGETS.PLOT_FORM} style={styles.formTarget}>
                             <AddPlotImage image={plotImage} plotID={plotID} />
                             <OutlinedTextInput
                                 placeholder={i18next.t('label.plot_name')}
@@ -214,7 +219,7 @@ const CreatePlotDetailsView = () => {
                                     errMsg={''} /><Text style={styles.noteWrapper}>
                                     {i18next.t('label.plot_radius_note')}
                                 </Text></>}
-                        </View>
+                        </GuideTarget>
                         {dropDownList.length > 0 && <View style={{ marginLeft: '3%', width: '94%', justifyContent: 'center', alignItems: "center" }}>
                             <CustomDropDownPicker
                                 label={i18next.t('label.plot_group_input')}
@@ -227,13 +232,14 @@ const CreatePlotDetailsView = () => {
                     </View>
                 </AvoidSoftInputView>
             </ScrollView>
-            <CustomButton
-                label={i18next.t('label.create')}
-                containerStyle={styles.btnContainer}
-                pressHandler={submitHandler}
-                hideFadeIn
-            />
-        </SafeAreaView >
+            <GuideTarget id={GUIDE_TARGETS.PLOT_FORM_CREATE} style={styles.btnContainer}>
+                <CustomButton
+                    label={i18next.t('label.create')}
+                    pressHandler={submitHandler}
+                    hideFadeIn
+                />
+            </GuideTarget>
+        </SafeAreaView>
     )
 }
 
@@ -243,6 +249,11 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: Colors.WHITE
+    },
+    // Was an inline { paddingHorizontal: 20 } on the View the GuideTarget
+    // replaced; named so the wrapper keeps the same box to measure.
+    formTarget: {
+        paddingHorizontal: 20,
     },
     wrapper: {
         paddingTop: 20,

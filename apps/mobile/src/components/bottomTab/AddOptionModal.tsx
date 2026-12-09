@@ -3,7 +3,7 @@ import {
   TouchableOpacity,
   View,
   Text,
-  Dimensions,
+  useWindowDimensions,
 } from 'react-native'
 import Animated, {
   useAnimatedStyle,
@@ -32,6 +32,9 @@ import { RootState } from 'src/store'
 import EyeIcon from 'assets/images/svg/EyeIcon.svg'
 import { updateProjectModal } from 'src/store/slice/displayMapSlice'
 import useLocationPermission from 'src/hooks/useLocationPermission'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
+import useAppMode from 'src/hooks/useAppMode'
 
 
 interface Props {
@@ -48,6 +51,45 @@ const AddOptionModal = (props: Props) => {
   const userType = useSelector((state: RootState) => state.userState.type)
   const GPSLocation = useSelector((state: RootState) => state.gpsState.user_location)
   const showPlotFeature = useSelector((state: RootState) => state.userState.showPlotFeature)
+  const { isSimple } = useAppMode()
+
+  const handleSingleTree = () => {
+    if (!checkWhetherProjectIsSelected()) {
+      return
+    }
+    // No pre-navigation location fetch here: the marker screen acquires
+    // location itself on mount. Firing getCurrentPositionAsync now raced
+    // the destination's own location consumers and crashed Android.
+    navigation.navigate('InterventionForm', {
+      id: 'single-tree-registration',
+    })
+    props.setVisible(false)
+  }
+
+  const handleMonitoringPlot = () => {
+    toast.hideAll()
+    navigation.navigate('CreatePlot')
+    props.setVisible(false)
+  }
+
+  const handleProjectSites = () => {
+    provideLocation()
+    navigation.navigate('ProjectSites')
+    props.setVisible(false)
+  }
+
+  const handleMultipleTrees = () => {
+    if (!checkWhetherProjectIsSelected()) {
+      return
+    }
+    // No pre-navigation location fetch here (see the single tree note above):
+    // the marker screen acquires location itself on mount.
+    navigation.navigate('InterventionForm', {
+      id: 'multi-tree-registration',
+    })
+    props.setVisible(false)
+  }
+
 
 
 
@@ -63,6 +105,9 @@ const AddOptionModal = (props: Props) => {
     opacity: opacity.value,
   }))
   const toast = useToast()
+  // Read live rather than at module load, so the menu is still two thirds of
+  // the screen after a rotation.
+  const { width: windowWidth } = useWindowDimensions()
 
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
 
@@ -83,31 +128,28 @@ const AddOptionModal = (props: Props) => {
     }
   };
 
-  const addOptions = [
+  const allOptions = [
     {
       svgIcon: <ChartIcon width={SCALE_24} height={SCALE_24} />,
+      key: 'monitoring_plot',
       title: i18next.t('label.monitoring_plot'),
       coming_soon: false,
-      onPress: () => {
-        toast.hideAll()
-        navigation.navigate('CreatePlot')
-        props.setVisible(false)
-      },
+      tourTargetId: GUIDE_TARGETS.ADD_PLOT,
+      onPress: handleMonitoringPlot,
       disabled: false,
     },
     {
       svgIcon: <CrossArrow width={SCALE_24} height={SCALE_24} />,
+      key: 'project_sites',
       title: i18next.t('label.project_sites'),
       coming_soon: false,
-      onPress: () => {
-        provideLocation()
-        navigation.navigate('ProjectSites')
-        props.setVisible(false)
-      },
+      tourTargetId: GUIDE_TARGETS.ADD_SITE,
+      onPress: handleProjectSites,
       disabled: false,
     },
     {
       svgIcon: <Intervention width={SCALE_24} height={SCALE_24} />,
+      key: 'intervention',
       title: i18next.t('label.intervention'),
       coming_soon: false,
       onPress: () => {
@@ -121,38 +163,30 @@ const AddOptionModal = (props: Props) => {
     },
     {
       svgIcon: <SingleTreeIcon width={SCALE_24} height={SCALE_24} />,
-      title: i18next.t('label.single_tree'),
+      key: 'single_tree',
+      title: isSimple ? i18next.t('label.plant_one_tree') : i18next.t('label.single_tree'),
       coming_soon: false,
-      onPress: () => {
-        if (checkWhetherProjectIsSelected()) {
-          // No pre-navigation location fetch here: the marker screen acquires
-          // location itself on mount. Firing getCurrentPositionAsync now raced
-          // the destination's own location consumers and crashed Android.
-          navigation.navigate('InterventionForm', {
-            id: 'single-tree-registration',
-          })
-          props.setVisible(false)
-        }
-      },
+      tourTargetId: GUIDE_TARGETS.ADD_SINGLE_TREE,
+      onPress: handleSingleTree,
       disabled: false,
     },
     {
       svgIcon: <MultipleTreeIcon width={SCALE_24} height={SCALE_24} />,
-      title: i18next.t('label.multiple_trees'),
+      key: 'multiple_trees',
+      title: isSimple ? i18next.t('label.plant_many_trees') : i18next.t('label.multiple_trees'),
       coming_soon: false,
-      onPress: () => {
-        if (checkWhetherProjectIsSelected()) {
-          // No pre-navigation location fetch here (see single-tree note above):
-          // the marker screen acquires location itself on mount.
-          navigation.navigate('InterventionForm', {
-            id: 'multi-tree-registration',
-          })
-          props.setVisible(false)
-        }
-      },
+      tourTargetId: GUIDE_TARGETS.ADD_MULTI_TREE,
+      onPress: handleMultipleTrees,
       disabled: false,
     },
   ]
+
+  // Simple view keeps only the two planting flows. The flows themselves are
+  // unchanged; this only hides the other ways in.
+  const SIMPLE_OPTIONS = ['single_tree', 'multiple_trees']
+  const addOptions = isSimple
+    ? allOptions.filter((option) => SIMPLE_OPTIONS.includes(option.key))
+    : allOptions
 
   const toggleModal = () => {
     dispatch(updateProjectModal(true))
@@ -160,24 +194,30 @@ const AddOptionModal = (props: Props) => {
 
   const calcComponents = useMemo(() => {
     return addOptions.map((option) => {
-      return (
-        (
-          <TouchableOpacity
-            key={String(option.title)}
-            style={styles.addButtonOptionWrap}
-            disabled={option.disabled}
-            onPress={option.onPress}>
-            <View style={styles.addButtonOption}>
-              <View style={styles.icon}>{option.svgIcon}</View>
-              <View>
-                <Text style={styles.text}>{i18next.t(option.title)}</Text>
-                {option.coming_soon && (
-                  <Text style={styles.coming_soon}>{i18next.t('label.coming_soon')}</Text>
-                )}
-              </View>
+      const row = (
+        <TouchableOpacity
+          key={option.key}
+          style={styles.addButtonOptionWrap}
+          disabled={option.disabled}
+          onPress={option.onPress}>
+          <View style={styles.addButtonOption}>
+            <View style={styles.icon}>{option.svgIcon}</View>
+            <View>
+              <Text style={styles.text}>{i18next.t(option.title)}</Text>
+              {option.coming_soon && (
+                <Text style={styles.coming_soon}>{i18next.t('label.coming_soon')}</Text>
+              )}
             </View>
-          </TouchableOpacity>
-        )
+          </View>
+        </TouchableOpacity>
+      )
+      if (!option.tourTargetId) {
+        return row
+      }
+      return (
+        <GuideTarget key={option.key} id={option.tourTargetId}>
+          {row}
+        </GuideTarget>
       )
     })
   }, [addOptions])
@@ -187,6 +227,7 @@ const AddOptionModal = (props: Props) => {
     <Animated.View
       style={[
         styles.container,
+        { width: windowWidth / 1.5 },
         animatedStyles,
       ]}>
       <Animated.View style={{ zIndex: 10 }}><>
@@ -222,7 +263,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'white',
     borderRadius: 12,
     elevation: 4,
-    width: Dimensions.get('window').width / 1.5,
     zIndex: 2,
   },
   addButtonOptionWrap: {
@@ -270,12 +310,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10
   },
   projectLabel: {
-    fontSize: 12,
+    fontSize: Typography.FONT_SIZE_12,
     fontFamily: Typography.FONT_FAMILY_REGULAR,
     color: Colors.NEW_PRIMARY,
   },
   projectName: {
-    fontSize: 12,
+    fontSize: Typography.FONT_SIZE_12,
     fontFamily: Typography.FONT_FAMILY_REGULAR,
   },
   divider: {

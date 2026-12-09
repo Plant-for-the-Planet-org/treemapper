@@ -2,7 +2,7 @@
   "expo": {
     "name": "TreeMapper",
     "slug": "treemapper",
-    "version": "3.0.5",
+    "version": "3.0.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -17,22 +17,34 @@
     ],
     "plugins": [
       [
-        "onesignal-expo-plugin",
+        "@react-native-firebase/app",
         {
-          "mode": "development"
+          "ios": {
+            "disableSPM": true
+          }
         }
       ],
-      "@maplibre/maplibre-react-native",
+      "@react-native-firebase/messaging",
+      [
+        "@maplibre/maplibre-react-native",
+        {
+          "android": {
+            "locationEngine": "google"
+          }
+        }
+      ],
       [
         "expo-build-properties",
         {
           "android": {
             "kotlinVersion": "2.0.21",
             "minSdkVersion": 24,
-            "compileSdkVersion": 36
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36
           },
           "ios": {
-            "deploymentTarget": "15.1"
+            "deploymentTarget": "15.1",
+            "useFrameworks": "static"
           }
         }
       ],
@@ -76,11 +88,22 @@
         "react-native-share",
         {}
       ],
-      "expo-image"
+      "expo-image",
+      "./plugins/withCameraCompatOptOut",
+      "./plugins/withSceneLifecycle",
+      "./plugins/withReleaseSigning",
+      "./modules/treemapper-garmin/app.plugin.js",
+      [
+        "./plugins/withPodDeploymentTarget",
+        {
+          "deploymentTarget": "15.1"
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "org.pftp.treemapper",
+      "buildNumber": "308",
       "associatedDomains": [
         "applinks:dev.treemapper.app",
         "applinks:treemapper.app"
@@ -91,10 +114,7 @@
         "backgroundColor": "#F0F7EA"
       },
       "entitlements": {
-        "aps-environment": "development",
-        "com.apple.security.application-groups": [
-          "group.org.pftp.treemapper.onesignal"
-        ],
+        "aps-environment": "production",
         "com.apple.developer.associated-domains": [
           "applinks:dev.treemapper.app",
           "applinks:treemapper.app"
@@ -108,8 +128,13 @@
         "LSMinimumSystemVersion": "12.0",
         "UIBackgroundModes": [
           "remote-notification"
+        ],
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown"
         ]
-      }
+      },
+      "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
       "adaptiveIcon": {
@@ -120,9 +145,11 @@
         "android.permission.CAMERA",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION"
+        "ACCESS_COARSE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS"
       ],
       "package": "org.pftp.treemapper",
+      "versionCode": 72,
       "intentFilters": [
         {
           "action": "VIEW",
@@ -142,7 +169,8 @@
             "DEFAULT"
           ]
         }
-      ]
+      ],
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"

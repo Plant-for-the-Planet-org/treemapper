@@ -8,6 +8,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { isApiOk } from '@/lib/apiResult';
 import { format, parseISO } from 'date-fns';
 import { useToken } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
@@ -26,6 +27,8 @@ import { SpeciesSearch } from './components/SpeciesSearch';
 import { DeleteModal } from './components/DeleteModal';
 import { SpeciesRequestModal } from './components/SpeciesRequestModal';
 import { cdnUrl } from '@/lib/cdn';
+import { csvCell } from '@/utils/spreadsheet/writeTable'
+import { track } from '@/lib/analytics/client'
 
 const SpeciesManagementDashboard = () => {
   const [scientificSpecies, setScientificSpecies] = useState([]);
@@ -180,7 +183,9 @@ const SpeciesManagementDashboard = () => {
       toast.error(response.message || 'An unexpected error occurred.');
       return [];
     }
-    return response.data || [];
+    const found = response.data || [];
+    if (found.length === 0) track('species_not_found');
+    return found;
   };
 
   // Filter and sort logic
@@ -274,6 +279,8 @@ const SpeciesManagementDashboard = () => {
   };
 
   const handleToggleFavorite = async (uid, fav, psid) => {
+    // Optimistic toggle; the snapshot puts it back if the save fails.
+    const before = { scientificSpecies, unknownSpecies, selectedSpecies };
     // Find species in both arrays
     const scientificIndex = scientificSpecies.findIndex(s => s.uid === uid);
     const unknownIndex = unknownSpecies.findIndex(s => s.uid === uid);
@@ -302,10 +309,18 @@ const SpeciesManagementDashboard = () => {
     const species = scientificSpecies.find(s => s.uid === uid) || unknownSpecies.find(s => s.uid === uid);
     const apiUid = species?._originalData?.scientificSpeciesId || uid;
 
-    await updateSpciesFav(accessToken, { fav: fav }, selectedProject.uid, psid);
+    const result = await updateSpciesFav(accessToken, { fav: fav }, selectedProject.uid, psid);
+    if (!isApiOk(result)) {
+      setScientificSpecies(before.scientificSpecies);
+      setUnknownSpecies(before.unknownSpecies);
+      setSelectedSpecies(before.selectedSpecies);
+      toast.error(result?.message || 'Could not update favourite');
+    }
   };
 
   const handleToggleDisabled = async (uid, dis, psid) => {
+    // Optimistic toggle; the snapshot puts it back if the save fails.
+    const before = { scientificSpecies, unknownSpecies, selectedSpecies };
     const scientificIndex = scientificSpecies.findIndex(s => s.uid === uid);
     const unknownIndex = unknownSpecies.findIndex(s => s.uid === uid);
 
@@ -341,7 +356,13 @@ const SpeciesManagementDashboard = () => {
     const species = scientificSpecies.find(s => s.uid === uid) || unknownSpecies.find(s => s.uid === uid);
     const apiUid = species?._originalData?.scientificSpeciesId || uid;
 
-    await updateDisbaleSpecies(accessToken, { disable: dis }, selectedProject.uid, psid);
+    const result = await updateDisbaleSpecies(accessToken, { disable: dis }, selectedProject.uid, psid);
+    if (!isApiOk(result)) {
+      setScientificSpecies(before.scientificSpecies);
+      setUnknownSpecies(before.unknownSpecies);
+      setSelectedSpecies(before.selectedSpecies);
+      toast.error(result?.message || 'Could not update species');
+    }
   };
   const handleImageUpload = (e) => {
     const file = e.target.files[0];
@@ -463,6 +484,7 @@ const SpeciesManagementDashboard = () => {
         console.log('payLoad', payLoad);
         const resp = await createNewProjectSpecies(accessToken || '', payLoad, selectedProject?.uid);
         if (resp.statusCode === 201 || resp.statusCode === 200) {
+          track('species_added', { scope: 'project' })
           toast.success("Species Added")
         } else {
           toast.error(resp.message || "Failed to add species")
@@ -560,11 +582,7 @@ const SpeciesManagementDashboard = () => {
     const csvContent = [
       headers.join(','),
       ...flattenedData.map(row =>
-        headers.map(header =>
-          typeof row[header] === 'string' && row[header].includes(',')
-            ? `"${row[header]}"`
-            : row[header]
-        ).join(',')
+        headers.map(header => csvCell(row[header])).join(',')
       )
     ].join('\n');
 
@@ -578,10 +596,12 @@ const SpeciesManagementDashboard = () => {
     link.click();
     document.body.removeChild(link);
 
+    track('data_exported', { what: 'species', format: 'csv', source: 'species_page' });
     toast.success('Data exported successfully');
   };
 
   const handleRequestNew = () => {
+    track('species_requested');
     setRequestForm({
       scientificName: speciesSearchTerm,
       commonName: '',
@@ -716,7 +736,7 @@ const SpeciesManagementDashboard = () => {
   );
 
   return (
-    <div className="bg-muted/20 flex flex-col h-screen w-full">
+    <div className="bg-muted/20 flex flex-col h-full w-full">
       {/* Bulk Action Bar */}
       <AnimatePresence>
         {canAssignUnknown && selectedUnknownSpecies.length > 0 && (

@@ -9,7 +9,9 @@ import { CaptureStatus } from 'src/interventions/interventions.service';
 import { project, projectMember, workspace, site, scientificSpecies, intervention, tree, interventionSpecies, user, auditLog, workspaceMember, projectSpecies, notifications, migrationRequest, treeRecord, image, feedback } from 'src/database/schema';
 import { CreateFeedbackDto } from './dto/feedback.dto';
 import { RecordPlannedInterventionDto } from './dto/record-planned-intervention.dto';
+import { readTreeLocationAccuracy } from './location-accuracy';
 import { interventionRequiresApproval, siteRequiresApproval } from '../approval-board/approval.util';
+import { assertSiteAccess } from '../common/site-access';
 import { booleanValid } from '@turf/boolean-valid';
 import { getType } from '@turf/invariant';
 import { ExtendedUser, User } from 'src/users/entities/user.entity';
@@ -25,7 +27,7 @@ export interface UserDevice {
   id: number;
   uid: string;
   userId: number | null;
-  oneSignalId: string;
+  fcmToken: string | null;
   deviceId: string;
   deviceOs: string | null;
   deviceName: string | null;
@@ -519,6 +521,7 @@ export class MobileService {
           id: tree.id,
           interventionId: tree.interventionId,
           projectId: intervention.projectId,
+          siteId: intervention.siteId,
         })
         .from(tree)
         .innerJoin(intervention, eq(tree.interventionId, intervention.id))
@@ -529,7 +532,7 @@ export class MobileService {
         throw new NotFoundException('Tree not found');
       }
 
-      await this.authzService.assertProjectMembership(userData.id, treeResult[0].projectId);
+      await this.authzService.assertCanWriteRecord(userData.id, treeResult[0].projectId, treeResult[0].siteId ?? null);
 
       return await this.drizzleService.db.transaction(async (tx) => {
 
@@ -585,6 +588,8 @@ export class MobileService {
           projectId: intervention.projectId,
           type: intervention.type,
           status: intervention.status,
+          reviewStatus: intervention.reviewStatus,
+          siteUid: sql<string | null>`(select ${site.uid} from ${site} where ${site.id} = ${intervention.siteId})`,
           originalGeometry: intervention.originalGeometry,
           interventionStartDate: intervention.interventionStartDate,
         })
@@ -624,7 +629,7 @@ export class MobileService {
 
       // 3. Does a single tree already exist for this plan? (upsert)
       const [existingTree] = await this.drizzleService.db
-        .select({ id: tree.id, uid: tree.uid, hid: tree.hid })
+        .select({ id: tree.id, uid: tree.uid, hid: tree.hid, createdById: tree.createdById })
         .from(tree)
         .where(and(
           eq(tree.interventionId, interventionRow.id),
@@ -634,6 +639,40 @@ export class MobileService {
         .limit(1);
 
       this.logger.log(`[recordPlanned] step3 existingTree=${existingTree ? existingTree.id : 'none'}`);
+
+      // This route exists to turn a plan into a field record, and any
+      // contributor may do that. Once recorded it is an ordinary record, and
+      // on web only owners and admins edit those. So after the first
+      // recording, a contributor may only re-send their own tree (a retry
+      // after a lost response) and only while it is not yet approved.
+      // The plan's site limits apply like any other write.
+      assertSiteAccess(membership, interventionRow.siteUid, 'write');
+
+      const isPlan = interventionRow.status === 'planning';
+      const isManager = membership.role === 'owner' || membership.role === 'admin';
+      if (!isPlan && !isManager) {
+        const ownRecording = existingTree?.createdById === membership.userId;
+        if (!ownRecording || interventionRow.reviewStatus === 'approved') {
+          throw new ForbiddenException('This plan is already recorded. Ask a project admin to change it.');
+        }
+      }
+
+      // A first recording is new field data: it goes to review when the
+      // project gates mobile records, like any other mobile upload.
+      let reviewFields: Record<string, unknown> = {};
+      if (isPlan) {
+        const [projectData] = await this.drizzleService.db
+          .select({
+            approvalBoardEnabled: project.approvalBoardEnabled,
+            approvalSettings: project.approvalSettings,
+          })
+          .from(project)
+          .where(eq(project.id, membership.projectId))
+          .limit(1);
+        if (interventionRequiresApproval(projectData as any, 'mobile')) {
+          reviewFields = { reviewStatus: 'pending', submittedAt: new Date() };
+        }
+      }
 
       // 4. Resolve geometry: use what was sent, else fall back to the planned point.
       const geometry = dto.geometry ?? interventionRow.originalGeometry;
@@ -677,6 +716,9 @@ export class MobileService {
           if (dto.image?.filename) updateSet.image = dto.image.filename;
           if (dto.metadata !== undefined) updateSet.metadata = dto.metadata;
           if (dto.plantingDate) updateSet.plantingDate = plantingDate;
+          // Only alongside a new location: the accuracy describes the point,
+          // so it must never be attached to coordinates it was not taken at.
+          if (locationValue !== undefined) updateSet.accuracy = readTreeLocationAccuracy(dto.metadata);
 
           this.logger.log(`[recordPlanned] tx updating existing tree id=${existingTree.id} set=${JSON.stringify(Object.keys(updateSet))}`);
           await tx.update(tree).set(updateSet).where(eq(tree.id, existingTree.id));
@@ -708,6 +750,7 @@ export class MobileService {
             height: dto.measurements?.height ?? null,
             width: dto.measurements?.width ?? null,
             metadata: dto.metadata ?? null,
+            accuracy: readTreeLocationAccuracy(dto.metadata),
           };
           this.logger.log(`[recordPlanned] tx inserting new tree...`);
           const [created] = await tx.insert(tree).values(treePayload).returning();
@@ -784,6 +827,7 @@ export class MobileService {
           editedAt: writeNow,
           updatedAt: writeNow,
           totalTreeCount: 1,
+          ...reviewFields,
         };
         if (dto.deviceLocation !== undefined) interventionSet.deviceLocation = dto.deviceLocation;
         if (locationValue !== undefined) {
@@ -1026,12 +1070,18 @@ export class MobileService {
       }, {} as Record<number, SiteResponse[]>);
 
       // Rest of your mapping logic remains the same...
-      const response: any[] = userProjects.map(({ project: proj }) => ({
+      const response: any[] = userProjects.map(({ project: proj, projectMember: pm }) => ({
         id: proj.uid,
         geometry: proj.originalGeometry,
         properties: {
           id: proj.uid,
           uid: proj.uid,
+          // The caller's own membership on this project. Mobile mirrors the
+          // role/permission rule of ProjectPermissionsGuard with it, so a
+          // write it cannot make (creating a form, for example) is hidden
+          // instead of failing with a 403 after the user has done the work.
+          role: pm.projectRole,
+          extraPermissions: pm.extraPermissions ?? [],
           createdById: proj.createdById,
           workspaceId: proj.workspaceId,
           slug: proj.slug,
@@ -2020,7 +2070,7 @@ export class MobileService {
           treeType: 'sample' as 'sample',
           altitude: null,
           image: null,
-          accuracy: null,
+          accuracy: readTreeLocationAccuracy(createInterventionDto.metadata),
           location: locationValue,
           latitude: latlongDetails.latitude,
           longitude: latlongDetails.longitude,
@@ -2160,7 +2210,7 @@ export class MobileService {
           treeType: createInterventionDto.type === 'single-tree-registration' ? 'single' as 'single' : 'sample' as 'sample',
           altitude: null,
           image: null,
-          accuracy: null,
+          accuracy: readTreeLocationAccuracy(createInterventionDto.metadata),
           location: locationValue,
           originalGeometry: createInterventionDto.geometry,
           plantingDate: new Date(createInterventionDto.interventionStartDate),
@@ -2215,7 +2265,7 @@ export class MobileService {
       // Intervention UIDs are not always 'inv_'-prefixed (web bulk uploads
       // keep the client-provided id), so try tree first, then intervention.
       let [treeRow] = await this.drizzleService.db
-        .select({ tree, projectId: intervention.projectId })
+        .select({ tree, projectId: intervention.projectId, siteId: intervention.siteId })
         .from(tree)
         .innerJoin(intervention, eq(tree.interventionId, intervention.id))
         .where(eq(tree.uid, remeasurementDTO.tree))
@@ -2223,7 +2273,7 @@ export class MobileService {
 
       if (!treeRow) {
         [treeRow] = await this.drizzleService.db
-          .select({ tree, projectId: intervention.projectId })
+          .select({ tree, projectId: intervention.projectId, siteId: intervention.siteId })
           .from(tree)
           .innerJoin(intervention, eq(tree.interventionId, intervention.id))
           .where(eq(intervention.uid, remeasurementDTO.tree))
@@ -2234,7 +2284,7 @@ export class MobileService {
         throw new NotFoundException('Tree not found');
       }
 
-      await this.authzService.assertProjectMembership(membership, treeRow.projectId);
+      await this.authzService.assertCanWriteRecord(membership, treeRow.projectId, treeRow.siteId ?? null);
 
       const currentTree = treeRow.tree;
       const now = new Date();

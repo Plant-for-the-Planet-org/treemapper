@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { carriedWarnings, recomputeTree } from '../utils/validate';
 import SpeciesPicker from './SpeciesPicker';
+import { todayInput } from '@/lib/localDate';
 
 /**
  * Edit one tree before saving: its own attributes plus its measurement timeline.
@@ -64,7 +65,7 @@ const TreeEditDialog = ({
 
   if (!draft) return null;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInput();
   const patch = (p: Partial<DraftTree>) => setDraft((d) => (d ? { ...d, ...p } : d));
 
   const patchMeasurement = (id: string, p: Partial<DraftMeasurement>) => {
