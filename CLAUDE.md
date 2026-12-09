@@ -603,6 +603,16 @@ All of it is in `apps/web/src/lib/analytics/`, started once from
 `src/instrumentation-client.ts`. `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` empty
 means analytics is off and every call is a no-op.
 
+- **It runs on the production site only** (`isProductionSite` in
+  `client.ts`). All three must hold: `NODE_ENV` is `production` (so never
+  under `next dev`), `NEXT_PUBLIC_MODE` is `production` (so the dev app,
+  which heroku.yml builds with `development`, stays off), and the hostname is
+  not local (`localhost`, `127.x`, `*.local`), which catches a local
+  production build with the mode switched to see production photos. A token
+  in a local `.env` therefore does nothing. Off means no events, no consent
+  dialog and no usage-data setting on `/profile`. To test locally, relax the
+  check on your machine and do not commit it.
+
 - **One way out.** `track()` in `client.ts` takes only the names and property
   shapes in `events.ts`, so a typo fails type checking. Do not import
   `posthog-js` anywhere else. Event names never change once shipped: a rename

@@ -26,6 +26,23 @@ import type { AnalyticsEventName, AnalyticsEventProps } from './events'
 
 const TOKEN = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN
 
+// Analytics runs on the production site only. Each check catches a case the
+// others miss:
+// - NODE_ENV: `next dev` is never production, whatever the .env says.
+// - NEXT_PUBLIC_MODE: the dev app is a real production build, but heroku.yml
+//   builds it with MODE "development", so it stays off there.
+// - hostname: a local `next build && next start` with MODE set to
+//   "production" (done to see production photos) still runs on localhost.
+// Read the env names directly: Next only inlines a literal
+// process.env.NEXT_PUBLIC_* reference.
+const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$|\.local$/i
+
+function isProductionSite() {
+  if (process.env.NODE_ENV !== 'production') return false
+  if (process.env.NEXT_PUBLIC_MODE !== 'production') return false
+  return !LOCAL_HOST.test(window.location.hostname)
+}
+
 // Same-origin path that next.config.ts rewrites to PostHog's EU hosts, so
 // ad blockers that drop *.posthog.com still let events through. Keep it
 // bland: blockers catch paths like /analytics, /tracking or /posthog.
@@ -118,11 +135,13 @@ function beforeSend(result: CaptureResult | null): CaptureResult | null {
 }
 
 /**
- * Starts PostHog once, from src/instrumentation-client.ts. Without a project
- * token (local dev, forks) it does nothing and every other call is a no-op.
+ * Starts PostHog once, from src/instrumentation-client.ts. Off the production
+ * site (local dev, the dev app) or without a project token (forks) it does
+ * nothing, and every other call here is a no-op: no events, no consent
+ * dialog, no usage-data setting on the profile.
  */
 export function initAnalytics() {
-  if (ready || !TOKEN || typeof window === 'undefined') return
+  if (ready || !TOKEN || typeof window === 'undefined' || !isProductionSite()) return
   try {
     posthog.init(TOKEN, {
       api_host: RELAY_PATH,
