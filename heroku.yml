@@ -22,7 +22,7 @@ build:
     # rewrites to the local Nest server. Do not point it at an absolute origin.
     NEXT_PUBLIC_AUTH0_CLIENT_ID: "8EyITuZvf63r8J8mjuYoaJ5Z1GJVm3zc"
     NEXT_PUBLIC_CDN_BASE: "https://cdn.treemapper.app"
-    NEXT_PUBLIC_MODE: "production"
+    NEXT_PUBLIC_MODE: "development"
     NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "phc_LrBmkmOfOjkleLMHtmz6ju91OKNtdfRKNeKXWkvLkq"
 run:
   web: yarn start 
