@@ -1,5 +1,5 @@
 {
-  "id": "3318b049-8151-4a72-9892-5bdf5f071ab8",
+  "id": "458e3b58-b79a-4ec2-8632-122eced8cb37",
   "prevId": "6bdda32d-0bae-489d-b759-7f8409a89171",
   "version": "7",
   "dialect": "postgresql",
@@ -1585,228 +1585,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.intervention_satellite_count": {
-      "name": "intervention_satellite_count",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "uid": {
-          "name": "uid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "intervention_id": {
-          "name": "intervention_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by_id": {
-          "name": "created_by_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "final_count": {
-          "name": "final_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ai_detected": {
-          "name": "ai_detected",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "ai_rejected": {
-          "name": "ai_rejected",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "manual_added": {
-          "name": "manual_added",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "min_score": {
-          "name": "min_score",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "analysis_job_id": {
-          "name": "analysis_job_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "imagery_date": {
-          "name": "imagery_date",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "imagery_release": {
-          "name": "imagery_release",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ground_resolution_m": {
-          "name": "ground_resolution_m",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "aoi_area_ha": {
-          "name": "aoi_area_ha",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "points": {
-          "name": "points",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "analysis": {
-          "name": "analysis",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "imagery": {
-          "name": "imagery",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "intervention_satellite_count_intervention_idx": {
-          "name": "intervention_satellite_count_intervention_idx",
-          "columns": [
-            {
-              "expression": "intervention_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "deleted_at IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "intervention_satellite_count_intervention_id_intervention_id_fk": {
-          "name": "intervention_satellite_count_intervention_id_intervention_id_fk",
-          "tableFrom": "intervention_satellite_count",
-          "tableTo": "intervention",
-          "columnsFrom": [
-            "intervention_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "intervention_satellite_count_created_by_id_user_id_fk": {
-          "name": "intervention_satellite_count_created_by_id_user_id_fk",
-          "tableFrom": "intervention_satellite_count",
-          "tableTo": "user",
-          "columnsFrom": [
-            "created_by_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "intervention_satellite_count_uid_unique": {
-          "name": "intervention_satellite_count_uid_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "uid"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "intervention_satellite_count_counts_non_negative": {
-          "name": "intervention_satellite_count_counts_non_negative",
-          "value": "final_count >= 0 AND ai_detected >= 0 AND ai_rejected >= 0 AND manual_added >= 0"
-        },
-        "intervention_satellite_count_counts_consistent": {
-          "name": "intervention_satellite_count_counts_consistent",
-          "value": "ai_rejected <= ai_detected AND final_count = ai_detected - ai_rejected + manual_added"
-        },
-        "intervention_satellite_count_min_score_range": {
-          "name": "intervention_satellite_count_min_score_range",
-          "value": "min_score > 0 AND min_score < 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.intervention_species": {
       "name": "intervention_species",
       "schema": "",
@@ -2753,404 +2531,6 @@
           "value": "retry_count >= 0 AND retry_count <= 10"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.patrol": {
-      "name": "patrol",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "uid": {
-          "name": "uid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "site_id": {
-          "name": "site_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_id": {
-          "name": "created_by_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "duration_seconds": {
-          "name": "duration_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "distance_meters": {
-          "name": "distance_meters",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "point_count": {
-          "name": "point_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "track": {
-          "name": "track",
-          "type": "geometry(Geometry,4326)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "track_points": {
-          "name": "track_points",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "metadata": {
-          "name": "metadata",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "patrol_project_started_idx": {
-          "name": "patrol_project_started_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "patrol_created_by_idx": {
-          "name": "patrol_created_by_idx",
-          "columns": [
-            {
-              "expression": "created_by_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "patrol_project_client_unique": {
-          "name": "patrol_project_client_unique",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "patrol_track_gist_idx": {
-          "name": "patrol_track_gist_idx",
-          "columns": [
-            {
-              "expression": "track",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gist",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "patrol_project_id_project_id_fk": {
-          "name": "patrol_project_id_project_id_fk",
-          "tableFrom": "patrol",
-          "tableTo": "project",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "patrol_site_id_site_id_fk": {
-          "name": "patrol_site_id_site_id_fk",
-          "tableFrom": "patrol",
-          "tableTo": "site",
-          "columnsFrom": [
-            "site_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "patrol_created_by_id_user_id_fk": {
-          "name": "patrol_created_by_id_user_id_fk",
-          "tableFrom": "patrol",
-          "tableTo": "user",
-          "columnsFrom": [
-            "created_by_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "patrol_uid_unique": {
-          "name": "patrol_uid_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "uid"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "patrol_times_ordered": {
-          "name": "patrol_times_ordered",
-          "value": "ended_at >= started_at"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.patrol_photo": {
-      "name": "patrol_photo",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "uid": {
-          "name": "uid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "patrol_id": {
-          "name": "patrol_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "image": {
-          "name": "image",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "location": {
-          "name": "location",
-          "type": "geometry(Geometry,4326)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "taken_at": {
-          "name": "taken_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "patrol_photo_patrol_idx": {
-          "name": "patrol_photo_patrol_idx",
-          "columns": [
-            {
-              "expression": "patrol_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "taken_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "patrol_photo_patrol_client_unique": {
-          "name": "patrol_photo_patrol_client_unique",
-          "columns": [
-            {
-              "expression": "patrol_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "patrol_photo_patrol_id_patrol_id_fk": {
-          "name": "patrol_photo_patrol_id_patrol_id_fk",
-          "tableFrom": "patrol_photo",
-          "tableTo": "patrol",
-          "columnsFrom": [
-            "patrol_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "patrol_photo_uid_unique": {
-          "name": "patrol_photo_uid_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "uid"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.plot_group": {
@@ -4321,6 +3701,201 @@
       },
       "isRLSEnabled": false
     },
+    "public.project_join_domain": {
+      "name": "project_join_domain",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "uid": {
+          "name": "uid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "domain": {
+          "name": "domain",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "join_domain_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "requested_by_id": {
+          "name": "requested_by_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_by_id": {
+          "name": "reviewed_by_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_at": {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "review_note": {
+          "name": "review_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "project_join_domain_live_unique": {
+          "name": "project_join_domain_live_unique",
+          "columns": [
+            {
+              "expression": "domain",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "deleted_at IS NULL AND status IN ('pending', 'approved')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "project_join_domain_project_idx": {
+          "name": "project_join_domain_project_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "project_join_domain_status_idx": {
+          "name": "project_join_domain_status_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_join_domain_project_id_project_id_fk": {
+          "name": "project_join_domain_project_id_project_id_fk",
+          "tableFrom": "project_join_domain",
+          "tableTo": "project",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_join_domain_requested_by_id_user_id_fk": {
+          "name": "project_join_domain_requested_by_id_user_id_fk",
+          "tableFrom": "project_join_domain",
+          "tableTo": "user",
+          "columnsFrom": [
+            "requested_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "project_join_domain_reviewed_by_id_user_id_fk": {
+          "name": "project_join_domain_reviewed_by_id_user_id_fk",
+          "tableFrom": "project_join_domain",
+          "tableTo": "user",
+          "columnsFrom": [
+            "reviewed_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "project_join_domain_uid_unique": {
+          "name": "project_join_domain_uid_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "uid"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "project_join_domain_lowercase": {
+          "name": "project_join_domain_lowercase",
+          "value": "domain = lower(domain)"
+        },
+        "project_join_domain_reviewed_at": {
+          "name": "project_join_domain_reviewed_at",
+          "value": "status = 'pending' OR reviewed_at IS NOT NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.project_member": {
       "name": "project_member",
       "schema": "",
@@ -4413,6 +3988,13 @@
         "bulk_invite_id": {
           "name": "bulk_invite_id",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "join_source": {
+          "name": "join_source",
+          "type": "member_join_source",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": false
         },
@@ -6026,213 +5608,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.site_landmark": {
-      "name": "site_landmark",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "uid": {
-          "name": "uid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "site_id": {
-          "name": "site_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "type": {
-          "name": "type",
-          "type": "landmark_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "other_label": {
-          "name": "other_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "location": {
-          "name": "location",
-          "type": "geometry(Geometry,4326)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "image": {
-          "name": "image",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_private": {
-          "name": "is_private",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "created_by_id": {
-          "name": "created_by_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "site_landmark_project_active_idx": {
-          "name": "site_landmark_project_active_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "deleted_at IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "site_landmark_site_idx": {
-          "name": "site_landmark_site_idx",
-          "columns": [
-            {
-              "expression": "site_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "site_landmark_location_gist_idx": {
-          "name": "site_landmark_location_gist_idx",
-          "columns": [
-            {
-              "expression": "location",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gist",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "site_landmark_project_id_project_id_fk": {
-          "name": "site_landmark_project_id_project_id_fk",
-          "tableFrom": "site_landmark",
-          "tableTo": "project",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "site_landmark_site_id_site_id_fk": {
-          "name": "site_landmark_site_id_site_id_fk",
-          "tableFrom": "site_landmark",
-          "tableTo": "site",
-          "columnsFrom": [
-            "site_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "site_landmark_created_by_id_user_id_fk": {
-          "name": "site_landmark_created_by_id_user_id_fk",
-          "tableFrom": "site_landmark",
-          "tableTo": "user",
-          "columnsFrom": [
-            "created_by_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "site_landmark_uid_unique": {
-          "name": "site_landmark_uid_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "uid"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "site_landmark_location_kind": {
-          "name": "site_landmark_location_kind",
-          "value": "GeometryType(location) IN ('POINT', 'POLYGON')"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.species_request": {
@@ -9050,17 +8425,13 @@
         "discarded"
       ]
     },
-    "public.landmark_type": {
-      "name": "landmark_type",
+    "public.join_domain_status": {
+      "name": "join_domain_status",
       "schema": "public",
       "values": [
-        "nursery",
-        "meeting_point",
-        "school",
-        "office",
-        "storage",
-        "water_source",
-        "other"
+        "pending",
+        "approved",
+        "rejected"
       ]
     },
     "public.log_level": {
@@ -9072,6 +8443,15 @@
         "warning",
         "error",
         "fatal"
+      ]
+    },
+    "public.member_join_source": {
+      "name": "member_join_source",
+      "schema": "public",
+      "values": [
+        "invite",
+        "link",
+        "domain"
       ]
     },
     "public.member_status": {
