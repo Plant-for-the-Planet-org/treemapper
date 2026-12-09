@@ -94,9 +94,6 @@ export class PatchProjectDto {
   @IsOptional() @IsBoolean()
   apiEnabled?: boolean;
 
-  @IsOptional() @IsBoolean()
-  externalApiEnabled?: boolean;
-
   @IsOptional() @IsObject()
   originalGeometry?: Record<string, any>;
 

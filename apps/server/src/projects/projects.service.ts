@@ -2412,10 +2412,7 @@ export class ProjectsService {
         entityUid: updatedProject.uid,
         userId,
         projectId,
-        // A SQL merge is not a value; log the switch itself instead.
-        newValues: typeof updateProjectDto.externalApiEnabled === 'boolean'
-          ? { ...updateData, metadata: undefined, externalApiEnabled: updateProjectDto.externalApiEnabled }
-          : { ...updateData },
+        newValues: { ...updateData },
         source: 'web',
       });
 
@@ -2507,17 +2504,6 @@ export class ProjectsService {
         }
       }
     });
-
-    // The external API switch lives inside metadata. Merge it in SQL so it
-    // never overwrites the rest of metadata (Impact Page settings and more),
-    // or on top of a metadata object sent in the same request.
-    if (typeof updateProjectDto.externalApiEnabled === 'boolean') {
-      const flag = { externalApi: { enabled: updateProjectDto.externalApiEnabled } };
-      updateData.metadata =
-        updateData.metadata && typeof updateData.metadata === 'object' && !Array.isArray(updateData.metadata)
-          ? { ...updateData.metadata, ...flag }
-          : sql`coalesce(${project.metadata}, '{}'::jsonb) || ${JSON.stringify(flag)}::jsonb`;
-    }
 
     // Always update the updatedAt timestamp
     updateData.updatedAt = new Date();

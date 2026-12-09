@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams, useParams } from 'next/navigation'
 import {
   Settings, Users, MapPin, Shield, Trash2, Save, Leaf,
-  Globe, Info, FileText, Upload, AlertTriangle, Lock, Rss,
+  Globe, Info, FileText, Upload, AlertTriangle, Lock,
   Check, Loader2, Video, AlertCircle, Image as ImageIcon, ImagePlus, X,
   Key, Copy, RefreshCw, AtSign,
 } from 'lucide-react'
@@ -29,7 +29,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { assertOk, isApiOk } from '@/lib/apiResult'
+import { assertOk } from '@/lib/apiResult'
 import PublicPageSection from './component/PublicPageSection'
 import { isProjectAdmin } from '@/lib/projectAccess'
 import JoinDomainsSettings from './component/JoinDomainsSettings'
@@ -517,7 +517,7 @@ const SubToggleRow = ({ label, description, checked, onToggle, disabled }: any) 
   </div>
 )
 
-const FeaturesSettings = ({ projectData, handleToggleChange, handleApprovalSourceToggle, handleSiteApprovalToggle, handleSubmit, loading, canEdit, projectUid, accessToken, onApiToggle, onExternalFeedToggle }: any) => {
+const FeaturesSettings = ({ projectData, handleToggleChange, handleApprovalSourceToggle, handleSiteApprovalToggle, handleSubmit, loading, canEdit, projectUid, accessToken, onApiToggle }: any) => {
   const approvalSettings = normalizeApprovalSettings(projectData.approvalSettings)
   return (
   <div className="space-y-4">
@@ -607,15 +607,6 @@ const FeaturesSettings = ({ projectData, handleToggleChange, handleApprovalSourc
       canEdit={canEdit}
       apiEnabled={projectData.apiEnabled}
       onApiToggle={onApiToggle}
-    />
-
-    <FeatureToggle
-      icon={Rss}
-      title="Open data feed"
-      description="Share this project's approved interventions at a public link that needs no key. Anyone with the project ID can read tree locations, species and photos. Private records and private answers are never shared."
-      checked={projectData.metadata?.externalApi?.enabled === true}
-      onToggle={() => onExternalFeedToggle(!(projectData.metadata?.externalApi?.enabled === true))}
-      disabled={!canEdit}
     />
 
     <SaveBar onClick={handleSubmit} loading={loading} disabled={!canEdit} />
@@ -962,26 +953,6 @@ const ProjectSettings = () => {
     }
   }
 
-  // Saved on its own, like the API switch: the server merges it into
-  // metadata, so it never touches the rest of the settings form.
-  const setExternalFeed = (enabled: boolean) =>
-    setProjectData((prev: any) => ({
-      ...prev,
-      metadata: { ...(prev.metadata || {}), externalApi: { ...(prev.metadata?.externalApi || {}), enabled } },
-    }))
-
-  const handleExternalFeedToggle = async (next: boolean) => {
-    if (!canEdit) { toast.error('You do not have permission to update project settings.'); return }
-    setExternalFeed(next)
-    const result = await updateProjectSettings(accessToken, { externalApiEnabled: next }, selectedProject.uid)
-    if (isApiOk(result)) {
-      toast.success(next ? 'Open data feed is on' : 'Open data feed is off')
-    } else {
-      setExternalFeed(!next)
-      toast.error(result?.message || 'Could not update the open data feed')
-    }
-  }
-
   const handleLocationUpdate = async (geoData: any) => {
     if (!canEdit) { setNotification({ type: 'error', message: 'You do not have permission to update project location.' }); return }
     setLoading(true)
@@ -1088,7 +1059,7 @@ const ProjectSettings = () => {
       case 'location':
         return <LocationSettings handleLocationUpdate={handleLocationUpdate} existingGeoJSON={projectData.originalGeometry} loading={loading} canEdit={canEdit} />
       case 'features':
-        return <FeaturesSettings projectData={projectData} handleToggleChange={handleToggleChange} handleApprovalSourceToggle={handleApprovalSourceToggle} handleSiteApprovalToggle={handleSiteApprovalToggle} handleSubmit={handleSubmit} loading={loading} canEdit={canEdit} projectUid={selectedProject?.uid} accessToken={accessToken} onApiToggle={handleApiToggle} onExternalFeedToggle={handleExternalFeedToggle} />
+        return <FeaturesSettings projectData={projectData} handleToggleChange={handleToggleChange} handleApprovalSourceToggle={handleApprovalSourceToggle} handleSiteApprovalToggle={handleSiteApprovalToggle} handleSubmit={handleSubmit} loading={loading} canEdit={canEdit} projectUid={selectedProject?.uid} accessToken={accessToken} onApiToggle={handleApiToggle} />
       case 'public-page':
         return (
           <PublicPageSection

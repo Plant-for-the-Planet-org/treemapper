@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
-import { and, asc, eq, isNull, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, eq, isNull, inArray } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
   project,
@@ -10,41 +10,16 @@ import {
   tree,
 } from 'src/database/schema';
 import { CacheService } from 'src/cache/cache.service';
-import { countedInterventionFilter } from '../approval-board/approval.util';
+import { publishedInterventionFilter } from '../approval-board/approval.util';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 const MULTI_TREE_TYPES = ['multi-tree-registration', 'enrichment-planting'];
 
-export const EXTERNAL_DEFAULT_LIMIT = 500;
-export const EXTERNAL_MAX_LIMIT = 1000;
-// How long a page of external data is reused, in milliseconds (cache-manager 7
-// reads TTLs in milliseconds). The agreed limit for consumers (pp.eco) is data
-// at most 15 minutes old: up to 10 here plus up to 5 in Cloudflare or a
-// browser (the controller's Cache-Control). Change the two together.
-const CACHE_TTL_MS = 10 * 60 * 1000;
-
-export interface ExternalPage {
-  items: any[];
-  total: number;
-  page: number;
-  limit: number;
-}
-
-/**
- * Whether a project has switched the external API on. Stored at
- * `project.metadata.externalApi.enabled` and off unless set to exactly true.
- * Separate from `apiEnabled`, which gates the API-key surface (/v1/public).
- */
-export function isExternalApiEnabled(metadata: unknown): boolean {
-  const external = (metadata as any)?.externalApi;
-  return !!external && typeof external === 'object' && external.enabled === true;
-}
-
-// Only the public part of an intervention's metadata leaves the server.
-// `private` holds private form answers and `app` holds device details.
-const publicMetadata = (metadata: any) => ({
-  public: metadata && typeof metadata.public === 'object' && metadata.public ? metadata.public : {},
-});
+// How long a project's external payload is reused, in milliseconds. The
+// agreed limit for consumers (pp.eco) is data at most 15 minutes old: up to
+// 10 here plus up to 5 in Cloudflare or a browser (the controller's
+// Cache-Control). Change the two together.
+const EXTERNAL_INTERVENTIONS_TTL_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class ExternalService {
@@ -55,102 +30,36 @@ export class ExternalService {
     private readonly cacheService: CacheService,
   ) {}
 
-  // Page builds in progress, by cache key. Before paging, a large project's
-  // payload was tens of MB (one was 24 MB of JSON with ~13k sample trees), and
-  // when the cache was cold every concurrent request built its own copy, which
-  // was enough to push the 512 MB dyno past its memory limit. A page is capped
-  // now, but concurrent callers still share one build rather than each paying
-  // for it.
-  private readonly inFlight = new Map<string, Promise<ExternalPage>>();
+  // Builds in progress, by project uid. A large project's payload is tens of
+  // MB (one was 24 MB of JSON with ~13k sample trees), and when the cache was
+  // cold every concurrent request built its own copy, which was enough to push
+  // the 512 MB dyno past its memory limit. Callers now share one build.
+  private readonly inFlight = new Map<string, Promise<any[]>>();
 
-  /**
-   * Published field interventions of one project, a page at a time.
-   *
-   * No login, so three rules hold the line:
-   * - The project must have opted in (`metadata.externalApi.enabled`). Any
-   *   other project, including a suspended, disabled or missing one, answers
-   *   the same 404, so the route cannot be used to find out what exists.
-   * - Private interventions, private metadata, device locations and
-   *   idempotency keys are never returned.
-   * - Results are paged, so one call cannot pull a whole large project.
-   */
-  async getProjectInterventions(
-    projectUid: string,
-    page = 1,
-    limit = EXTERNAL_DEFAULT_LIMIT,
-  ): Promise<ExternalPage> {
-    const safePage = Math.max(1, Math.floor(page) || 1);
-    const safeLimit = Math.min(EXTERNAL_MAX_LIMIT, Math.max(1, Math.floor(limit) || EXTERNAL_DEFAULT_LIMIT));
-
-    // Read the switch on every call, before the cache: turning the API off
-    // must take effect at once, not when the cached page expires.
-    const [projectRow] = await this.drizzleService.db
-      .select({ id: project.id, metadata: project.metadata })
-      .from(project)
-      .where(
-        and(
-          eq(project.uid, projectUid),
-          isNull(project.deletedAt),
-          notInArray(project.status, ['suspended', 'disabled']),
-        ),
-      )
-      .limit(1);
-
-    if (!projectRow || !isExternalApiEnabled(projectRow.metadata)) {
-      throw new NotFoundException('Project not found');
-    }
-
-    const cacheKey = `external:interventions:${projectUid}:${safePage}:${safeLimit}`;
-    const cached = await this.cacheService.get<ExternalPage>(cacheKey);
+  async getProjectInterventions(projectUid: string): Promise<any[]> {
+    const cacheKey = `external:interventions:${projectUid}`;
+    const cached = await this.cacheService.get<any[]>(cacheKey);
     if (cached) return cached;
 
-    const pending = this.inFlight.get(cacheKey);
+    const pending = this.inFlight.get(projectUid);
     if (pending) return pending;
 
-    const build = this.buildPage(projectRow.id, safePage, safeLimit, cacheKey).finally(() => {
-      this.inFlight.delete(cacheKey);
+    const build = this.buildProjectInterventions(projectUid, cacheKey).finally(() => {
+      this.inFlight.delete(projectUid);
     });
-    this.inFlight.set(cacheKey, build);
+    this.inFlight.set(projectUid, build);
     return build;
   }
 
-  private async buildPage(
-    projectId: number,
-    safePage: number,
-    safeLimit: number,
-    cacheKey: string,
-  ): Promise<ExternalPage> {
-    const visible = and(
-      eq(intervention.projectId, projectId),
-      isNull(intervention.deletedAt),
-      eq(intervention.isPrivate, false),
-      // Only publish approved (or never-gated) interventions externally
-      countedInterventionFilter(),
-      // Monitoring plots are not interventions and must not be published here
-      fieldInterventionsOnly(),
-    );
+  private async buildProjectInterventions(projectUid: string, cacheKey: string): Promise<any[]> {
+    const projectRow = await this.drizzleService.db
+      .select({ uid: project.uid })
+      .from(project)
+      .where(and(eq(project.uid, projectUid), isNull(project.deletedAt)))
+      .limit(1);
 
-    const [{ total }] = await this.drizzleService.db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(intervention)
-      .where(visible);
-
-    // Pick the page by id first. The detail query below joins species and
-    // trees, which multiplies rows, so it cannot be limited directly.
-    const pageIds = (
-      await this.drizzleService.db
-        .select({ id: intervention.id })
-        .from(intervention)
-        .where(visible)
-        .orderBy(asc(intervention.id))
-        .limit(safeLimit)
-        .offset((safePage - 1) * safeLimit)
-    ).map((row) => row.id);
-
-    const emptyPage: ExternalPage = { items: [], total, page: safePage, limit: safeLimit };
-    if (!pageIds.length) {
-      await this.cacheService.set(cacheKey, emptyPage, CACHE_TTL_MS);
-      return emptyPage;
+    if (!projectRow.length) {
+      throw new NotFoundException('Project not found');
     }
 
     // Query 1: All interventions with their first species/tree row (for single-tree fields)
@@ -164,9 +73,11 @@ export class ExternalService {
         intervention_end_date: intervention.interventionEndDate,
         intervention_registration_date: intervention.registrationDate,
         intervention_sample_tree_count: intervention.totalSampleTreeCount,
+        intervention_idempotency_key: intervention.idempotencyKey,
         intervention_original_geometry: intervention.originalGeometry,
         intervention_capture_mode: intervention.captureMode,
         intervention_capture_status: intervention.captureStatus,
+        intervention_device_location: intervention.deviceLocation,
         intervention_updated_at: intervention.updatedAt,
         project_uid: project.uid,
         site_uid: site.uid,
@@ -205,8 +116,16 @@ export class ExternalService {
         ),
       )
       .leftJoin(scientificSpecies, eq(interventionSpecies.scientificSpeciesId, scientificSpecies.id))
-      .where(inArray(intervention.id, pageIds))
-      .orderBy(asc(intervention.id));
+      .where(
+        and(
+          eq(project.uid, projectUid),
+          isNull(intervention.deletedAt),
+          // Only publish approved (or never-gated) interventions externally
+          publishedInterventionFilter(),
+          // Monitoring plots are not interventions and must not be published here
+          fieldInterventionsOnly(),
+        ),
+      );
 
     // Deduplicate by intervention_uid — first row has the join data we need
     const seenUids = new Set<string>();
@@ -216,6 +135,7 @@ export class ExternalService {
       return true;
     });
 
+    if (!uniqueRows.length) return [];
 
     const interventionUids = uniqueRows.map(r => r.intervention_uid);
 
@@ -274,8 +194,10 @@ export class ExternalService {
           intervention_start_date: intervention.interventionStartDate,
           intervention_end_date: intervention.interventionEndDate,
           intervention_registration_date: intervention.registrationDate,
+          intervention_idempotency_key: intervention.idempotencyKey,
           intervention_capture_mode: intervention.captureMode,
           intervention_capture_status: intervention.captureStatus,
+          intervention_device_location: intervention.deviceLocation,
           project_uid: project.uid,
           site_uid: site.uid,
           intervention_species_is_unknown: interventionSpecies.isUnknown,
@@ -302,7 +224,7 @@ export class ExternalService {
           nextMeasurementDate: null,
           parent: row.intervention_uid,
           hid: row.tree_hid,
-          metadata: publicMetadata(metadataByUid.get(row.intervention_uid)),
+          metadata: metadataByUid.get(row.intervention_uid) || {},
           scientificName: row.scientific_species_scientific_name,
           sampleInterventions: [],
           description: null,
@@ -322,7 +244,7 @@ export class ExternalService {
             height: row.tree_current_height || 0,
           },
           interventionStartDate: this.formatDate(row.intervention_start_date),
-          idempotencyKey: null,
+          idempotencyKey: row.intervention_idempotency_key,
           profile: '',
           coordinates: [{ image: row.tree_image }],
           scientificSpecies: row.scientific_species_uid,
@@ -334,7 +256,7 @@ export class ExternalService {
           geometry: this.sanitizeGeometry(row.tree_original_geometry, row.tree_hid),
           lastMeasurementDate: null,
           captureStatus: row.intervention_capture_status,
-          deviceLocation: null,
+          deviceLocation: row.intervention_device_location,
           status: null,
         });
       }
@@ -343,7 +265,7 @@ export class ExternalService {
     const result = uniqueRows.map(row => ({
       nextMeasurementDate: null,
       hid: row.intervention_hid,
-      metadata: publicMetadata(row.intervention_metadata),
+      metadata: row.intervention_metadata || {},
       scientificName: this.getScientificName(row),
       sampleInterventions: samplesByUid.get(row.intervention_uid) || [],
       description: null,
@@ -360,7 +282,7 @@ export class ExternalService {
       plantDate: this.getPlantDate(row),
       measurements: this.getMeasurements(row),
       interventionStartDate: this.formatDate(row.intervention_start_date),
-      idempotencyKey: null,
+      idempotencyKey: row.intervention_idempotency_key,
       coordinates: this.getCoords(row),
       scientificSpecies: this.getScientificSpeciesUid(row),
       history: [],
@@ -371,13 +293,15 @@ export class ExternalService {
       geometry: this.sanitizeGeometry(row.intervention_original_geometry, row.intervention_hid),
       lastMeasurementDate: null,
       captureStatus: row.intervention_capture_status,
-      deviceLocation: null,
+      deviceLocation: row.intervention_device_location,
       status: null,
     }));
 
-    const pageResult: ExternalPage = { items: result, total, page: safePage, limit: safeLimit };
-    await this.cacheService.set(cacheKey, pageResult, CACHE_TTL_MS);
-    return pageResult;
+    // cache-manager 7 takes TTLs in milliseconds. This was `300`, meant as
+    // 5 minutes but actually 300 ms, so every poll of this open endpoint
+    // rebuilt the whole payload (up to ~1.6 MB) from the database.
+    await this.cacheService.set(cacheKey, result, EXTERNAL_INTERVENTIONS_TTL_MS);
+    return result;
   }
 
   private getScientificName(row: any): string | null {
