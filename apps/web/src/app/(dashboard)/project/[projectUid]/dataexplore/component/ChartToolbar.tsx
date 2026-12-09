@@ -12,17 +12,21 @@ import {
 import { downloadChartPng, downloadChartSvg } from '../lib/chartImage'
 import { downloadCsv } from '@/utils/spreadsheet'
 import type { CsvRow } from '@/utils/spreadsheet'
+import { track } from '@/lib/analytics/client'
 
 /**
  * Restores the per-chart download menu the old ApexCharts toolbar gave us:
  * the plotted series as CSV, and the chart itself as PNG or SVG.
  */
 export function ChartToolbar({
+  chart,
   containerRef,
   filename,
   rows,
   headers,
 }: {
+  /** Stable id for analytics. Not the filename, which holds the project name. */
+  chart: string
   containerRef: React.RefObject<HTMLDivElement | null>
   filename: string
   rows: CsvRow[]
@@ -51,15 +55,28 @@ export function ChartToolbar({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem
-          onClick={() => downloadCsv(rows, filename, headers)}
+          onClick={() => {
+            track('chart_downloaded', { chart, format: 'csv' })
+            downloadCsv(rows, filename, headers)
+          }}
           disabled={rows.length === 0}
         >
           CSV
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => withContainer((el) => downloadChartPng(el, filename))}>
+        <DropdownMenuItem
+          onClick={() => {
+            track('chart_downloaded', { chart, format: 'png' })
+            withContainer((el) => downloadChartPng(el, filename))
+          }}
+        >
           PNG
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => withContainer((el) => downloadChartSvg(el, filename))}>
+        <DropdownMenuItem
+          onClick={() => {
+            track('chart_downloaded', { chart, format: 'svg' })
+            withContainer((el) => downloadChartSvg(el, filename))
+          }}
+        >
           SVG
         </DropdownMenuItem>
       </DropdownMenuContent>

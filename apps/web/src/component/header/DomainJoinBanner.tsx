@@ -1,5 +1,6 @@
 'use client'
 
+import { track } from '@/lib/analytics/client'
 import { useEffect, useState } from 'react'
 import { Loader2, Users, X } from 'lucide-react'
 import { toast } from 'react-toastify'
@@ -58,6 +59,7 @@ export default function DomainJoinBanner() {
     try {
       const res = await joinProjectByDomain(accessToken, match.projectUid)
       if (res?.statusCode === 200) {
+        track('invite_accepted', { role: res.data?.projectRole ?? 'contributor', via: 'domain' })
         // A full load, so the stores pick up the new project and default.
         window.location.replace(`/project/${match.projectUid}/overview`)
         return

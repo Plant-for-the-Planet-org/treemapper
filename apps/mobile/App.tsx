@@ -83,6 +83,11 @@ export default function App() {
                         options={{
                           host: process.env.EXPO_PUBLIC_POSTHOG_HOST,
                           disabled: analyticsDisabled,
+                          // No location from the IP address. The SDK's default
+                          // lets PostHog add city, postal code and coordinates
+                          // to every event, which the consent text promises we
+                          // never collect. The web dashboard does the same.
+                          disableGeoip: true,
                         }}
                         autocapture={{
                           captureScreens: false,

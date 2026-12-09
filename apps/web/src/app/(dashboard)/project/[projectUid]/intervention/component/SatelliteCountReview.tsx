@@ -12,6 +12,7 @@ import { toast } from 'react-toastify';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { AnalysisSummary, getAnalysisOverlay } from '@/lib/satellite-count/api';
+import { track } from '@/lib/analytics/client';
 import { imageryStyle, pointInPolygon, polygonFeature } from '@/lib/satellite-count/mapStyle';
 import { PolygonGeometry, areaHectares, groundResolution } from '@/lib/satellite-count/mercator';
 import {
@@ -195,8 +196,10 @@ export default function SatelliteCountReview({
     }
   };
 
-  const download = () =>
+  const download = () => {
+    track('data_exported', { what: 'satellite_count', format: 'geojson', source: 'intervention_page' });
     downloadGeoJSON(buildCollection(), `satellite-count-${interventionHid || interventionUid}.geojson`);
+  };
 
   const radius: any = ['interpolate', ['exponential', 2], ['zoom'], 10, ['/', ['get', 'r24'], 16384], 24, ['get', 'r24']];
   const colorByKind: any = ['match', ['get', 'kind'], 'manual', COLORS.manual, 'rejected', COLORS.rejected, COLORS.ai];

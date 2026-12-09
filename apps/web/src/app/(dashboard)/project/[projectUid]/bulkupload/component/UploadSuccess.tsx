@@ -6,6 +6,7 @@ import ForestBulkLoader from './ForestBulkLoader'
 import { createBulkIntervention } from '@shared-core/fetchApi/api.fetch'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { failureReason, track } from '@/lib/analytics/client'
 
 // One id per row, kept for as long as the same validated data is on screen.
 // The server uses it as the intervention uid, so a retry or a remount sends
@@ -119,7 +120,9 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       setResult((prev) => ({ passed: (pendingIds.current ? prev.passed : 0) + savedNow, failed }))
       pendingIds.current = new Set(failed.map((f) => f.uid))
       setUploadState(failed.length ? 'partial' : 'success')
+      track('bulk_upload_step_completed', { step: 'success', flow: 'template', error_count: failed.length })
     } catch (error: any) {
+      track('bulk_upload_failed', { step: 'submit', flow: 'template', reason: failureReason(error) })
       setUploadState('error')
       setErrorMessage(error.message || 'An unexpected error occurred during upload.')
     } finally {

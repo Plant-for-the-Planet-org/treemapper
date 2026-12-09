@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
     // the multipart bodyLimit in apps/server/src/main.ts.
     proxyClientMaxBodySize: 45 * 1024 * 1024,
   },
+  // PostHog's API paths end in a slash (/e/, /flags/). Without this, Next
+  // answers each one with a 308 before the /relay rewrite below forwards it.
+  skipTrailingSlashRedirect: true,
   // Build optimizations
   compiler: {
     removeConsole: process.env.NODE_ENV === 'production',
@@ -101,6 +104,21 @@ const nextConfig: NextConfig = {
       {
         source: '/api/server/:path*',
         destination: apiDestination
+      },
+      // PostHog, through our own origin so ad blockers that drop
+      // *.posthog.com still let events through (src/lib/analytics/client.ts).
+      // EU region. The two asset rules must come before the catch-all.
+      {
+        source: '/relay/static/:path*',
+        destination: 'https://eu-assets.i.posthog.com/static/:path*',
+      },
+      {
+        source: '/relay/array/:path*',
+        destination: 'https://eu-assets.i.posthog.com/array/:path*',
+      },
+      {
+        source: '/relay/:path*',
+        destination: 'https://eu.i.posthog.com/:path*',
       },
       // A /docs rewrite to 127.0.0.1:3002 used to sit here. Nothing serves
       // docs on the dyno and nothing links to /docs, so it could only ever

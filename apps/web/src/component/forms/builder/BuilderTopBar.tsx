@@ -10,6 +10,12 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { ArrowLeft, Eye, EyeOff, Save, Globe, FileEdit, Loader2 } from 'lucide-react'
 import { toast } from 'react-toastify'
+import { track } from '@/lib/analytics/client'
+import type { AnalyticsEventProps } from '@/lib/analytics/events'
+
+// A range, so the breakdown has a handful of rows instead of one per count.
+const fieldCountRange = (count: number): AnalyticsEventProps['form_published']['field_count'] =>
+  count === 0 ? '0' : count <= 5 ? '1-5' : count <= 10 ? '6-10' : count <= 20 ? '11-20' : '21+'
 
 export default function BuilderTopBar() {
   const router = useRouter()
@@ -58,6 +64,13 @@ export default function BuilderTopBar() {
     dispatch({ type: 'UPDATE_META', payload: { status: newStatus } })
     try {
       await persist({ ...form, status: newStatus })
+      if (newStatus === 'published') {
+        track('form_published', {
+          field_count: fieldCountRange(form.sections.reduce((n, section) => n + section.fields.length, 0)),
+          placement: form.siteAssignment,
+          intervention_types: form.interventionAssignment,
+        })
+      }
       toast.success(newStatus === 'published' ? 'Form published' : 'Form moved to draft')
     } catch {
       toast.error('Could not update the form. Please try again.')

@@ -38,6 +38,7 @@ import {
   readmeRows,
 } from '../lib/exportColumns'
 import { fileDate, formatNumber, safeFileName } from '../lib/format'
+import { track } from '@/lib/analytics/client'
 
 type Format = 'xlsx' | 'csv' | 'json'
 
@@ -152,6 +153,12 @@ export function ExportPanel({
           : `${formatNumber(interventions.length)} interventions, ${formatNumber(interventionRows.length)} rows` +
             (treeRows.length > 0 ? `, ${formatNumber(treeRows.length)} sample trees` : ''),
       )
+      track('data_exported', {
+        what: 'interventions',
+        format: format === 'xlsx' ? 'excel' : format,
+        source: 'data_explorer',
+        include_trees: includeTrees,
+      })
       toast.success('Export ready')
     } catch {
       toast.error('Export failed')

@@ -8,6 +8,7 @@ import {
 } from '@/lib/auth/auth0-config';
 import { cleanUrl, getValidStoredToken } from '@/lib/utils/auth';
 import { useAuthStore } from '@/stores/auth-store';
+import { noteFreshSignIn } from '@/lib/analytics/signIn';
 
 async function handleCodeExchange(code: string) {
   cleanUrl(['code']);
@@ -45,6 +46,9 @@ export function AuthInitializer() {
         if (code) {
           const token = await handleCodeExchange(code);
           setAccessToken(token);
+          // Only this branch is a fresh sign-in; the ones below restore a
+          // session that already existed.
+          noteFreshSignIn(token);
           return;
         }
 

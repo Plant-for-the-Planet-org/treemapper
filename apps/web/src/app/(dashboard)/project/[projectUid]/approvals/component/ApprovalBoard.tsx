@@ -33,6 +33,7 @@ import { useUserStore } from '@shared-core/store/useUserStore';
 import { Loader2, Search, X, CheckCircle2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { track } from '@/lib/analytics/client';
 import { toast } from 'react-toastify';
 import {
   DndContext,
@@ -360,6 +361,13 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
     }
   };
 
+  // D18. Starting a review (in_review) is not a decision, so it is not sent.
+  const trackReview = (decision: ReviewDecision, entity: 'intervention' | 'site') => {
+    if (decision === 'approved' || decision === 'rejected' || decision === 'changes_requested') {
+      track('record_reviewed', { decision, entity, scope: scope.kind });
+    }
+  };
+
   const handleStatusChange = async (
     newStatus: ApprovalStatus,
     comment: string,
@@ -394,6 +402,7 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
       );
 
       if (response.statusCode === 200 || response.statusCode === 201) {
+        trackReview(decision, 'intervention');
         await loadApprovals();
         setSelectedApproval(null);
         return true;
@@ -483,6 +492,7 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
         { decision: decision as 'in_review' | 'approved' | 'rejected', note: comment || undefined }
       );
       if (response.statusCode === 200 || response.statusCode === 201) {
+        trackReview(decision, 'site');
         await loadSites();
         setSelectedApproval(null);
         return true;
@@ -620,6 +630,7 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
           { decision: decision as 'approved' | 'rejected' | 'changes_requested' }
         );
         if (response.statusCode === 200 || response.statusCode === 201) {
+          trackReview(decision, 'intervention');
           await loadApprovals();
         } else {
           toast.error(response.message || 'Failed to update status');
@@ -633,6 +644,7 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
           decision: decision as 'in_review' | 'approved' | 'rejected',
         });
         if (response.statusCode === 200 || response.statusCode === 201) {
+          trackReview(decision, 'site');
           await loadSites();
         } else {
           toast.error(response.message || 'Failed to update site status');

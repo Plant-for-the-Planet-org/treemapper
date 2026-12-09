@@ -17,8 +17,11 @@ const MULTI_TREE_TYPES = ['multi-tree-registration', 'enrichment-planting'];
 
 export const EXTERNAL_DEFAULT_LIMIT = 500;
 export const EXTERNAL_MAX_LIMIT = 1000;
-// cache-manager 7 reads TTLs in milliseconds.
-const CACHE_TTL_MS = 5 * 60 * 1000;
+// How long a page of external data is reused, in milliseconds (cache-manager 7
+// reads TTLs in milliseconds). The agreed limit for consumers (pp.eco) is data
+// at most 15 minutes old: up to 10 here plus up to 5 in Cloudflare or a
+// browser (the controller's Cache-Control). Change the two together.
+const CACHE_TTL_MS = 10 * 60 * 1000;
 
 export interface ExternalPage {
   items: any[];
@@ -51,6 +54,14 @@ export class ExternalService {
     private readonly drizzleService: DrizzleService,
     private readonly cacheService: CacheService,
   ) {}
+
+  // Page builds in progress, by cache key. Before paging, a large project's
+  // payload was tens of MB (one was 24 MB of JSON with ~13k sample trees), and
+  // when the cache was cold every concurrent request built its own copy, which
+  // was enough to push the 512 MB dyno past its memory limit. A page is capped
+  // now, but concurrent callers still share one build rather than each paying
+  // for it.
+  private readonly inFlight = new Map<string, Promise<ExternalPage>>();
 
   /**
    * Published field interventions of one project, a page at a time.
@@ -93,8 +104,24 @@ export class ExternalService {
     const cached = await this.cacheService.get<ExternalPage>(cacheKey);
     if (cached) return cached;
 
+    const pending = this.inFlight.get(cacheKey);
+    if (pending) return pending;
+
+    const build = this.buildPage(projectRow.id, safePage, safeLimit, cacheKey).finally(() => {
+      this.inFlight.delete(cacheKey);
+    });
+    this.inFlight.set(cacheKey, build);
+    return build;
+  }
+
+  private async buildPage(
+    projectId: number,
+    safePage: number,
+    safeLimit: number,
+    cacheKey: string,
+  ): Promise<ExternalPage> {
     const visible = and(
-      eq(intervention.projectId, projectRow.id),
+      eq(intervention.projectId, projectId),
       isNull(intervention.deletedAt),
       eq(intervention.isPrivate, false),
       // Only publish approved (or never-gated) interventions externally

@@ -28,6 +28,7 @@ import { logout } from '@/lib/logout';
 import { getAccessTokenSilently } from '@/lib/auth/auth0-config';
 import { emailFromAccessToken } from '@/lib/auth/token-claims';
 import { useAuthStore } from '@/stores/auth-store';
+import { noteProfileLoaded } from '@/lib/analytics/signIn';
 
 const STANDALONE_ROUTES = [
   'profile',
@@ -173,6 +174,7 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
       useUserStore.getState().setUser(userData);
       const projectInviteId = searchParams.get('project-invite');
       const projectLinkInviteId = searchParams.get('project-link');
+      noteProfileLoaded(userData.createdAt, projectInviteId || projectLinkInviteId ? 'invite' : 'direct');
       if (projectInviteId || projectLinkInviteId) {
         setAppState('success');
         return;

@@ -66,7 +66,8 @@ Inside `shared-core`, only `fetchApi/`, `store/`, `types/` and two files in
   (`@maplibre/maplibre-react-native`), Auth0 (`react-native-auth0`), Realm for
   local storage, Redux Toolkit for state
 - **web**: Next.js 16 (App Router), React 19, shadcn/ui on Radix, Tailwind 4,
-  Maplibre (`maplibre-gl` + `react-map-gl`), recharts, Zustand
+  Maplibre (`maplibre-gl` + `react-map-gl`), recharts, Zustand, PostHog
+  (`posthog-js`, see "Web analytics" below)
 - **server**: NestJS 11, Fastify, Drizzle ORM, Postgres (`pg`), in-memory cache (cache-manager), AWS S3 / R2
 - **shared-core**: Zustand stores, fetch helpers (`fetchApi`), shared types and
   utils. No data-fetching library: calls are plain `fetch` wrappers.
@@ -283,6 +284,14 @@ auto-upgrades anything.
 - **To upgrade a package**: do it deliberately (`yarn upgrade <pkg>` or edit the
   exact version), keep it pinned, review for breaking/vulnerable versions, and
   tell the team.
+- **To add a package, do not use `yarn workspace <ws> add`.** In yarn 1 it
+  ignores the root `resolutions` and re-resolves unrelated packages, which
+  silently drops the pinned security versions (`brace-expansion`,
+  `fast-uri`) and pulls in duplicates. Write the exact version into the
+  workspace's `package.json` by hand and run a plain `yarn install`, then
+  check that the `yarn.lock` diff holds only the new package's tree. A
+  release less than a few days old is worth skipping, transitive ones
+  included; pin those through `resolutions` if a range would pull one in.
 
 ## Gotchas
 
@@ -584,6 +593,56 @@ behind an access gate returns a 403 HTML page before the API is ever reached,
 which reads as a broken proxy; that case needs an extra service token. If the
 donation backend is unreachable the pane
 shows an error banner; the plant-locations pane still works from the local DB.
+
+## Web analytics (PostHog)
+
+The dashboard sends product analytics to the same PostHog project (EU) as the
+mobile app and identifies people by the same TreeMapper user uid, so one
+person's web and phone activity join up; web events carry `platform: 'web'`.
+All of it is in `apps/web/src/lib/analytics/`, started once from
+`src/instrumentation-client.ts`. `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` empty
+means analytics is off and every call is a no-op.
+
+- **One way out.** `track()` in `client.ts` takes only the names and property
+  shapes in `events.ts`, so a typo fails type checking. Do not import
+  `posthog-js` anywhere else. Event names never change once shipped: a rename
+  splits every funnel that uses it.
+- **Consent decides identity** (`cookieless_mode: 'on_reject'`). Before an
+  answer PostHog sends and stores nothing, and `track()` holds events in
+  memory until the answer comes. Yes means cookies and `identify(uid)`; no
+  means cookieless counts, which only work while "cookieless tracking" is on
+  in the PostHog project (otherwise PostHog drops those events silently).
+- **The ask is a dialog that must be answered**
+  (`component/analytics/AnalyticsConsent.tsx`), not a card. The first day
+  ends in full page loads (end of onboarding, joining a project, making one),
+  and those wipe events held in memory. Signed-out pages are never asked, so
+  their events (login-page store badges, docs link) only arrive from a
+  browser that already answered. People change the answer on `/profile`.
+- **`logout()` calls `resetAnalytics()`, and `posthog.reset()` also clears
+  the consent answer.** That is deliberate: the next person on a shared
+  computer is asked for themselves.
+- **What is collected is decided in code, not in PostHog's settings.**
+  `advanced_disable_flags: true` means no `/flags` call and no remote config,
+  so switching on replay, heatmaps, web vitals or surveys in the project does
+  nothing here. Autocapture and recording are off too.
+- `before_send` drops every event while a superadmin impersonates someone,
+  sets `$geoip_disable` so PostHog adds no IP-based location (it otherwise
+  writes city, postal code and coordinates even with IP discard on in the
+  project, and the consent text promises no locations), and strips the query
+  string and hash from every URL-like property except `utm_*`: Auth0 returns
+  with `?code=` and invite links carry ids. Failure
+  reasons go through `failureReason()`, which prefers the API's stable `code`
+  over its message.
+- Traffic goes through `/relay/*`, rewritten to PostHog in `next.config.ts`
+  (an obvious name like `/ingest` or `/analytics` gets blocked).
+  `skipTrailingSlashRedirect` is required: PostHog paths end in `/`.
+- `signup_completed` has no client flag to read. `/users/me` returns
+  `createdAt`, and `lib/analytics/signIn.ts` counts a fresh Auth0 code
+  exchange whose user row is newer than the token's `iat` as a sign-up. Both
+  clocks are servers'.
+- Locally, StrictMode runs mount effects twice, so `leaderboard_opened` and
+  `data_explorer_tab_opened` show up twice from `localhost`; production sends
+  one. The SDK also tags localhost visitors `$internal_or_test_user`.
 
 ## Web routing and layout
 
@@ -1097,6 +1156,9 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
 - 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
   unlike web, which is English-only.
 - Crash reporting is Bugsnag; analytics is PostHog; push is OneSignal.
+  PostHog runs with `disableGeoip: true` (in `App.tsx`): the SDK's default
+  lets PostHog add city, postal code and coordinates from the IP address,
+  and the consent text promises no locations. The web dashboard does the same.
 
 ## Deployment
 
@@ -1120,6 +1182,20 @@ the local Nest process -- never point the client at an absolute API origin.
   manifest against the lockfile (see Dependency pinning).
 - Swagger is served at `/api/docs` in non-production only, and non-production
   responses carry `X-Robots-Tag: noindex`.
+- **The root `start` script is load-bearing; keep both flags.**
+  `concurrently --kill-others` stops the other app and exits when either one
+  dies, so Heroku restarts the dyno. Without it, a dead API left Next
+  answering every API call with a 500 while Heroku still saw a healthy dyno,
+  until the next daily restart. The API runs as `exec node`, not through
+  `yarn start:prod`, so concurrently's SIGTERM reaches Nest itself and
+  `enableShutdownHooks()` runs, and its heap is capped by
+  `--max-old-space-size=${SERVER_MAX_OLD_SPACE_MB:-256}`. The container stack
+  gets none of the Node buildpack's memory defaults, so an uncapped V8 sizes
+  its heap from the host, collects garbage lazily, and the 512 MB dyno swaps
+  (R14) until Heroku kills it at 2x quota (R15). Raise the config var when the
+  dyno size goes up.
+- `CacheService.set(key, value, ttl)` takes **milliseconds** (cache-manager
+  7). A bare `300` is 300 ms, not 5 minutes.
 
 ## TreeMatch server architecture
 

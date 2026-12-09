@@ -40,6 +40,9 @@ export class UsersController {
       bio: users.bio,
       locale: users.locale,
       isActive: users.isActive,
+      // The web dashboard compares this with the sign-in time to tell a
+      // brand-new account from a returning one (signup_completed).
+      createdAt: users.createdAt,
       migratedAt: users.migratedAt,
       existingPlanetUser: users.existingPlanetUser,
       primaryWorkspaceUid: users.primaryWorkspaceUid,

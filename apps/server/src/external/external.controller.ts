@@ -45,6 +45,12 @@ export class ExternalController {
       reply.header('X-Page', String(result.page));
       reply.header('X-Per-Page', String(result.limit));
       reply.header('X-Total-Pages', String(totalPages));
+      // 5 minutes on top of the service's 10-minute cache keeps consumers
+      // within the agreed 15 minutes. Lets browsers reuse the response, and
+      // lets Cloudflare serve it if a cache rule covers this path, so repeat
+      // loads never reach the dyno. Set only on success, so a 404 or 429 is
+      // never cached.
+      reply.header('Cache-Control', 'public, max-age=300, s-maxage=300');
       // `data` stays a plain array so existing readers keep working;
       // `pagination` is new alongside it.
       return {

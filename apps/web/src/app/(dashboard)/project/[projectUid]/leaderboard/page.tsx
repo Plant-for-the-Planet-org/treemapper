@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { cn } from '@/lib/utils'
+import { track } from '@/lib/analytics/client'
 
 const timeFilters = [
   { id: 'all-time', label: 'All time' },
@@ -108,6 +109,12 @@ export default function ForestLeaderboard() {
   useEffect(() => {
     if (selectedProject) fetchLeaderboard(1, selectedFilter, false)
   }, [selectedProject, selectedFilter, fetchLeaderboard])
+
+  // Once per visit, with the period it opens on. Switching periods later is
+  // not a new open (and the period does not change the data yet).
+  useEffect(() => {
+    track('leaderboard_opened', { period: 'all_time' })
+  }, [])
 
   const loadMore = () => {
     if (hasMore && !loadingMore) fetchLeaderboard(currentPage + 1, selectedFilter, true)

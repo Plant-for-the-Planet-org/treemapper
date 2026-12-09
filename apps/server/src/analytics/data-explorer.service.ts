@@ -14,6 +14,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
+import { safeAreaSqm } from '../database/geo-area';
 import { intervention, interventionSpecies, scientificSpecies, site, tree } from '../database/schema';
 import { endOfDay, startOfDay } from './date-range.util';
 import {
@@ -373,7 +374,7 @@ export class DataExplorerService {
         geometry: sql<any>`ST_AsGeoJSON(${site.location})::json`,
         areaHa: sql<number | null>`
           CASE
-            WHEN ${site.location} IS NOT NULL THEN ST_Area(${site.location}::geography) / 10000.0
+            WHEN ${site.location} IS NOT NULL THEN ${safeAreaSqm(site.location)} / 10000.0
             WHEN ${site.area} IS NOT NULL THEN ${site.area} / 10000.0
             ELSE NULL
           END

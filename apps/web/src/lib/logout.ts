@@ -3,6 +3,7 @@ import { AUTH0_CONFIG } from '@/lib/auth/auth0-config'
 import { DEFAULT_REDIRECT_PATH } from '@/lib/constants/auth'
 import { getSafeRedirectPath, isProtectedRoute } from '@/lib/utils/auth'
 import { useAuthStore } from '@/stores/auth-store'
+import { resetAnalytics } from '@/lib/analytics/client'
 
 // Always end impersonation before logging out. Impersonation is a server-side
 // key keyed to the admin's auth0Id with a 30-min TTL, so logging out while
@@ -20,6 +21,10 @@ export async function logout(opts?: { accessToken?: string | null; impersonating
   // Clear local auth state immediately so the store is empty even if the
   // Auth0 redirect hangs or is blocked.
   useAuthStore.getState().clearAuth()
+
+  // New anonymous id, and the consent answer is cleared with it, so the next
+  // person on this browser is asked for themselves.
+  resetAnalytics()
 
   const currentPage = typeof window !== 'undefined'
     ? window.location.pathname + window.location.search

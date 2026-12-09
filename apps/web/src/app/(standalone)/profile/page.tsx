@@ -17,6 +17,7 @@ import { useUserStore } from '@shared-core/store/useUserStore';
 import { logout } from '@/lib/logout';
 import { cdnUrl } from '@/lib/cdn';
 import { Card, CardContent } from '@/components/ui/card';
+import { UsageDataSettings } from '@/component/analytics/UsageDataSettings';
 
 
 
@@ -384,6 +385,8 @@ const ProfileSettings = ({ goBack }: { goBack?: () => void }) => {
             isSaving={isSaving}
             onCancel={handleCancel}
           />
+
+          <UsageDataSettings />
         </div>
       </div>
     </div>

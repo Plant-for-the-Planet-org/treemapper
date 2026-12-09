@@ -34,6 +34,7 @@ import { useTopBarActions } from '@/component/header/TopBarActions'
 import { formatNumber } from '@shared-core/utils/numberFormatingHelper'
 import { parseISO, formatDistanceToNowStrict, differenceInDays } from 'date-fns'
 import { csvCell } from '@/utils/spreadsheet/writeTable'
+import { track } from '@/lib/analytics/client'
 
 function capitalize(str: string) {
     if (!str) return str
@@ -303,6 +304,7 @@ const TeamsDashboard = () => {
         link.style.visibility = 'hidden'
         document.body.appendChild(link)
         link.click()
+        track('data_exported', { what: 'team', format: 'csv', source: 'team_page' })
         document.body.removeChild(link)
         URL.revokeObjectURL(link.href)
     }

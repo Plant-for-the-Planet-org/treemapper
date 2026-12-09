@@ -23,6 +23,7 @@ import {
 import { intervention, projectMember, project, tree, user, site, interventionSpecies, scientificSpecies, projectSpecies } from '../database/schema';
 import { countedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
+import { safeAreaSqm } from '../database/geo-area';
 import { endOfDay, startOfDay } from './date-range.util';
 import { console } from 'inspector';
 
@@ -495,7 +496,7 @@ export class AnalyticsService {
             month: sql<string>`TO_CHAR(DATE_TRUNC('month', ${site.createdAt}), 'YYYY-MM')`,
             area: sql<number>`COALESCE(SUM(
               CASE
-                WHEN ${site.location} IS NOT NULL THEN ST_Area(${site.location}::geography) / 10000.0
+                WHEN ${site.location} IS NOT NULL THEN ${safeAreaSqm(site.location)} / 10000.0
                 WHEN ${site.area} IS NOT NULL THEN ${site.area}
                 ELSE 0
               END
@@ -599,7 +600,7 @@ export class AnalyticsService {
         .select({
           totalArea: sql<number>`COALESCE(SUM(
             CASE
-              WHEN ${site.location} IS NOT NULL THEN ST_Area(${site.location}::geography) / 10000.0
+              WHEN ${site.location} IS NOT NULL THEN ${safeAreaSqm(site.location)} / 10000.0
               WHEN ${site.area} IS NOT NULL THEN ${site.area}
               ELSE 0
             END
@@ -862,7 +863,7 @@ export class AnalyticsService {
         NULL::integer as tree_count,
         CASE 
           WHEN s.area IS NOT NULL THEN ROUND(s.area::numeric, 2)
-          WHEN s.location IS NOT NULL THEN ROUND((ST_Area(s.location::geography) / 10000.0)::numeric, 2)
+          WHEN s.location IS NOT NULL THEN ROUND((${safeAreaSqm(sql.raw('s.location'))} / 10000.0)::numeric, 2)
           ELSE NULL
         END as area_in_ha,
         NULL::text as species_name,

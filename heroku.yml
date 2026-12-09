@@ -16,6 +16,9 @@ build:
     #   NEXT_PUBLIC_SATELLITE_COUNT_ENABLED -> apps/web/src/lib/satellite-count/api.ts
     #     (the server also needs TREE_ANALYSIS_API_URL and TREE_ANALYSIS_API_KEY
     #     as runtime config vars; those do work with `heroku config:set`)
+    #   NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN -> apps/web/src/lib/analytics/client.ts
+    #     (PostHog's public client token, the same project as the mobile app.
+    #     It ships in the browser bundle by design; it can only send events.)
     #
     # The API base URL is deliberately absent. Web and server share one dyno,
     # so the client calls the relative path /api/server/*, which next.config.ts
@@ -24,5 +27,6 @@ build:
     NEXT_PUBLIC_CDN_BASE: "https://cdn.treemapper.app"
     NEXT_PUBLIC_MODE: "development"
     NEXT_PUBLIC_SATELLITE_COUNT_ENABLED: "true"
+    NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "phc_LrBmkmOfOjkleLMHtmz6ju91OKNtdfRKNeKXWkvLkq"
 run:
   web: yarn start 
