@@ -11,8 +11,9 @@ across workspaces (`mocked/specs/project-links.spec.ts`, 2026-11-11), F2 scenari
 Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), F3 in Layer 1
 (`mocked/specs/session-errors.spec.ts`, 2026-11-25), F4 in Layer 1
 (`mocked/specs/new-intervention.spec.ts`, 2026-12-03), F6 in Layer 1
-(`mocked/specs/sites.spec.ts`), and F5 in Layer 1
-(`mocked/specs/interventions.spec.ts`, 2026-12-07).
+(`mocked/specs/sites.spec.ts`), F5 in Layer 1
+(`mocked/specs/interventions.spec.ts`, 2026-12-07), and F8 in Layer 1
+except invite links and its bugs (`mocked/specs/team.spec.ts`, 2026-12-09).
 
 **How this was made:** by reading the code, not by running the app. Labels,
 endpoints and bugs below come from the source and give a path where it
@@ -92,6 +93,11 @@ site from a GeoJSON or KML file, refused and broken files, a failed create,
 editing the name or the geometry, granting site access, the list's search,
 filter and sort, and the contributor gate. See
 [F6](#f6-create-and-edit-a-site-from-a-file).
+
+`apps/web/e2e/mocked/specs/team.spec.ts` covers F8 in Layer 1: inviting by
+email, a bad email, the invite role list, changing a role, removing a member,
+the owner row, and accepting, declining or opening an expired email invite
+from `/`. See [F8](#f8-grow-the-team-invite-accept-change-role).
 
 Tests 2 to 5 in [e2e-testing-plan.md, "First five
 tests"](./e2e-testing-plan.md#first-five-tests) map to F1, F2, the legacy
@@ -189,8 +195,8 @@ Build these once, in the order the flows need them.
 | A second project (**done**: `SECOND_PROJECT`, same workspace, passed as `mockSession(api, { projects })`), and the project with each role (`owner`, `admin`, `contributor`, `observer`) (not yet) | `e2e/mocked/mocks/session.ts` (`mockSession` takes options now; add `withRole(role)` next) | F1, F2, F12 |
 | A second workspace with a project in it (not yet; only the cross-workspace switch needs it) | `e2e/mocked/mocks/session.ts` | F2 scenario 3 |
 | Overview mocks: KPIs, recent additions, map data (**done**: `mockOverview(api)`, any project uid) | `e2e/mocked/mocks/overview.ts` | F1, F2 |
-| A pending invite and its status mock (**done**: `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
-| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members not yet) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`) | F4 to F9 |
+| A pending, an expired and an accepted invite and their status mock (**done**: `PENDING_INVITE`, `EXPIRED_INVITE`, `ACCEPTED_INVITE`, `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
+| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members **done**: `memberRow()`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, `invitationRow()`, `teamReply()`, `mockTeamPage()`) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`, `team.ts`) | F4 to F9 |
 | A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL)`, `mockPresign(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
 | Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; GeoJSON and KML **done** as `geojsonFile()` and `kmlFile()` in the F4 and F6 specs; CSVs not yet) | A buffer passed to `setInputFiles`, built by a `<thing>File()` helper in the spec (made up, never real coordinates of a real project) | F4, F6, F7 |
 | `page.clock` for the 5s retry loop, the 2s post-success timers and the 30s overview poll | in the spec | F3, F8 |
@@ -956,6 +962,28 @@ accepted on any page, and the reload after accepting.
 
 **Prerequisites:** a member data builder; invite status data for pending,
 expired and accepted.
+
+**Status** (Layer 1, `mocked/specs/team.spec.ts`, 2026-12-09)
+
+| Scenario | State |
+|---|---|
+| 1. Invite by email | Done |
+| 2. Invalid email | Done. Uses `planter@example`: a value with no "@" is blocked by the browser (`type="email"`, no `noValidate`) before the app checks it |
+| 3. Change role to Observer | Done. Also: contributor to admin, admin to contributor, observer to contributor, each shown in the table after the refetch; a 400 or 500 keeps the old role and the pending change |
+| Bug: picking the role a member already has still sends a `PATCH` (the table shows `Contributor`, the select uses `contributor`) | Not written. Needs an issue number for its `test.fail()` |
+| 4. Remove a member | Done. Also: the member leaves the table after the refetch; "Cancel" sends nothing; a 400 or 500 keeps both dialogs open and the member listed |
+| 5. Accept an email invite | Done |
+| 6. Expired invite | Done |
+| 7. Decline an email invite | Done |
+| Extra: a failed accept (404 unknown token, 409 already used or cancelled, 500, network) shows the error, keeps the buttons and does not reload | Done |
+| Extra: a failed decline (400, 500) shows the error and does not reload | Done. The buttons coming back is a `test.fail()` for #1186 (spinner stays on) |
+| Extra: an invite the server cannot find reloads onto the overview | Done. Not checked: the extra "declined successfully" toast on the way out (`handleClose`), which has no issue yet |
+| Extra: invite roles have no Owner; owner row has no role select or remove | Done |
+| Extra: a failed invite (400, 500, network) shows the error, keeps the form, sends one `POST` and lists nothing | Done |
+| Edge: X on an email invite says "declined" without calling decline | Not written. Needs an issue number for its `test.fail()` |
+| Edge: invite links, and deleting a link made in the same session | Not written. The delete bug needs an issue number |
+| Edge: two users in two browser contexts | Layer 2, not written |
+| Accepted invite status | Done: "You have successfully joined this project!" and only "Close" (`ACCEPTED_INVITE`) |
 
 ---
 
