@@ -81,7 +81,8 @@ Check these before writing a new helper. Extend them rather than copying.
 | `mocked/helpers/envelope.ts` | Success or error reply: `ok()`, `fail()` |
 | `mocked/api-mock.ts` | Network drop, HTML error page: `networkError()`, `rawResponse()`. Through the `api` fixture: `api.callsTo(method, path)`, `api.calls` to check calls and bodies |
 | `mocked/mocks/session.ts` | Bootstrap calls on every page load: `mockSession(api, { projects })`. Data: `USER`, `MAIN_PROJECT`, `SECOND_PROJECT`, `WORKSPACE` |
-| `mocked/mocks/overview.ts`, `settings.ts`, `invites.ts` | `mockOverview`, `mockSettingsPage`, `mockInviteStatus` |
+| `mocked/mocks/overview.ts`, `settings.ts`, `invites.ts` | `mockOverview`, `mockSettingsPage`, `mockInviteStatus`. Invite data: `PENDING_INVITE`, `EXPIRED_INVITE`, `ACCEPTED_INVITE` |
+| `mocked/mocks/team.ts` | The Team page `mockTeamPage`, members `memberRow`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, pending invites `invitationRow`, the members reply `teamReply`, `TEAM_PATH` |
 | `mocked/mocks/interventions.ts` | The new intervention form: `SITES`, `SPECIES`, `mockNewInterventionPage`. The list page: `interventionRow`, `INTERVENTIONS` (`OAK_GROVE`, `HEDGE_ROW`, `LONE_OAK`), `mockInterventionsPage`, `interventionListReply` (filtered, paged), `mockInterventionList` (empty) |
 | `mocked/mocks/sites.ts` | Full site rows `PROJECT_SITES`, site members `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, the sites page `mockSitesPage`, a square polygon `square` |
 | `mocked/mocks/uploads.ts` | Image upload (presign and `PUT /api/upload-image`): `mockPresign`, `mockImageUpload`. A tiny PNG: `TINY_PNG` |

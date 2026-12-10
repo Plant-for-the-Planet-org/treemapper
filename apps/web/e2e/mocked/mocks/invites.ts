@@ -15,6 +15,22 @@ export const PENDING_INVITE = {
   message: null,
 };
 
+// Past its date. The modal reads `isExpired` for the message and `status` to
+// decide whether Accept and Decline show.
+export const EXPIRED_INVITE = {
+  ...PENDING_INVITE,
+  status: 'expired',
+  expiresAt: '2026-01-01T00:00:00Z',
+  isExpired: true,
+};
+
+// Already used. The modal shows "You have successfully joined this project!"
+// and only "Close".
+export const ACCEPTED_INVITE = {
+  ...PENDING_INVITE,
+  status: 'accepted',
+};
+
 export function mockInviteStatus(
   api: ApiMock,
   { token = INVITE_TOKEN, invite = PENDING_INVITE } = {}
