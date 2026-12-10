@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  DownloadCloud,
   Eye,
   EyeOff,
   Flag,
@@ -21,6 +22,7 @@ import {
   Settings,
   Target,
   Trees,
+  UploadCloud,
   UserCircle,
   Users,
   X,
@@ -30,6 +32,7 @@ import { getMyAdminWorkspaces, getWorkspaceProjectsApi, startImpersonationWork, 
 import { sanitizeAvatarUrl } from '@shared-core/utils/avatarUrl';
 import { useToken } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
+import { useUserStore } from '@shared-core/store/useUserStore';
 import type { Project, Site } from '../types';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -76,6 +79,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import ProjectSettingsModal from './ProjectSettingsModal';
+import PlatformSyncModal from './PlatformSyncModal';
+import PlatformImportModal from './PlatformImportModal';
 import { csvCell } from '@/utils/spreadsheet/writeTable'
 import { track } from '@/lib/analytics/client'
 
@@ -379,6 +384,7 @@ function ProjectDetailModal({
   onStatusUpdated,
   onTransferred,
   onOpenSettings,
+  canApproveToPlatform,
 }: {
   project: Project;
   workspaceUid: string;
@@ -386,6 +392,7 @@ function ProjectDetailModal({
   onStatusUpdated: (projectUid: string, status: 'active' | 'in_review' | 'suspended' | 'disabled') => void;
   onTransferred: (projectUid: string) => void;
   onOpenSettings: (project: Project) => void;
+  canApproveToPlatform: boolean;
 }) {
   const { accessToken } = useToken();
   const [pendingStatus, setPendingStatus] = useState(project.status);
@@ -398,6 +405,13 @@ function ProjectDetailModal({
   const [transferring, setTransferring] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [contactOwnerOpen, setContactOwnerOpen] = useState(false);
+  const [platformSyncOpen, setPlatformSyncOpen] = useState(false);
+
+  // Follow status changes made from outside the picker (the Platform approval
+  // sets Active), or the picker would still show the old value as unsaved.
+  useEffect(() => {
+    setPendingStatus(project.status);
+  }, [project.status]);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -492,6 +506,21 @@ function ProjectDetailModal({
 
       {/* Body */}
       <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+        {canApproveToPlatform && (
+          <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-amber-900">Waiting for review</p>
+              <p className="text-xs text-amber-800">
+                Approve to copy this project, its owner and its sites to the Plant-for-the-Planet Platform.
+              </p>
+            </div>
+            <Button size="sm" className="flex-shrink-0 gap-1.5" onClick={() => setPlatformSyncOpen(true)}>
+              <UploadCloud className="h-3.5 w-3.5" />
+              Approve and sync
+            </Button>
+          </div>
+        )}
+
         {(project.description || project.purpose) && (
           <div className="space-y-1.5 rounded-xl border bg-muted/30 px-4 py-3">
             {project.description && <p className="text-sm text-foreground">{project.description}</p>}
@@ -664,6 +693,14 @@ function ProjectDetailModal({
         </div>
       </div>
 
+      <PlatformSyncModal
+        project={project}
+        workspaceUid={workspaceUid}
+        open={platformSyncOpen}
+        onOpenChange={setPlatformSyncOpen}
+        onApproved={(uid) => onStatusUpdated(uid, 'active')}
+      />
+
       {project.owner && (
         <ContactOwnerModal
           open={contactOwnerOpen}
@@ -679,7 +716,18 @@ function ProjectDetailModal({
 
 /* ─── ProjectRow ────────────────────────────────────────────────────────────── */
 
-function ProjectRow({ project, onView, onOpenSettings }: { project: Project; onView: (project: Project) => void; onOpenSettings: (project: Project) => void }) {
+function ProjectRow({
+  project,
+  onView,
+  onOpenSettings,
+  onApprove,
+}: {
+  project: Project;
+  onView: (project: Project) => void;
+  onOpenSettings: (project: Project) => void;
+  /** Set only when this row may be approved to the Platform. */
+  onApprove?: (project: Project) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const hasSites = project.sites.length > 0;
 
@@ -721,6 +769,12 @@ function ProjectRow({ project, onView, onOpenSettings }: { project: Project; onV
         <TableCell className="text-muted-foreground">{new Date(project.createdAt).toLocaleDateString()}</TableCell>
         <TableCell className="text-right">
           <div className="flex items-center justify-end gap-1">
+            {onApprove && (
+              <Button variant="outline" size="sm" className="mr-1 h-8 gap-1.5 text-xs" onClick={() => onApprove(project)}>
+                <UploadCloud className="h-3.5 w-3.5" />
+                Approve
+              </Button>
+            )}
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -788,6 +842,17 @@ export function ProjectManagementSection() {
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [platformSyncProject, setPlatformSyncProject] = useState<Project | null>(null);
+  const [platformImportOpen, setPlatformImportOpen] = useState(false);
+  const currentUser = useUserStore((state) => state.user);
+
+  // POC: approving an in-review project to the Plant-for-the-Planet Platform.
+  // Same platform test as the server's isPlatformProject (slug or type).
+  const isPlatformWorkspace =
+    selectedWorkspace?.slug === 'platform-projects' || selectedWorkspace?.type === 'platform';
+  const isWorkspaceAdmin =
+    ['owner', 'admin'].includes(selectedWorkspace?.userRole ?? '') || currentUser?.type === 'superadmin';
+  const canApproveToPlatform = (p: Project) => isPlatformWorkspace && isWorkspaceAdmin && p.status === 'in_review';
 
   useEffect(() => {
     if (!selectedWorkspace?.uid || !accessToken) return;
@@ -889,7 +954,13 @@ export function ProjectManagementSection() {
             <span className="text-border">|</span>
             <span>{totalSites} site{totalSites !== 1 ? 's' : ''}</span>
           </CardDescription>
-          <CardAction>
+          <CardAction className="flex items-center gap-2">
+            {isPlatformWorkspace && isWorkspaceAdmin && (
+              <Button variant="outline" size="sm" className="gap-2" onClick={() => setPlatformImportOpen(true)}>
+                <DownloadCloud className="h-4 w-4" />
+                Import from Platform
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -986,7 +1057,13 @@ export function ProjectManagementSection() {
               </TableHeader>
               <TableBody>
                 {filteredProjects.map((project) => (
-                  <ProjectRow key={project.uid} project={project} onView={handleView} onOpenSettings={handleOpenSettings} />
+                  <ProjectRow
+                    key={project.uid}
+                    project={project}
+                    onView={handleView}
+                    onOpenSettings={handleOpenSettings}
+                    onApprove={canApproveToPlatform(project) ? setPlatformSyncProject : undefined}
+                  />
                 ))}
               </TableBody>
             </Table>
@@ -1003,9 +1080,24 @@ export function ProjectManagementSection() {
             onStatusUpdated={handleStatusUpdated}
             onTransferred={handleTransferred}
             onOpenSettings={handleOpenSettings}
+            canApproveToPlatform={canApproveToPlatform(selectedProject)}
           />
         )}
       </Dialog>
+
+      <PlatformImportModal
+        open={platformImportOpen}
+        onOpenChange={setPlatformImportOpen}
+        workspaceName={selectedWorkspace?.name}
+      />
+
+      <PlatformSyncModal
+        project={platformSyncProject}
+        workspaceUid={selectedWorkspace?.uid ?? ''}
+        open={!!platformSyncProject}
+        onOpenChange={(open) => !open && setPlatformSyncProject(null)}
+        onApproved={(uid) => handleStatusUpdated(uid, 'active')}
+      />
 
       <ProjectSettingsModal
         projectUid={settingsProject?.uid ?? null}
