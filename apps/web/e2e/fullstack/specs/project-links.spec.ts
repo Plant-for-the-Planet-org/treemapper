@@ -30,19 +30,20 @@ test('a deep link opens that project, not the main one', async ({
 
   // Keep the linked project in the same workspace. Switching workspaces sends
   // POST workspace/primary, which would change the user's main workspace.
+  // The settings page reads GET projects/:id, which the server allows only for
+  // an owner or admin (`projects.controller.ts`). The project list also holds
+  // contributor and observer projects, which would answer 403.
   const sameWorkspaceProject = projects.find(
     p =>
       p.uid !== mainProject!.uid &&
-      p.workspace.uid === mainProject!.workspace.uid,
+      p.workspace.uid === mainProject!.workspace.uid &&
+      (p.userRole === 'owner' || p.userRole === 'admin'),
   )
   test.skip(
     !sameWorkspaceProject,
-    'Needs a test account with a second project in the same workspace as its main project.',
+    'Needs a test account with a second project in the same workspace as its main project, where it is owner or admin (the settings page needs that role).',
   )
   const linkedProject = sameWorkspaceProject!
-  const linkedProjectDetail = await backend.get<ProjectWithUserRoleI>(
-    `projects/${linkedProject.uid}`,
-  )
 
   // Verify the page's own API request. Empty settings fields alone would not
   // tell us whether the project request succeeded.
@@ -56,10 +57,14 @@ test('a deep link opens that project, not the main one', async ({
 
   const response = await pageProjectResponse
   expect(response.status(), 'The page could load the project').toBe(200)
-  expect(
-    (await response.json()).statusCode,
-    'The project response envelope says 200',
-  ).toBe(200)
+  const body = (await response.json()) as {
+    statusCode: number
+    data: ProjectWithUserRoleI
+  }
+  expect(body.statusCode, 'The project response envelope says 200').toBe(200)
+  // Expected values come from the response the page got, not from a second
+  // read: the project could be renamed in between.
+  const linkedProjectDetail = body.data
 
   // The page shows the project the URL names, as the API describes it.
   await expect(page).toHaveURL(`/project/${linkedProject.uid}/settings`)
