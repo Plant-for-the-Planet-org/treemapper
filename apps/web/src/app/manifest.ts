@@ -12,9 +12,16 @@ export default function manifest(): MetadataRoute.Manifest {
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#007A49',
+    // The TreeMapper logo, cut square from public/icon.png. Not
+    // /playstore.png: that is the Google Play logo for the download button.
     icons: [
       {
-        src: '/playstore.png',
+        src: '/icon-192.png',
+        sizes: '192x192',
+        type: 'image/png',
+      },
+      {
+        src: '/icon-512.png',
         sizes: '512x512',
         type: 'image/png',
       },

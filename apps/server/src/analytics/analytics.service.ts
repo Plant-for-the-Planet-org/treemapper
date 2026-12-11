@@ -1,5 +1,7 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from '@nestjs/common';
+import { toPageParams } from '../common/utils/paging';
 import { DrizzleService } from '../database/drizzle.service';
+import { CacheService } from '../cache/cache.service';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../database/schema';
 import { eq, and, sql, desc, asc, gte, lte, isNull, count, avg, sum, isNotNull, inArray } from 'drizzle-orm';
@@ -19,7 +21,9 @@ import {
   InterventionExportResponse,
 } from './dto/analytics.dto';
 import { intervention, projectMember, project, tree, user, site, interventionSpecies, scientificSpecies, projectSpecies } from '../database/schema';
-import { publishedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
+import { countedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
+import { fieldInterventionsOnly } from '../database/intervention-filters';
+import { safeAreaSqm } from '../database/geo-area';
 import { endOfDay, startOfDay } from './date-range.util';
 import { console } from 'inspector';
 
@@ -189,8 +193,16 @@ export class AnalyticsService {
 
   constructor(
     private readonly drizzleService: DrizzleService,
+    private readonly cacheService: CacheService,
   ) {
   }
+
+  /** KPI builds in progress, so concurrent callers share one. */
+  private readonly kpiInFlight = new Map<number, Promise<ProjectKPIsResponse>>();
+  /** Short: a new record should show on the overview within half a minute. */
+  private static readonly KPI_CACHE_MS = 30 * 1000;
+  private static readonly MAX_EXPORT_INTERVENTIONS = 20_000;
+  private static readonly MAX_EXPORT_TREES = 250_000;
 
   async getPlantingOverview(dto: PlantingOverviewDto, projectId): Promise<PlantingOverviewResponse> {
     const { interval } = dto;
@@ -236,7 +248,9 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           gte(intervention.interventionStartDate, startDate),
           lte(intervention.interventionStartDate, endDate),
-          isNull(intervention.deletedAt)
+          isNull(intervention.deletedAt),
+          countedInterventionFilter(),
+          fieldInterventionsOnly()
         )
       )
       .groupBy(sql`DATE(${intervention.interventionStartDate})`)
@@ -263,7 +277,9 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           gte(intervention.interventionStartDate, startDate),
           lte(intervention.interventionStartDate, endDate),
-          isNull(intervention.deletedAt)
+          isNull(intervention.deletedAt),
+          countedInterventionFilter(),
+          fieldInterventionsOnly()
         )
       )
       .groupBy(sql`DATE_TRUNC('week', ${intervention.interventionStartDate})`)
@@ -288,7 +304,9 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           gte(intervention.interventionStartDate, startDate),
           lte(intervention.interventionStartDate, endDate),
-          isNull(intervention.deletedAt)
+          isNull(intervention.deletedAt),
+          countedInterventionFilter(),
+          fieldInterventionsOnly()
         )
       )
       .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
@@ -389,7 +407,29 @@ export class AnalyticsService {
   }
 
 
+  /**
+   * One KPI build runs 11 queries at once, against a pool of 10. It used to
+   * run on every call with no cache, so a few people refreshing the overview,
+   * or one script, could take every connection. Cached briefly and
+   * single-flighted per project.
+   */
   async getProjectKPIs(projectId: number): Promise<ProjectKPIsResponse> {
+    const key = `analytics:kpis:${projectId}`;
+    const cached = await this.cacheService.get<ProjectKPIsResponse>(key);
+    if (cached) return cached;
+    const running = this.kpiInFlight.get(projectId);
+    if (running) return running;
+    const build = this.computeProjectKPIs(projectId)
+      .then(async (result) => {
+        await this.cacheService.set(key, result, AnalyticsService.KPI_CACHE_MS);
+        return result;
+      })
+      .finally(() => this.kpiInFlight.delete(projectId));
+    this.kpiInFlight.set(projectId, build);
+    return build;
+  }
+
+  private async computeProjectKPIs(projectId: number): Promise<ProjectKPIsResponse> {
     const now = new Date();
 
     const currentMonthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
@@ -410,7 +450,8 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            countedInterventionFilter(),
+            fieldInterventionsOnly(),
           ))
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
           .orderBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`),
@@ -426,7 +467,9 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            isNull(interventionSpecies.deletedAt),
+            countedInterventionFilter(),
+            fieldInterventionsOnly(),
           ))
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
           .orderBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`),
@@ -441,19 +484,20 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            countedInterventionFilter(),
+            fieldInterventionsOnly(),
           ))
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
           .orderBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`),
 
-        // Area from sites, grouped by creation month
+        // Area from sites, grouped by creation month (polygon first; see below)
         this.drizzleService.db
           .select({
             month: sql<string>`TO_CHAR(DATE_TRUNC('month', ${site.createdAt}), 'YYYY-MM')`,
             area: sql<number>`COALESCE(SUM(
               CASE
+                WHEN ${site.location} IS NOT NULL THEN ${safeAreaSqm(site.location)} / 10000.0
                 WHEN ${site.area} IS NOT NULL THEN ${site.area}
-                WHEN ${site.location} IS NOT NULL THEN ST_Area(${site.location}::geography) / 10000.0
                 ELSE 0
               END
             ), 0)`,
@@ -487,7 +531,7 @@ export class AnalyticsService {
             isNull(intervention.siteId),
             gte(intervention.interventionStartDate, twelveMonthsAgo),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter(),
+            countedInterventionFilter(),
           ))
           .groupBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`)
           .orderBy(sql`DATE_TRUNC('month', ${intervention.interventionStartDate})`),
@@ -544,17 +588,20 @@ export class AnalyticsService {
             eq(intervention.projectId, projectId),
             lte(intervention.interventionStartDate, endDate),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter()
+            countedInterventionFilter(),
+            fieldInterventionsOnly()
           )
         ),
 
-      // Area from sites (site.area is already in hectares)
+      // Area from sites, measured from the polygon. `site.area` is not one
+      // unit: the mobile create stores a planar shoelace sum over raw
+      // degrees, so it is only a last resort for a site with no geometry.
       this.drizzleService.db
         .select({
           totalArea: sql<number>`COALESCE(SUM(
             CASE
+              WHEN ${site.location} IS NOT NULL THEN ${safeAreaSqm(site.location)} / 10000.0
               WHEN ${site.area} IS NOT NULL THEN ${site.area}
-              WHEN ${site.location} IS NOT NULL THEN ST_Area(${site.location}::geography) / 10000.0
               ELSE 0
             END
           ), 0)`,
@@ -588,7 +635,7 @@ export class AnalyticsService {
             isNull(intervention.siteId),
             lte(intervention.interventionStartDate, endDate),
             isNull(intervention.deletedAt),
-            publishedInterventionFilter()
+            countedInterventionFilter()
           )
         ),
     ]);
@@ -612,7 +659,9 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           lte(intervention.interventionStartDate, endDate),
           isNull(intervention.deletedAt),
-          publishedInterventionFilter()
+          isNull(interventionSpecies.deletedAt),
+          countedInterventionFilter(),
+          fieldInterventionsOnly()
         )
       );
 
@@ -626,7 +675,8 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           lte(intervention.interventionStartDate, endDate),
           isNull(intervention.deletedAt),
-          publishedInterventionFilter()
+          countedInterventionFilter(),
+          fieldInterventionsOnly()
         )
       );
 
@@ -722,7 +772,9 @@ export class AnalyticsService {
           eq(intervention.projectId, projectId),
           gte(intervention.interventionStartDate, currentMonthStart),
           lte(intervention.interventionStartDate, currentMonthEnd),
-          isNull(intervention.deletedAt)
+          isNull(intervention.deletedAt),
+          countedInterventionFilter(),
+          fieldInterventionsOnly()
         )
       );
 
@@ -751,8 +803,9 @@ export class AnalyticsService {
   }
 
   async getRecentAdditions(dto: RecentAdditionsDto, projectId): Promise<RecentAdditionsResponse> {
-    const { page, limit } = dto;
-    const offset = (page - 1) * limit;
+    // Query values arrive as strings (the DTO is an interface), and
+    // `offset + limit` on strings concatenated, so the feed stopped at page 2.
+    const { page, limit, offset } = toPageParams(dto, { defaultLimit: 20, maxLimit: 100 });
 
     // Get all activities using UNION ALL
     const activitiesQuery = sql`
@@ -810,7 +863,7 @@ export class AnalyticsService {
         NULL::integer as tree_count,
         CASE 
           WHEN s.area IS NOT NULL THEN ROUND(s.area::numeric, 2)
-          WHEN s.location IS NOT NULL THEN ROUND((ST_Area(s.location::geography) / 10000.0)::numeric, 2)
+          WHEN s.location IS NOT NULL THEN ROUND((${safeAreaSqm(sql.raw('s.location'))} / 10000.0)::numeric, 2)
           ELSE NULL
         END as area_in_ha,
         NULL::text as species_name,
@@ -1042,7 +1095,18 @@ export class AnalyticsService {
       .leftJoin(site, eq(intervention.siteId, site.id))
       .leftJoin(user, eq(intervention.userId, user.id))
       .where(and(...baseConditions))
-      .orderBy(desc(intervention.interventionStartDate));
+      .orderBy(desc(intervention.interventionStartDate))
+      .limit(AnalyticsService.MAX_EXPORT_INTERVENTIONS + 1);
+
+    // The export is built in memory and returned in one response, and the
+    // related reads below bind every id as a parameter (Postgres stops at
+    // 65,535). Refuse a range that is too big rather than take the dyno down.
+    if (interventionsData.length > AnalyticsService.MAX_EXPORT_INTERVENTIONS) {
+      throw new BadRequestException({
+        message: `This range has more than ${AnalyticsService.MAX_EXPORT_INTERVENTIONS.toLocaleString('en')} interventions. Pick a shorter date range.`,
+        code: 'export_too_large',
+      });
+    }
 
     // Filter out null interventions and create a properly typed array
     const validInterventionsData = interventionsData.filter(
@@ -1069,7 +1133,10 @@ export class AnalyticsService {
       })
       .from(interventionSpecies)
       .leftJoin(scientificSpecies, eq(interventionSpecies.scientificSpeciesId, scientificSpecies.id))
-      .where(inArray(interventionSpecies.interventionId, interventionIds)) : [];
+      .where(and(
+        inArray(interventionSpecies.interventionId, interventionIds),
+        includeDeleted ? undefined : isNull(interventionSpecies.deletedAt),
+      )) : [];
 
     // Get trees for each intervention
     const treesData = interventionIds.length > 0 ? await this.drizzleService.db
@@ -1107,7 +1174,15 @@ export class AnalyticsService {
           inArray(tree.interventionId, interventionIds),
           includeDeleted ? undefined : isNull(tree.deletedAt)
         )
-      ) : [];
+      )
+      .limit(AnalyticsService.MAX_EXPORT_TREES + 1) : [];
+
+    if (treesData.length > AnalyticsService.MAX_EXPORT_TREES) {
+      throw new BadRequestException({
+        message: `This range has more than ${AnalyticsService.MAX_EXPORT_TREES.toLocaleString('en')} trees. Pick a shorter date range.`,
+        code: 'export_too_large',
+      });
+    }
 
     // Group related data by intervention ID
     const speciesByIntervention = new Map<number, typeof speciesData>();
@@ -1273,9 +1348,8 @@ async getProjectLeaderboard(
   pageSize: number;
   totalPages: number;
 }> {
-  const parsedPage = parseInt(page, 10) || 1;
-  const parsedPageSize = parseInt(pageSize, 10) || 20;
-  const skip = (parsedPage - 1) * parsedPageSize;
+  const { page: parsedPage, limit: parsedPageSize, offset: skip } =
+    toPageParams({ page, limit: pageSize }, { defaultLimit: 20, maxLimit: 1000 }); // the team page asks for 1000
 
   // Build date filter based on timeFilter
   let dateFilter = sql`true`;
@@ -1309,6 +1383,8 @@ async getProjectLeaderboard(
         eq(intervention.userId, user.id),
         eq(intervention.projectId, projectId),
         isNull(intervention.deletedAt),
+        countedInterventionFilter(),
+        fieldInterventionsOnly(),
         dateFilter
       )
     )
@@ -1344,6 +1420,8 @@ async getProjectLeaderboard(
         eq(intervention.userId, user.id),
         eq(intervention.projectId, projectId),
         isNull(intervention.deletedAt),
+        countedInterventionFilter(),
+        fieldInterventionsOnly(),
         dateFilter
       )
     )

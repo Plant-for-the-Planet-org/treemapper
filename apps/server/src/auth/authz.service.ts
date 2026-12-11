@@ -1,7 +1,8 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
-import { projectMember, project, workspaceMember, user } from '../database/schema';
+import { projectMember, project, site, workspaceMember, user } from '../database/schema';
+import { assertSiteAccess } from '../common/site-access';
 
 export type ProjectRole = 'owner' | 'admin' | 'contributor' | 'observer';
 
@@ -42,6 +43,55 @@ export class AuthzService {
     if (!row) {
       throw new ForbiddenException('Project membership required');
     }
+  }
+
+  /**
+   * For write routes that carry a bare tree or intervention uid and so cannot
+   * use ProjectPermissionsGuard (mobile remeasure, mark-dead, tree image).
+   * Applies what the guard would: contributor or above, the project not
+   * deleted, suspended or disabled, and the member's site limits for the
+   * record's site (`siteId`, null when the record has no site).
+   */
+  async assertCanWriteRecord(userId: number, projectId: number, siteId: number | null): Promise<void> {
+    const [row] = await this.drizzleService.db
+      .select({
+        role: projectMember.projectRole,
+        siteAccess: projectMember.siteAccess,
+        restrictedSites: projectMember.restrictedSites,
+        projectStatus: project.status,
+        projectDeletedAt: project.deletedAt,
+      })
+      .from(projectMember)
+      .innerJoin(project, eq(projectMember.projectId, project.id))
+      .where(
+        and(
+          eq(projectMember.projectId, projectId),
+          eq(projectMember.userId, userId),
+          inArray(projectMember.projectRole, rolesAtOrAbove('contributor')),
+          isNull(projectMember.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!row || row.projectDeletedAt) {
+      throw new ForbiddenException('Project membership required');
+    }
+    if (row.projectStatus === 'suspended' || row.projectStatus === 'disabled') {
+      throw new ForbiddenException({
+        message: 'This project is suspended. You can view its data, but not change it.',
+        code: 'project_read_only',
+      });
+    }
+
+    let siteUid: string | null = null;
+    if (siteId !== null) {
+      const [siteRow] = await this.drizzleService.db
+        .select({ uid: site.uid })
+        .from(site)
+        .where(eq(site.id, siteId))
+        .limit(1);
+      siteUid = siteRow?.uid ?? null;
+    }
+    assertSiteAccess(row, siteUid, 'write');
   }
 
   /**

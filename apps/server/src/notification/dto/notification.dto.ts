@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEnum, IsInt, IsBoolean, IsDateString, IsUrl, ValidateNested, IsObject } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsInt, IsBoolean, IsDateString, IsUrl, ValidateNested, IsObject, Min, Max } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -168,12 +168,16 @@ export class NotificationQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsInt()
+  @Min(1)
+  @Max(10000)
   @Type(() => Number)
   page?: number = 1;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsInt()
+  @Min(1)
+  @Max(100)
   @Type(() => Number)
   limit?: number = 20;
 

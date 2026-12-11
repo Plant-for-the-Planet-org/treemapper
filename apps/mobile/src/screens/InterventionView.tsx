@@ -15,6 +15,9 @@ const InterventionView = () => {
   const [allIntervention, setAllIntervention] = useState<InterventionData[] | any[]>([])
   const { intervention_updated, dataMigrated } = useSelector((state: RootState) => state.appState)
 
+  // Releases the sync walkthrough's "open the Interventions tab" step: the two
+  // steps after it live on this screen.
+
   const [currentPage, setCurrentPage] = useState(0);
   const [loading, setLoading] = useState(true)
   const realm = useRealm()

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import React from 'react'
 import CtaArrow from 'assets/images/svg/CtaArrow.svg'
 import { SideDrawerItem } from 'src/types/interface/app.interface'
@@ -13,20 +13,35 @@ import { scaleFont, scaleSize } from 'src/utils/constants/mixins'
 import { Colors, Typography } from 'src/utils/constants'
 import { resetProjectState } from 'src/store/slice/projectStateSlice'
 import { SCALE_16 } from 'src/utils/constants/spacing'
+import { usePostHog } from 'posthog-react-native'
+import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
 
 interface Props {
   item: SideDrawerItem
   onPressFeedback?: () => void
+  onPressAnalyticsConsent?: () => void
 }
 
 const SideBarCard = (props: Props) => {
   const { logoutUser } = useAuthentication()
-  const { label, screen, icon, visible, key, disable } = props.item
+  const { label, screen, icon, visible, key, disable, description, switchValue, onSwitch } = props.item
+  const isSwitch = typeof switchValue === 'boolean'
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
   const dispatch = useDispatch()
+  const posthog = usePostHog()
 
   const handleNavigation = () => {
     if (disable) {
+      return
+    }
+    // Track every enabled tap with the stable key (not the translated label)
+    // so the breakdown never splits by language.
+    captureAnalyticsEvent(posthog, AnalyticsEvents.MENU_ITEM_CLICKED, {
+      item_key: key,
+      target_screen: screen,
+    })
+    if (isSwitch) {
+      onSwitch?.(!switchValue)
       return
     }
     let params = {}
@@ -38,6 +53,10 @@ const SideBarCard = (props: Props) => {
       props.onPressFeedback?.()
       return
     }
+    if (key === 'analytics_consent') {
+      props.onPressAnalyticsConsent?.()
+      return
+    }
     if (key === 'manage_species') {
       params = { manageSpecies: true }
     }
@@ -46,6 +65,7 @@ const SideBarCard = (props: Props) => {
 
   const handleLogout = async () => {
     try {
+      captureAnalyticsEvent(posthog, AnalyticsEvents.LOGOUT)
       await logoutUser()
       dispatch(resetProjectState())
       dispatch(updateUserLogin(false))
@@ -62,15 +82,30 @@ if (!visible) {
 }
 
 return (
-  <Pressable style={styles.container} onPress={handleNavigation}>
-    <View style={[styles.wrapper, { opacity: disable ? 0.5 : 1, backgroundColor: disable ? Colors.BACKDROP_COLOR : 'white' }]}>
+  <Pressable style={[styles.container, isSwitch && styles.containerAuto]} onPress={handleNavigation}>
+    <View style={[styles.wrapper, isSwitch && styles.wrapperAuto, { opacity: disable ? 0.5 : 1, backgroundColor: disable ? Colors.BACKDROP_COLOR : 'white' }]}>
       <View style={styles.iconWrapper}>{icon}</View>
       <View style={styles.labelWrapper}>
         <Text style={styles.label}>{label}</Text>
+        {!!description && <Text style={styles.description} numberOfLines={2}>{description}</Text>}
       </View>
-      <View style={styles.arrowWrapper}>
-        <CtaArrow  width={SCALE_16} height={SCALE_16}/>
-      </View>
+      {isSwitch ? (
+        <View style={styles.switchWrapper}>
+          <Switch
+            style={styles.switch}
+            value={switchValue}
+            onValueChange={(value) => onSwitch?.(value)}
+            trackColor={{ true: Colors.NEW_PRIMARY, false: Colors.GRAY_BACKDROP }}
+            thumbColor={Colors.WHITE}
+            ios_backgroundColor={Colors.GRAY_BACKDROP}
+            accessibilityLabel={label}
+          />
+        </View>
+      ) : (
+        <View style={styles.arrowWrapper}>
+          <CtaArrow  width={SCALE_16} height={SCALE_16}/>
+        </View>
+      )}
     </View>
   </Pressable>
 )
@@ -117,6 +152,39 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  description: {
+    fontSize: scaleFont(12),
+    fontFamily: Typography.FONT_FAMILY_REGULAR,
+    color: Colors.TEXT_LIGHT,
+    marginLeft: 10,
+  },
+  // The switch row carries a description line, so it grows with its text
+  // instead of being clipped by the fixed 64px row the other cards use.
+  containerAuto: {
+    height: undefined,
+    minHeight: scaleSize(64),
+    paddingVertical: scaleSize(6.4),
+  },
+  wrapperAuto: {
+    height: undefined,
+    minHeight: scaleSize(51),
+    paddingVertical: 8,
+  },
+  // Same right inset as the arrow column, so the switch's right edge lines up
+  // with the arrows on the rows below.
+  switchWrapper: {
+    marginRight: 10,
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+  },
+  switch: Platform.select({
+    // The stock iOS switch (51x31) is much bigger than the 16px arrows; scale it
+    // down a little so the row reads as one list.
+    ios: { transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }], marginRight: -5 },
+    // Android's switch carries its own horizontal padding; pull it flush.
+    android: { marginRight: -6 },
+    default: {},
+  }),
   label: {
     fontSize: scaleFont(16),
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,

@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { track } from '@/lib/analytics/client'
 
 const InviteUserModal = ({ isOpen, onClose, token, handleRefresh }) => {
   const [email, setEmail] = useState('')
@@ -36,6 +37,7 @@ const InviteUserModal = ({ isOpen, onClose, token, handleRefresh }) => {
     const response = await createProjectInvite(token, selectedProject?.uid || '', { email, message, role })
     setIsSubmitting(false)
     if (response.statusCode === 200 || response.statusCode === 201) {
+      track('team_invite_sent', { role, has_message: message.trim() !== '' })
       setIsSuccess(true)
       setTimeout(() => {
         setIsSuccess(false)

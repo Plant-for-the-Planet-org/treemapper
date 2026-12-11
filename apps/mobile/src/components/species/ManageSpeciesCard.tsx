@@ -5,12 +5,15 @@ import { Typography, Colors } from 'src/utils/constants'
 import SingleTreeIcon from 'assets/images/svg/RoundTreeIcon.svg'
 import PinkHeart from 'assets/images/svg/PinkHeart.svg'
 import RemoveSpeciesIcon from 'assets/images/svg/BinIcon.svg'
+import EditPenIcon from 'assets/images/svg/EditPenIcon.svg'
 import { SCALE_30 } from 'src/utils/constants/spacing'
 import { scaleSize } from 'src/utils/constants/mixins'
 import { PlantedSpecies } from 'src/types/interface/slice.interface'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
 import FallbackImage from '../common/FallbackImage'
 import { legacyCdnUrl, v3CdnUrl } from 'src/utils/cdnUrl'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface SpecieCardProps {
   item: PlantedSpecies | IScientificSpecies
@@ -20,6 +23,20 @@ interface SpecieCardProps {
   isSelectSpecies: boolean
   allowRemove?: boolean,
   onlyProjectSpecies: boolean
+  /**
+   * Marks this card as the one the Manage Species walkthrough points at. Only
+   * the first card in the list sets it: tour target ids are unique, and a list
+   * of them would have the last one registered win at random.
+   */
+  isTourTarget?: boolean
+  /**
+   * Shows a pen on the card, so it reads as something that can be opened and
+   * changed. Set it only where pressing the card really opens the edit screen
+   * (Manage Species with the project filter off, any species but Unknown):
+   * anywhere else a press selects the species or explains why it cannot be
+   * edited, and a pen would promise something the tap does not do.
+   */
+  editable?: boolean
 }
 
 export const SpecieCard: React.FC<SpecieCardProps> = ({
@@ -29,7 +46,9 @@ export const SpecieCard: React.FC<SpecieCardProps> = ({
   actionName,
   isSelectSpecies,
   allowRemove,
-  onlyProjectSpecies
+  onlyProjectSpecies,
+  isTourTarget,
+  editable
 }) => {
 
   // a filename means the image lives on the CDN, a path means it is local
@@ -41,6 +60,74 @@ export const SpecieCard: React.FC<SpecieCardProps> = ({
   const handlePress = () => {
     onPressSpecies(item)
   }
+
+  const favouriteButton = onlyProjectSpecies ? null : !isSelectSpecies && item.guid !== 'unknown' || allowRemove ? (
+    <TouchableOpacity onPress={() => handleRemoveFavorite(item)}>
+      {actionName !== 'remove' ? (
+        <PinkHeart />
+      ) : (
+        <View style={styles.biContainer}>
+          <RemoveSpeciesIcon width={18} height={18} fill="tomato" />
+        </View>
+      )}
+    </TouchableOpacity>
+  ) : null
+
+  const body = (
+    <TouchableOpacity
+      style={styles.mySpecies}
+      onPress={handlePress}>
+      <View style={styles.imageCon}>
+        {item.image ? (
+          <FallbackImage
+            uri={imageUri}
+            fallbackUri={imageFallbackUri}
+            style={styles.imageView}
+          />
+        ) : (
+          <View
+            style={{
+              backgroundColor: '#82828210',
+              borderRadius: 8,
+              width: scaleSize(75),
+              height: scaleSize(75),
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}>
+            <SingleTreeIcon width={SCALE_30} height={SCALE_30} />
+          </View>
+        )}
+      </View>
+      <View style={styles.flex1}>
+        <Text style={styles.unknownText} ellipsizeMode="tail">
+          {item.aliases
+            ? item.aliases
+            : item.scientificName}
+        </Text>
+        <Text style={styles.unknownTextVal}>
+          {item.scientificName
+            ? item.scientificName
+            : i18next.t('label.select_species_unknown')}
+        </Text>
+      </View>
+      {editable ? (
+        <TouchableOpacity
+          onPress={handlePress}
+          style={styles.editContainer}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={i18next.t('label.edit_species')}>
+          <EditPenIcon width={14} height={14} />
+        </TouchableOpacity>
+      ) : null}
+      {isTourTarget && favouriteButton ? (
+        <GuideTarget id={GUIDE_TARGETS.SPECIES_CARD_FAVOURITE}>{favouriteButton}</GuideTarget>
+      ) : (
+        favouriteButton
+      )}
+    </TouchableOpacity>
+  )
+
   return (
     <View
       style={[
@@ -50,55 +137,11 @@ export const SpecieCard: React.FC<SpecieCardProps> = ({
           paddingVertical: 6,
         },
       ]}>
-      <View
-        style={styles.cardWrapper}>
-        <TouchableOpacity
-          style={styles.mySpecies}
-          onPress={handlePress}>
-          <View style={styles.imageCon}>
-            {item.image ? (
-              <FallbackImage
-                uri={imageUri}
-                fallbackUri={imageFallbackUri}
-                style={styles.imageView}
-              />
-            ) : (
-              <View
-                style={{
-                  backgroundColor: '#82828210',
-                  borderRadius: 8,
-                  width: scaleSize(75),
-                  height: scaleSize(75),
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                }}>
-                <SingleTreeIcon width={SCALE_30} height={SCALE_30} />
-              </View>
-            )}
-          </View>
-          <View style={styles.flex1}>
-            <Text style={styles.unknownText} ellipsizeMode="tail">
-              {item.aliases
-                ? item.aliases
-                : item.scientificName}
-            </Text>
-            <Text style={styles.unknownTextVal}>
-              {item.scientificName
-                ? item.scientificName
-                : i18next.t('label.select_species_unknown')}
-            </Text>
-          </View>
-          {onlyProjectSpecies ? null : !isSelectSpecies && item.guid !== 'unknown' || allowRemove ? <TouchableOpacity onPress={() => handleRemoveFavorite(item)}>
-            {actionName !== 'remove' ? (
-              <PinkHeart />
-            ) : (
-              <View style={styles.biContainer}>
-                <RemoveSpeciesIcon width={18} height={18} fill="tomato" />
-              </View>
-            )}
-          </TouchableOpacity> : null}
-        </TouchableOpacity>
-      </View>
+      {isTourTarget ? (
+        <GuideTarget id={GUIDE_TARGETS.SPECIES_CARD} style={styles.cardWrapper}>{body}</GuideTarget>
+      ) : (
+        <View style={styles.cardWrapper}>{body}</View>
+      )}
     </View>
   )
 }
@@ -163,6 +206,16 @@ const styles = StyleSheet.create({
     marginHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // Sized and shaped like the remove button beside it, in a neutral tint.
+  editContainer: {
+    width: 30,
+    height: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: Colors.GRAY_BACKDROP + '80',
+    borderRadius: 8,
+    marginRight: 10,
   },
   biContainer: {
     width: 30,

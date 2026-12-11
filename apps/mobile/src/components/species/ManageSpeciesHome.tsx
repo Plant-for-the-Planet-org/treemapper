@@ -14,6 +14,8 @@ import { getUserAllSpeceis, getUserProjectSpecies, getUserSpecies } from 'src/ap
 import useManageScientificSpecies from 'src/hooks/realm/useManageScientificSpecies'
 import { RootState } from 'src/store'
 import { RefreshControl } from 'react-native'
+import { GUIDE_FACTS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
 
 
 const cardSize = scaleSize(60)
@@ -42,6 +44,15 @@ const ManageSpeciesHome = (props: Props) => {
   const { isLoggedIn, userProjectSpecies } = useSelector((state: RootState) => state.appState)
   const { currentProject } = useSelector((state: RootState) => state.projectState)
   const showProjectFilter = isLoggedIn && !!currentProject.projectId
+  // Whether the list really is the project's species. The switch starts on,
+  // but it is only drawn (and only filters) when signed in with a project.
+  // Signed out, or with no project, the list is the user's own favourites, and
+  // passing the raw switch value made every card read as a project species:
+  // a tap said "Project species can't be edited here" and the remove button
+  // was hidden, with no switch on screen to turn off.
+  const showingProjectSpecies = showProjectFilter && onlyProjectSpecies
+  // The species walkthrough explains this switch only where it is drawn.
+  useGuideSignal(GUIDE_FACTS.SPECIES_FILTER_SHOWN, showProjectFilter)
 
   useEffect(() => {
     if (isLoggedIn) {
@@ -58,8 +69,9 @@ const ManageSpeciesHome = (props: Props) => {
     setLoading(true)
     try {
       const { responseData, responseError } = await getUserAllSpeceis(currentProjectUid)
-      console.log('Fetched user species from server:', responseData, 'error:', responseError)
       if (responseError) {
+        // Keep the species already saved on the phone.
+        setLoading(false)
         return
       }
       const normalizedSpecies: IScientificSpecies[] = (responseData ?? []).map((specie) => ({
@@ -73,7 +85,6 @@ const ManageSpeciesHome = (props: Props) => {
         isUploaded: true,
         isUpdated: true,
       }))
-      console.log('Updating user project species in state with',normalizedSpecies, 'species')
       dispatch(updateUserPojectSpecies(normalizedSpecies))
       setLoading(false)
     } catch (error) {
@@ -88,32 +99,42 @@ const ManageSpeciesHome = (props: Props) => {
     toggleFavSpecies(item, false)
   }
 
-  const renderSpecieCard = (item: IScientificSpecies, onlyProjectSpecies: boolean) => {
+  const renderSpecieCard = (item: IScientificSpecies, onlyProjectSpecies: boolean, index: number) => {
     return (
       <SpecieCard
         item={item}
         onPressSpecies={() => { handleSpeciesPress(item, onlyProjectSpecies) }}
         actionName={''}
         onlyProjectSpecies={onlyProjectSpecies}
+        // The walkthrough points at the top card, so only that one registers as
+        // a tour target. Target ids are unique per screen.
+        isTourTarget={index === 0}
+        // Mirrors the rule in ManageSpeciesView.handleSpeciesPress: only there
+        // does a press open the species for editing.
+        editable={isManageSpecies && !onlyProjectSpecies && item.guid !== 'unknown'}
         handleRemoveFavorite={handleRemoveFav} isSelectSpecies={false} />
     )
   }
 
-  const displayedSpecies = showProjectFilter && onlyProjectSpecies
+  const handleToggleProjectSpecies = (value: boolean) => {
+    setOnlyProjectSpecies(value)
+  }
+
+  const displayedSpecies = showingProjectSpecies
     ? userProjectSpecies
     : userFavSpecies
   console.log('displayedSpecies', displayedSpecies)
   return (
     <FlashList
       data={displayedSpecies}
-      renderItem={({ item }) => renderSpecieCard(item, onlyProjectSpecies)}
+      renderItem={({ item, index }) => renderSpecieCard(item, showingProjectSpecies, index)}
       estimatedItemSize={cardSize}
       ListHeaderComponent={
         <ManageSpeciesHeader
           openSearchModal={handleNav}
           showProjectFilter={showProjectFilter}
           onlyProjectSpecies={onlyProjectSpecies}
-          onToggleProjectSpecies={setOnlyProjectSpecies}
+          onToggleProjectSpecies={handleToggleProjectSpecies}
           isFetching={loading}
         />
       }

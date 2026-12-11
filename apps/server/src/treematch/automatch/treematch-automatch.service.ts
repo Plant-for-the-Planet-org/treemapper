@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { DrizzleService } from '../../database/drizzle.service';
 import { site, treematchAutomatchRun, treematchRule } from '../../database/schema';
 import type {
@@ -227,13 +227,14 @@ export class TreeMatchAutomatchService {
           interventionUid: pair.interventionUid,
           trees: pair.trees,
         })),
-      });
+      }, { contributionsVerified: true });
 
       await this.drizzleService.db
         .update(treematchAutomatchRun)
         .set({
           status: 'completed',
-          matchedUnits: selected.reduce((sum, p) => sum + toCentiUnits(p.trees), 0),
+          // int4 column: a run summary must not fail the write that already landed.
+          matchedUnits: Math.min(2_147_483_647, selected.reduce((sum, p) => sum + toCentiUnits(p.trees), 0)),
           contributionsMatched: donations,
           interventionsFilled: locations,
           finishedAt: new Date(),
@@ -326,14 +327,14 @@ export class TreeMatchAutomatchService {
           // A planning run whose process died.
           and(
             eq(treematchAutomatchRun.status, 'planning'),
-            lt(treematchAutomatchRun.startedAt, new Date(now.getTime() - STALE_PLANNING_MS)),
+            sql`coalesce((${treematchAutomatchRun.progress}->>'heartbeatAt')::timestamptz, ${treematchAutomatchRun.startedAt}) < ${new Date(now.getTime() - STALE_PLANNING_MS)}`,
           ),
           // An apply that died mid-flight. Closing the row only frees the
           // project slot; it neither undoes nor repeats any write, and an
           // apply is one bounded transaction, so nothing this old is alive.
           and(
             eq(treematchAutomatchRun.status, 'applying'),
-            lt(treematchAutomatchRun.startedAt, new Date(now.getTime() - STALE_APPLYING_MS)),
+            sql`coalesce((${treematchAutomatchRun.progress}->>'heartbeatAt')::timestamptz, ${treematchAutomatchRun.startedAt}) < ${new Date(now.getTime() - STALE_APPLYING_MS)}`,
           ),
         ),
       ))
@@ -363,7 +364,13 @@ export class TreeMatchAutomatchService {
     // send the same plan.
     const claimed = await this.drizzleService.db
       .update(treematchAutomatchRun)
-      .set({ status: 'applying' })
+      // Stamp the heartbeat: staleness for 'applying' must count from the
+      // apply, not from when planning started, or a plan that sat in review
+      // for ten minutes could be taken over mid-write.
+      .set({
+        status: 'applying',
+        progress: sql`coalesce(${treematchAutomatchRun.progress}, '{}'::jsonb) || jsonb_build_object('heartbeatAt', now())`,
+      })
       .where(and(
         eq(treematchAutomatchRun.projectId, projectId),
         eq(treematchAutomatchRun.uid, runUid),
@@ -476,6 +483,13 @@ export class TreeMatchAutomatchService {
       wantedCenti,
       dto.scan || 'oldest',
     );
+    if (scan.closed) {
+      this.runWarn(
+        runUid,
+        `run was discarded or taken over during the sweep; stopped after ${scan.pagesRead} page(s)`,
+      );
+      return;
+    }
     this.runLog(
       runUid,
       `sweep done: ${scan.pagesRead} page(s) over ${signatures.length} list(s), ` +
@@ -659,12 +673,16 @@ export class TreeMatchAutomatchService {
     pagesRead: number;
     truncated: boolean;
     stopped: boolean;
+    closed: boolean;
   }> {
     const idsBySignature = new Map<string, number[]>();
     const contributionsById = new Map<number, PlannerContribution>();
     let pagesRead = 0;
     let truncated = false;
     let stopped = false;
+    // The run left 'planning' under us (discarded, or taken over as stale).
+    // Nothing would store the plan, so every further TTC page is wasted.
+    let closed = false;
 
     // One entry per list up front, so the UI can draw every bar from the first
     // poll instead of having them appear one at a time.
@@ -681,7 +699,7 @@ export class TreeMatchAutomatchService {
     await this.publishProgress(runId, progress);
 
     for (const [listIndex, signature] of signatures.entries()) {
-      if (stopped) break;
+      if (stopped || closed) break;
       const params = paramsForSignature(signature);
       const label = signature || 'all donations';
       const ids: number[] = [];
@@ -746,7 +764,13 @@ export class TreeMatchAutomatchService {
 
         // Between pages, never mid-page: the plan then always describes a whole
         // number of pages, and the user's stop lands within about one page.
-        if (await this.stopWasRequested(runId)) {
+        const control = await this.sweepControl(runId);
+        if (control === 'closed') {
+          closed = true;
+          stopReason = 'the run was closed';
+          break;
+        }
+        if (control === 'stop') {
           stopped = true;
           stopReason = 'the user stopped it';
           break;
@@ -783,6 +807,9 @@ export class TreeMatchAutomatchService {
       idsBySignature.set(signature, ids);
     }
 
+    if (closed) {
+      return { idsBySignature, contributionsById, pagesRead, truncated, stopped, closed };
+    }
     if (stopped) {
       progress.stopped = true;
       this.runWarn(
@@ -793,7 +820,7 @@ export class TreeMatchAutomatchService {
     }
     await this.publishProgress(runId, progress);
 
-    return { idsBySignature, contributionsById, pagesRead, truncated, stopped };
+    return { idsBySignature, contributionsById, pagesRead, truncated, stopped, closed };
   }
 
   /**
@@ -808,8 +835,20 @@ export class TreeMatchAutomatchService {
     try {
       await this.drizzleService.db
         .update(treematchAutomatchRun)
-        .set({ progress: { ...progress, lists: progress.lists.map((l) => ({ ...l })) } })
-        .where(eq(treematchAutomatchRun.id, runId));
+        .set({
+          progress: {
+            ...progress,
+            lists: progress.lists.map((l) => ({ ...l })),
+            // The liveness signal the stale-run takeover reads. The run row has
+            // no updated_at, and started_at says nothing about a sweep that is
+            // still paging after five minutes.
+            heartbeatAt: new Date().toISOString(),
+          },
+        })
+        .where(and(
+          eq(treematchAutomatchRun.id, runId),
+          eq(treematchAutomatchRun.status, 'planning'),
+        ));
     } catch (error: any) {
       this.logger.warn(
         `Could not publish auto-match progress for run ${runId}: ${error?.message || error}`,
@@ -817,17 +856,21 @@ export class TreeMatchAutomatchService {
     }
   }
 
-  private async stopWasRequested(runId: number): Promise<boolean> {
+  private async sweepControl(runId: number): Promise<'continue' | 'stop' | 'closed'> {
     try {
       const [row] = await this.drizzleService.db
-        .select({ stopRequested: treematchAutomatchRun.stopRequested })
+        .select({
+          stopRequested: treematchAutomatchRun.stopRequested,
+          status: treematchAutomatchRun.status,
+        })
         .from(treematchAutomatchRun)
         .where(eq(treematchAutomatchRun.id, runId))
         .limit(1);
-      return Boolean(row?.stopRequested);
+      if (!row || row.status !== 'planning') return 'closed';
+      return row.stopRequested ? 'stop' : 'continue';
     } catch {
       // A failed read must not stop the sweep; the page cap still bounds it.
-      return false;
+      return 'continue';
     }
   }
 

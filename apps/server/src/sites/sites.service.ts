@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
-import { eq, and, desc, count, sql, inArray } from 'drizzle-orm';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
+import { eq, and, desc, count, sql, inArray, isNull } from 'drizzle-orm';
 import { site, project, user, projectMember } from '../database/schema'; // Adjust import path as needed
 import { CreateSiteDto, UpdateSiteDto, UpdateSiteImagesDto } from './dto/site.dto';
 import { generateUid } from 'src/util/uidGenerator';
@@ -7,6 +7,8 @@ import { DrizzleService } from '../database/drizzle.service';
 import { ProjectGuardResponse, ProjectsService } from 'src/projects/projects.service';
 import { AuditService } from '../audit/audit.service';
 import { siteRequiresApproval, publishedSiteFilter } from '../approval-board/approval.util';
+import { ProjectCacheService } from '../cache/project-cache.service';
+import { SiteAccessMembership, siteReadFilter } from '../common/site-access';
 import { TtcSyncService } from './ttc-sync.service';
 
 export interface SiteMemberResponse {
@@ -35,7 +37,19 @@ export class SiteService {
     private readonly auditService: AuditService,
     private readonly ttcSyncService: TtcSyncService,
     private readonly projectsService: ProjectsService,
+    private readonly projectCacheService: ProjectCacheService,
   ) { }
+
+  // The guard caches each membership (with its site limits) for ~50 minutes,
+  // so a grant or revoke must drop that entry or it changes nothing until then.
+  private async invalidateMemberSiteCache(projectId: number, userId: number): Promise<void> {
+    const [row] = await this.drizzleService.db
+      .select({ uid: project.uid })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .limit(1);
+    if (row) await this.projectCacheService.invalidateUserProject(row.uid, userId);
+  }
 
   /**
    * TTC sync is only allowed for projects in the Plant-for-the-Planet platform
@@ -209,8 +223,12 @@ export class SiteService {
       });
 
       // Best-effort: mirror the new site onto the TTC backend, but only for
-      // projects in the platform workspace.
-      const ttcResult = (await this.isTtcSyncAllowed(membership.projectId))
+      // projects in the platform workspace, and only once it is published. A
+      // site waiting for approval used to reach TTC (and so the public
+      // platform) before anyone reviewed it; after approval the web
+      // "Sync to Platform" action pushes it.
+      const awaitingReview = Boolean((newSite as any).reviewStatus) && (newSite as any).reviewStatus !== 'approved';
+      const ttcResult = !awaitingReview && (await this.isTtcSyncAllowed(membership.projectId))
         ? await this.syncSiteToTtcBackend(
             newSite.id,
             projectData?.uid,
@@ -269,7 +287,6 @@ export class SiteService {
     }
 
     // Handle site access restrictions for non-admin users
-    console.log('Membership siteAccess:', membership.siteAccess);
     switch (membership.siteAccess) {
       case 'deny_all':
         return [];
@@ -298,7 +315,6 @@ export class SiteService {
           .where(eq(site.projectId, membership.projectId))
           .leftJoin(project, eq(site.projectId, project.id))
           .leftJoin(user, eq(site.createdById, user.id));
-        console.log('Membership allSitesData:', allSitesData);
         // Add member information to each site
         const allSitesWithMembers = await this.addMemberInfoToSites(allSitesData);
         return allSitesWithMembers;
@@ -335,7 +351,6 @@ export class SiteService {
           )
           .leftJoin(project, eq(site.projectId, project.id))
           .leftJoin(user, eq(site.createdById, user.id));
-        console.log('Membership limitedSitesData:', limitedSitesData);
         // Add member information to each site
         const limitedSitesWithMembers = await this.addMemberInfoToSites(limitedSitesData);
         return limitedSitesWithMembers;
@@ -350,7 +365,7 @@ export class SiteService {
   // Unlike getAllSitesByProject (which returns raw originalGeometry jsonb),
   // this reads the real PostGIS location column and emits clean GeoJSON,
   // mirroring the intervention map endpoint.
-  async getProjectSitesMap(projectId: number): Promise<any> {
+  async getProjectSitesMap(projectId: number, siteScope?: SiteAccessMembership): Promise<any> {
     if (!projectId || projectId <= 0) {
       throw new BadRequestException('Invalid project ID provided');
     }
@@ -372,6 +387,8 @@ export class SiteService {
           sql`${site.deletedAt} IS NULL`,
           // Only show approved (or never-gated) sites on the map
           publishedSiteFilter(),
+          // ...that the caller may see
+          siteScope ? siteReadFilter(siteScope) : undefined,
           sql`${site.location} IS NOT NULL`,
           sql`ST_IsValid(${site.location}) = true`,
           sql`ST_X(ST_Centroid(${site.location})) BETWEEN -180 AND 180`,
@@ -438,7 +455,7 @@ export class SiteService {
       .from(projectMember)
       .innerJoin(user, eq(projectMember.userId, user.id))
       .innerJoin(site, eq(projectMember.projectId, site.projectId))
-      .where(eq(site.uid, siteUid))
+      .where(and(eq(site.uid, siteUid), isNull(projectMember.deletedAt)))
 
     // Filter members who have access to this specific site
     const membersWithAccess = allMembers.filter(member => {
@@ -470,21 +487,19 @@ export class SiteService {
     };
   }
 
-  async getSiteMembers(siteUid: string): Promise<SiteMemberResponse[]> {
+  async getSiteMembers(siteUid: string, projectId: number): Promise<SiteMemberResponse[]> {
     const siteData = await this.drizzleService.db
       .select({
         id: site.id,
         projectId: site.projectId,
       })
       .from(site)
-      .where(eq(site.uid, siteUid))
+      .where(and(eq(site.uid, siteUid), eq(site.projectId, projectId), isNull(site.deletedAt)))
       .limit(1);
 
     if (siteData.length === 0) {
       throw new NotFoundException('Site not found');
     }
-
-    const { projectId } = siteData[0];
 
     // Get all project members with user details
     const members = await this.drizzleService.db
@@ -500,8 +515,7 @@ export class SiteService {
       })
       .from(projectMember)
       .innerJoin(user, eq(projectMember.userId, user.id))
-      .where(eq(projectMember.projectId, projectId));
-    console.log('Members with members:', members);
+      .where(and(eq(projectMember.projectId, projectId), isNull(projectMember.deletedAt)));
 
     return members.map(member => ({
       id: member.id,
@@ -557,6 +571,7 @@ export class SiteService {
     const member = await this.drizzleService.db
       .select({
         id: projectMember.id,
+        userId: projectMember.userId,
         projectRole: projectMember.projectRole,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
@@ -566,7 +581,8 @@ export class SiteService {
       .where(
         and(
           eq(projectMember.projectId, siteData[0].projectId),
-          eq(user.uid, dto.memberUid)
+          eq(user.uid, dto.memberUid),
+          isNull(projectMember.deletedAt)
         )
       )
       .limit(1);
@@ -611,6 +627,7 @@ export class SiteService {
       newValues: { siteAccess: 'limited_access', siteUid, grantedTo: dto.memberUid },
       source: 'web',
     });
+    await this.invalidateMemberSiteCache(siteData[0].projectId, memberData.userId);
 
     return { message: 'Site access granted successfully' };
   }
@@ -633,6 +650,7 @@ export class SiteService {
     const member = await this.drizzleService.db
       .select({
         id: projectMember.id,
+        userId: projectMember.userId,
         projectRole: projectMember.projectRole,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
@@ -642,7 +660,8 @@ export class SiteService {
       .where(
         and(
           eq(projectMember.projectId, siteData[0].projectId),
-          eq(user.uid, dto.memberUid)
+          eq(user.uid, dto.memberUid),
+          isNull(projectMember.deletedAt)
         )
       )
       .limit(1);
@@ -668,7 +687,25 @@ export class SiteService {
       throw new BadRequestException('Member does not have access to this site');
     }
 
-    const currentRestrictedSites = memberData.restrictedSites || [];
+    // read_only means "see every site, change none". There is no way to say
+    // "see every site but one", so refuse rather than guess.
+    if (memberData.siteAccess === 'read_only') {
+      throw new BadRequestException(
+        'This member can view all sites. Switch them to chosen sites first, then remove this one.',
+      );
+    }
+
+    // From all_sites, removing one site means "every other site". It used to
+    // filter an empty list and leave the member with no site at all.
+    const currentRestrictedSites =
+      memberData.siteAccess === 'all_sites'
+        ? (
+            await this.drizzleService.db
+              .select({ uid: site.uid })
+              .from(site)
+              .where(and(eq(site.projectId, siteData[0].projectId), isNull(site.deletedAt)))
+          ).map((row) => row.uid)
+        : memberData.restrictedSites || [];
     const updatedRestrictedSites = currentRestrictedSites.filter(uid => uid !== siteUid);
 
     const newSiteAccess = updatedRestrictedSites.length > 0 ? 'limited_access' : 'deny_all';
@@ -688,6 +725,7 @@ export class SiteService {
       newValues: { siteAccess: newSiteAccess, siteUid, revokedFrom: dto.memberUid },
       source: 'web',
     });
+    await this.invalidateMemberSiteCache(siteData[0].projectId, memberData.userId);
 
     return { message: 'Site access revoked successfully' };
   }
@@ -917,14 +955,21 @@ export class SiteService {
         originalGeometry: site.originalGeometry,
         remoteId: site.remoteId,
         projectUid: project.uid,
+        reviewStatus: site.reviewStatus,
       })
       .from(site)
       .innerJoin(project, eq(site.projectId, project.id))
-      .where(and(eq(site.uid, siteUid), eq(site.projectId, membership.projectId)))
+      .where(and(eq(site.uid, siteUid), eq(site.projectId, membership.projectId), isNull(site.deletedAt)))
       .limit(1);
 
     if (!current) {
       throw new NotFoundException('Site not found');
+    }
+    if (current.reviewStatus && current.reviewStatus !== 'approved') {
+      throw new BadRequestException({
+        message: 'This site is waiting for approval. It can be synced once it is approved.',
+        code: 'site_not_published',
+      });
     }
 
     if (current.remoteId) {
@@ -957,6 +1002,25 @@ export class SiteService {
         console.error('TTC manual update sync failed:', error?.message || error);
         throw new BadRequestException('Failed to sync site to Platform');
       }
+    }
+
+    // Claim the create. TTC's create is not idempotent, so two clicks (or two
+    // admins) used to make two remote sites. A claim older than two minutes
+    // is treated as abandoned.
+    const [claimed] = await this.drizzleService.db
+      .update(site)
+      .set({ remoteSyncStatus: 'syncing' })
+      .where(and(
+        eq(site.id, current.id),
+        isNull(site.remoteId),
+        sql`(${site.remoteSyncStatus} IS DISTINCT FROM 'syncing' OR ${site.updatedAt} < now() - interval '2 minutes')`,
+      ))
+      .returning({ id: site.id });
+    if (!claimed) {
+      throw new ConflictException({
+        message: 'This site is already being synced. Refresh in a moment.',
+        code: 'site_sync_in_progress',
+      });
     }
 
     const result = await this.syncSiteToTtcBackend(

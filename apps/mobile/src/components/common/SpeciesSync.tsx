@@ -305,7 +305,7 @@ const SpeciesSync = () => {
           <RotatingView isClockwise={true}>
             <RefreshIcon />
           </RotatingView>
-          <Text style={styles.label}>{i18next.t("label.species_caps")}{i18next.t("label.syncing")}</Text>
+          <Text style={styles.label}>{i18next.t('label.getting_tree_names')}</Text>
         </View>
       )
     }
@@ -328,7 +328,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   label: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
     color: Colors.TEXT_COLOR,
     marginLeft: 8

@@ -1,5 +1,6 @@
 import { IsEmail, IsOptional, IsString, IsBoolean, IsEnum, IsUrl, Length, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { IsAvatarRef } from '../../common/validators/image-ref';
 
 export enum UserType {
   INDIVIDUAL = 'individual',
@@ -85,6 +86,7 @@ export class CreateUserDto {
 export class AvatarDTO {
 
   @IsString()
+  @IsAvatarRef()
   avatarUrl: string;
 
   @IsOptional()

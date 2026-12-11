@@ -48,6 +48,10 @@ type EditLabels = 'height' | 'diameter' | 'treetag' | '' | 'species' | 'date'
 
 const ReviewTreeDetails = () => {
     const route = useRoute<RouteProp<RootStackParamList, 'ReviewTreeDetails'>>()
+    // After the species pick, the Single Tree walkthrough detours through this
+    // screen, the camera and the measurements, none of which it covers. Pause
+    // it here (before the mount effect below replaces this screen); the review
+    // screen resumes it on its save step.
     const interventionId = route.params?.id ?? '';
     const Intervention = useObject<InterventionData>(
         RealmSchema.Intervention, interventionId
@@ -80,9 +84,9 @@ const ReviewTreeDetails = () => {
         if (!editTree) {
             if (detailsCompleted) {
                 if (!FormData.has_sample_trees && FormData.form_details.length === 0) {
-                    navigation.replace('LocalForm', { id: interventionId })
+                    navigation.replace('DynamicForm', { id: interventionId })
                 } else if (FormData.form_details.length > 0) {
-                    navigation.replace('LocalForm', { id: interventionId })
+                    navigation.replace('DynamicForm', { id: interventionId })
                 } else {
                     setTreeDetails(Intervention.sample_trees[currentTreeIndex - 1])
                 }
@@ -104,7 +108,7 @@ const ReviewTreeDetails = () => {
 
 
     const nextTreeButton = () => {
-        navigation.replace('LocalForm', { id: interventionId })
+        navigation.replace('DynamicForm', { id: interventionId })
     }
 
 
@@ -540,7 +544,7 @@ const ReviewTreeDetails = () => {
                 secondaryBtnText={i18next.t('label.continue')}
                 onPressSecondaryBtn={handleRatioSecondary}
             />
-        </SafeAreaView >
+        </SafeAreaView>
     )
 }
 export default ReviewTreeDetails
@@ -551,7 +555,7 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.WHITE
     },
     measureLabel: {
-        fontSize: 12,
+        fontSize: Typography.FONT_SIZE_12,
         fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
 
     },
@@ -605,12 +609,12 @@ const styles = StyleSheet.create({
     },
     title: {
         fontFamily: Typography.FONT_FAMILY_BOLD,
-        fontSize: 14,
+        fontSize: Typography.FONT_SIZE_14,
         color: Colors.TEXT_COLOR,
     },
     header: {
         fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
-        fontSize: 18,
+        fontSize: Typography.FONT_SIZE_18,
         color: Colors.TEXT_COLOR,
         marginLeft: 20,
         marginTop: 10,
@@ -618,7 +622,7 @@ const styles = StyleSheet.create({
     },
     historyLabel: {
         width: "100%",
-        fontSize: 16,
+        fontSize: Typography.FONT_SIZE_16,
         fontFamily: Typography.FONT_FAMILY_BOLD,
         marginLeft: 20,
         color: Colors.TEXT_COLOR
@@ -629,7 +633,7 @@ const styles = StyleSheet.create({
     },
     speciesName: {
         fontFamily: Typography.FONT_FAMILY_ITALIC,
-        fontSize: 16,
+        fontSize: Typography.FONT_SIZE_16,
         color: Colors.TEXT_COLOR,
     },
     iconWrapper: {
@@ -670,7 +674,7 @@ const styles = StyleSheet.create({
     deceasedLabel: {
         color: Colors.NEW_PRIMARY,
         fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
-        fontSize: 12,
+        fontSize: Typography.FONT_SIZE_12,
         paddingLeft: 10
     },
     borderWrapper: {
@@ -709,12 +713,12 @@ const styles = StyleSheet.create({
         borderRadius: 10,
     },
     highlightLabel: {
-        fontSize: 16,
+        fontSize: Typography.FONT_SIZE_16,
         fontWeight: '400',
         color: Colors.PRIMARY_DARK,
     },
     normalLabel: {
-        fontSize: 14,
+        fontSize: Typography.FONT_SIZE_14,
         fontWeight: '400',
         color: Colors.WHITE,
         textAlign: 'center',

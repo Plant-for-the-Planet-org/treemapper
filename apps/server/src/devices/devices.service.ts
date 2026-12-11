@@ -1,16 +1,26 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
   notifications,
+  project,
   projectMember,
   user,
   userDevice,
+  workspaceMember,
 } from '../database/schema/index';
 import { generateUid } from '../util/uidGenerator';
 import { AuditService } from '../audit/audit.service';
-import { PushService } from '../notification/push/push.service';
+import { CacheService } from '../cache/cache.service';
+import { isFcmToken, PushService } from '../notification/push/push.service';
 import { SendDeviceNotificationDto } from './dto/devices.dto';
 import {
   ProjectDevice,
@@ -22,6 +32,31 @@ import {
 // minutes. The mobile app stamps lastActiveAt on every app open.
 const ONLINE_WINDOW_MINUTES = 15;
 
+// How long a device may go unseen before it drops out of the fleet.
+//
+// `deviceId` is a random uuid the app keeps in AsyncStorage, which the OS
+// destroys on uninstall and on Android's "Clear data". The next launch mints a
+// new one, and because `device_id` is unique that is always a new row -- so one
+// person who reinstalls a few times owns several rows and nothing ever retires
+// them. Left alone they inflate every count on the dashboard, and worst of all
+// they keep contributing a pending-sync backlog that no longer exists anywhere.
+//
+// So the fleet is "devices seen recently", not "rows in the table". Nothing is
+// deleted by this: it is a read filter, and setting it to 0 shows everything
+// again. `registerOrUpdateDevice` also retires the obvious reinstall case on
+// the write side, and admins can remove a device by hand.
+const ACTIVE_WINDOW_DAYS = 60;
+
+const activeSince = (): Date =>
+  new Date(Date.now() - ACTIVE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+
+// The fallback in getLatestAppBuild sorts the whole user_device table on a
+// column with no index, so it is cached rather than run once per fleet load.
+// Short, because the number only moves when a release rolls out, and a few
+// minutes of staleness on an "update available" badge costs nothing.
+const LATEST_BUILD_CACHE_KEY = 'devices:latest-app-build';
+const LATEST_BUILD_CACHE_TTL_MS = 5 * 60 * 1000;
+
 interface ProjectMemberRow {
   userId: number;
   role: string;
@@ -31,7 +66,7 @@ interface ProjectMemberRow {
 // and address the push.
 interface TargetDevice {
   userId: number;
-  oneSignalId: string | null;
+  fcmToken: string | null;
 }
 
 @Injectable()
@@ -43,6 +78,7 @@ export class DevicesService {
     private readonly configService: ConfigService,
     private readonly pushService: PushService,
     private readonly auditService: AuditService,
+    private readonly cacheService: CacheService,
   ) {}
 
   // Active, non-deleted members of the project. Devices belong to users, so a
@@ -89,16 +125,34 @@ export class DevicesService {
       );
     }
 
-    const rows = await this.drizzle.db
-      .select({ build: userDevice.appBuild, version: userDevice.appVersion })
-      .from(userDevice)
-      .where(and(isNotNull(userDevice.appBuild), isNull(userDevice.deletedAt)))
-      .orderBy(desc(userDevice.appBuild))
-      .limit(1);
+    const observed = await this.cacheService.getOrSet(
+      LATEST_BUILD_CACHE_KEY,
+      async () => {
+        const rows = await this.drizzle.db
+          .select({ build: userDevice.appBuild, version: userDevice.appVersion })
+          .from(userDevice)
+          .where(
+            and(
+              isNotNull(userDevice.appBuild),
+              isNull(userDevice.deletedAt),
+              // Same window as the fleet: the bar is the newest build someone
+              // is actually running, not one a long-dead row remembers.
+              gte(userDevice.lastActiveAt, activeSince()),
+            ),
+          )
+          .orderBy(desc(userDevice.appBuild))
+          .limit(1);
+
+        // An object, not a bare value: getOrSet treats null as a miss, so a
+        // fleet with no reported builds would re-run the scan every time.
+        return { build: rows[0]?.build ?? null, version: rows[0]?.version ?? null };
+      },
+      LATEST_BUILD_CACHE_TTL_MS,
+    );
 
     return {
-      build: rows[0]?.build ?? null,
-      version: rows[0]?.version ?? configuredVersion,
+      build: observed?.build ?? null,
+      version: observed?.version ?? configuredVersion,
     };
   }
 
@@ -112,10 +166,92 @@ export class DevicesService {
       android: 0,
       needsUpdate: 0,
       pendingSync: 0,
+      draftsPending: 0,
+      fixRequired: 0,
     };
   }
 
-  async getProjectDevices(projectId: number): Promise<ProjectDevicesResponse> {
+  /**
+   * The members whose whole device this viewer may see into and act on.
+   *
+   * A device belongs to a person, not to a project: its error log, its
+   * unsynced-work counts and the device itself cover every project that person
+   * works in. So an admin of one project used to read errors raised while
+   * the member worked on another project, and could remove the phone from
+   * every fleet at once. Now that needs the viewer to administer every project
+   * the member is in (directly, or as owner or admin of its workspace). A
+   * superadmin and the member themself always qualify.
+   */
+  private async fullyAdministered(viewerId: number, memberIds: number[]): Promise<Set<number>> {
+    const result = new Set<number>(memberIds.filter((id) => id === viewerId));
+    const others = memberIds.filter((id) => id !== viewerId);
+    if (others.length === 0) return result;
+
+    const [viewer] = await this.drizzle.db
+      .select({ type: user.type })
+      .from(user)
+      .where(eq(user.id, viewerId))
+      .limit(1);
+    if (viewer?.type === 'superadmin') {
+      others.forEach((id) => result.add(id));
+      return result;
+    }
+
+    const [direct, viaWorkspace, memberships] = await Promise.all([
+      this.drizzle.db
+        .select({ projectId: projectMember.projectId })
+        .from(projectMember)
+        .where(and(
+          eq(projectMember.userId, viewerId),
+          inArray(projectMember.projectRole, ['owner', 'admin']),
+          isNull(projectMember.deletedAt),
+        )),
+      this.drizzle.db
+        .select({ projectId: project.id })
+        .from(project)
+        .innerJoin(workspaceMember, eq(workspaceMember.workspaceId, project.workspaceId))
+        .where(and(
+          eq(workspaceMember.userId, viewerId),
+          inArray(workspaceMember.role, ['owner', 'admin']),
+          isNull(project.deletedAt),
+        )),
+      this.drizzle.db
+        .select({ userId: projectMember.userId, projectId: projectMember.projectId })
+        .from(projectMember)
+        .innerJoin(project, eq(project.id, projectMember.projectId))
+        .where(and(
+          inArray(projectMember.userId, others),
+          isNull(projectMember.deletedAt),
+          isNull(project.deletedAt),
+        )),
+    ]);
+
+    const administered = new Set<number>([...direct, ...viaWorkspace].map((r) => r.projectId));
+    const outside = new Set<number>();
+    for (const row of memberships) {
+      if (!administered.has(row.projectId)) outside.add(row.userId);
+    }
+    others.forEach((id) => { if (!outside.has(id)) result.add(id); });
+    return result;
+  }
+
+  private async assertMayActOnDevice(projectId: number, deviceUid: string, actorUserId: number) {
+    const [device] = await this.drizzle.db
+      .select({ userId: userDevice.userId })
+      .from(userDevice)
+      .where(and(eq(userDevice.uid, deviceUid), isNull(userDevice.deletedAt)))
+      .limit(1);
+    if (!device) return; // the scoped update below answers not-found
+    const allowed = await this.fullyAdministered(actorUserId, [device.userId]);
+    if (!allowed.has(device.userId)) {
+      throw new ForbiddenException({
+        message: 'This person also works in projects you do not manage, so only they or an admin of all of them can change this device.',
+        code: 'device_outside_your_projects',
+      });
+    }
+  }
+
+  async getProjectDevices(projectId: number, viewerId: number): Promise<ProjectDevicesResponse> {
     const members = await this.getProjectMembers(projectId);
     if (members.length === 0) {
       return {
@@ -131,9 +267,11 @@ export class DevicesService {
 
     const [rows, latest] = await Promise.all([
       this.drizzle.db
+        // No deviceId: it is the key registerOrUpdateDevice upserts on, and
+        // handing it to the dashboard would let anyone who can read this list
+        // claim the row. See ProjectDevice.
         .select({
           uid: userDevice.uid,
-          deviceId: userDevice.deviceId,
           deviceName: userDevice.deviceName,
           deviceModel: userDevice.deviceModel,
           deviceOs: userDevice.deviceOs,
@@ -144,11 +282,12 @@ export class DevicesService {
           timezone: userDevice.timezone,
           notificationPermission: userDevice.notificationPermission,
           isActive: userDevice.isActive,
-          batteryLevel: userDevice.batteryLevel,
           storageUsedPct: userDevice.storageUsedPct,
           networkType: userDevice.networkType,
           pendingInterventions: userDevice.pendingInterventions,
           pendingTrees: userDevice.pendingTrees,
+          syncSnapshot: userDevice.syncSnapshot,
+          recentErrors: userDevice.recentErrors,
           lastSyncAt: userDevice.lastSyncAt,
           lastActiveAt: userDevice.lastActiveAt,
           createdAt: userDevice.createdAt,
@@ -165,6 +304,7 @@ export class DevicesService {
           and(
             inArray(userDevice.userId, memberIds),
             isNull(userDevice.deletedAt),
+            gte(userDevice.lastActiveAt, activeSince()),
           ),
         )
         .orderBy(desc(userDevice.lastActiveAt)),
@@ -172,12 +312,13 @@ export class DevicesService {
     ]);
 
     const onlineThreshold = Date.now() - ONLINE_WINDOW_MINUTES * 60 * 1000;
+    const seeInto = await this.fullyAdministered(viewerId, [...new Set(rows.map((r) => r.userId))]);
 
     const devices: ProjectDevice[] = rows.map((r) => {
       const lastActive = r.lastActiveAt ? new Date(r.lastActiveAt).getTime() : 0;
+      const detail = seeInto.has(r.userId);
       return {
         uid: r.uid,
-        deviceId: r.deviceId,
         deviceName: r.deviceName,
         deviceModel: r.deviceModel,
         deviceOs: r.deviceOs,
@@ -194,11 +335,14 @@ export class DevicesService {
           latest.build !== null &&
           r.appBuild !== null &&
           r.appBuild < latest.build,
-        batteryLevel: r.batteryLevel,
         storageUsedPct: r.storageUsedPct,
         networkType: r.networkType,
         pendingInterventions: r.pendingInterventions,
         pendingTrees: r.pendingTrees,
+        // Device-wide, so only for a viewer who manages all of the member's
+        // projects (see fullyAdministered). Null reads like an older app build.
+        syncSnapshot: detail ? r.syncSnapshot ?? null : null,
+        recentErrors: detail ? r.recentErrors ?? null : null,
         lastSyncAt: r.lastSyncAt,
         lastActiveAt: r.lastActiveAt,
         createdAt: r.createdAt,
@@ -227,6 +371,17 @@ export class DevicesService {
         (sum, d) => sum + (d.pendingInterventions ?? 0),
         0,
       ),
+      // Only devices running an app build that reports the snapshot
+      // contribute. An older build counts as nothing here, the same way it
+      // counts as nothing in pendingSync.
+      draftsPending: devices.reduce(
+        (sum, d) => sum + (d.syncSnapshot?.drafts ?? 0),
+        0,
+      ),
+      fixRequired: devices.reduce(
+        (sum, d) => sum + (d.syncSnapshot?.fixRequired ?? 0),
+        0,
+      ),
     };
 
     return {
@@ -240,6 +395,10 @@ export class DevicesService {
   // Marks a device active or inactive. An inactive device stays in the list but
   // stops being a push target, which is what "revoke" means here: we cannot
   // reach into the phone, only stop addressing it.
+  //
+  // This does not survive the device's next app open: registration sends
+  // isActive and the mobile app always sends true. The dashboard copy says so.
+  // Making it stick needs a separate column the client cannot write.
   async setDeviceActive(
     projectId: number,
     deviceUid: string,
@@ -250,14 +409,12 @@ export class DevicesService {
     const memberIds = members.map((m) => m.userId);
 
     if (memberIds.length === 0) {
-      return {
+      throw new NotFoundException({
         message: 'Device not found in this project',
-        statusCode: 404,
-        error: 'device_not_found',
-        data: null,
         code: 'device_not_found',
-      };
+      });
     }
+    await this.assertMayActOnDevice(projectId, deviceUid, actorUserId);
 
     // Scoped to project members so an admin cannot touch a device outside the
     // project they have rights on.
@@ -274,18 +431,15 @@ export class DevicesService {
       .returning({ uid: userDevice.uid, isActive: userDevice.isActive });
 
     if (updated.length === 0) {
-      return {
+      throw new NotFoundException({
         message: 'Device not found in this project',
-        statusCode: 404,
-        error: 'device_not_found',
-        data: null,
         code: 'device_not_found',
-      };
+      });
     }
 
-    // Not audited: auditEntityEnum has no 'device' value, and adding one needs
-    // an ALTER TYPE migration that Drizzle cannot run inside its transaction.
-    // Worth doing as its own change if device revokes need an audit trail.
+    // Not audited: auditEntityEnum has no 'device' value, so this needs an
+    // ALTER TYPE migration of its own. Worth doing if device revokes need an
+    // audit trail.
 
     return {
       message: isActive ? 'Device reactivated' : 'Device deactivated',
@@ -293,6 +447,65 @@ export class DevicesService {
       error: null,
       data: updated[0],
       code: 'device_updated',
+    };
+  }
+
+  // Removes a device from the project's fleet for good.
+  //
+  // Soft delete, like everything else in this schema, and the FCM token goes
+  // with it so no later send can address the phone. Scoped to project
+  // members for the same reason setDeviceActive is: an admin of one project
+  // must not reach a device outside it.
+  //
+  // This is not a revoke. If the app is still installed and someone opens it,
+  // registration upserts the same `device_id` row and clears `deletedAt`, so
+  // the device comes back. That is the right outcome -- a live phone belongs in
+  // the fleet -- and it makes this safe to use on the reinstall leftovers it
+  // is meant for, since those never open again.
+  async removeDevice(projectId: number, deviceUid: string, actorUserId: number) {
+    const members = await this.getProjectMembers(projectId);
+    const memberIds = members.map((m) => m.userId);
+
+    if (memberIds.length === 0) {
+      throw new NotFoundException({
+        message: 'Device not found in this project',
+        code: 'device_not_found',
+      });
+    }
+    await this.assertMayActOnDevice(projectId, deviceUid, actorUserId);
+
+    const removed = await this.drizzle.db
+      .update(userDevice)
+      .set({ deletedAt: new Date(), fcmToken: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(userDevice.uid, deviceUid),
+          inArray(userDevice.userId, memberIds),
+          isNull(userDevice.deletedAt),
+        ),
+      )
+      .returning({ uid: userDevice.uid });
+
+    if (removed.length === 0) {
+      throw new NotFoundException({
+        message: 'Device not found in this project',
+        code: 'device_not_found',
+      });
+    }
+
+    this.logger.log(
+      `Device ${deviceUid} removed from project ${projectId} by user ${actorUserId}`,
+    );
+
+    // Not audited, same reason as setDeviceActive: auditEntityEnum has no
+    // 'device' value and adding one needs an ALTER TYPE migration.
+
+    return {
+      message: 'Device removed',
+      statusCode: 200,
+      error: null,
+      data: removed[0],
+      code: 'device_removed',
     };
   }
 
@@ -306,6 +519,10 @@ export class DevicesService {
       isNull(userDevice.deletedAt),
       eq(userDevice.isActive, true),
       eq(userDevice.notificationPermission, true),
+      // Same window as the list. A device the dashboard does not show must not
+      // be counted in "sent to N devices" either, and an abandoned install's
+      // FCM token is dead anyway.
+      gte(userDevice.lastActiveAt, activeSince()),
     ];
 
     // 'selected' still requires the device to be reachable. Sending to a device
@@ -319,7 +536,7 @@ export class DevicesService {
     return this.drizzle.db
       .select({
         userId: userDevice.userId,
-        oneSignalId: userDevice.oneSignalId,
+        fcmToken: userDevice.fcmToken,
       })
       .from(userDevice)
       .where(where);
@@ -345,13 +562,10 @@ export class DevicesService {
     const memberIds = members.map((m) => m.userId);
 
     if (dto.recipients === 'selected' && (dto.deviceUids ?? []).length === 0) {
-      return {
+      throw new BadRequestException({
         message: 'No devices selected',
-        statusCode: 400,
-        error: 'no_devices_selected',
-        data: null,
         code: 'no_devices_selected',
-      };
+      });
     }
 
     const targets = await this.resolveTargetDevices(dto, memberIds);
@@ -360,9 +574,9 @@ export class DevicesService {
     }
 
     const targetUserIds = [...new Set(targets.map((t) => t.userId))];
-    const oneSignalIds = targets
-      .map((t) => t.oneSignalId)
-      .filter((id): id is string => Boolean(id));
+    // isFcmToken also drops OneSignal ids left by app builds from before the
+    // move to Firebase, so those devices count as in-app only below.
+    const fcmTokens = targets.map((t) => t.fcmToken).filter(isFcmToken);
 
     const now = new Date();
     const batchId = generateUid('batch');
@@ -388,18 +602,15 @@ export class DevicesService {
         .returning({ id: notifications.id, uid: notifications.uid });
     } catch (error) {
       this.logger.error('Failed to record device notification', error);
-      return {
+      throw new InternalServerErrorException({
         message: 'Failed to send notification',
-        statusCode: 500,
-        error: error?.message || 'internal_server_error',
-        data: null,
         code: 'notification_send_failed',
-      };
+      });
     }
 
-    // Push is attempted after the rows exist, so a OneSignal outage still
+    // Push is attempted after the rows exist, so an FCM outage still
     // leaves the message in the in-app list. PushService never throws.
-    const push = await this.pushService.sendToOneSignalIds(oneSignalIds, {
+    const push = await this.pushService.sendToTokens(fcmTokens, {
       title: dto.title,
       message: dto.message,
       priority: dto.priority || 'normal',
@@ -410,8 +621,8 @@ export class DevicesService {
       await this.markBatchDelivered(batchId, now);
     }
 
-    if (push.invalidAliases.length > 0) {
-      await this.clearInvalidOneSignalIds(push.invalidAliases);
+    if (push.invalidTokens.length > 0) {
+      await this.clearInvalidFcmTokens(push.invalidTokens);
     }
 
     // Fire-and-forget so the audit write never delays the response.
@@ -437,8 +648,9 @@ export class DevicesService {
       devicesTargeted: targets.length,
       // In-app notification rows written.
       usersNotified: inserted.length,
-      // Devices with no OneSignal id, so in-app only.
-      devicesWithoutPushId: targets.length - oneSignalIds.length,
+      // Devices with no FCM token, so in-app only. Includes every device still
+      // on an app build from before the move to Firebase.
+      devicesWithoutPushId: targets.length - fcmTokens.length,
       pushAccepted: push.accepted,
       pushConfigured: push.configured,
       pushError: push.error,
@@ -454,13 +666,25 @@ export class DevicesService {
       };
     }
 
+    // A push problem is not a failed request: the notification rows exist and
+    // every recipient sees the message in the app. So these stay 201, like the
+    // no-push-configured case above, and say what happened in `code`. Calling
+    // them 502 put a failure status on a body that also carried the counts the
+    // dashboard needs, and only the body ever said so -- the wire said 201
+    // either way.
     if (push.error) {
+      // A send is chunked, so one chunk can fail after another succeeded.
+      // Saying "push delivery failed" when most devices already have it sends
+      // the admin off to resend something that mostly landed.
+      const partial = push.accepted > 0;
       return {
-        message: `Saved in the app for ${inserted.length} recipient(s), but push delivery failed.`,
-        statusCode: 502,
+        message: partial
+          ? `Sent to ${push.accepted} device(s). The rest did not go out, and all ${inserted.length} recipient(s) have it in the app.`
+          : `Saved in the app for ${inserted.length} recipient(s), but push delivery failed.`,
+        statusCode: 201,
         error: push.error,
         data,
-        code: 'notification_push_failed',
+        code: partial ? 'notification_push_partial' : 'notification_push_failed',
       };
     }
 
@@ -473,12 +697,25 @@ export class DevicesService {
     };
   }
 
+  // Nothing was sent and nothing failed, so this is a 200 carrying a reason.
+  //
+  // The data block has to name every key of a normal send. The dashboard picks
+  // its wording by reading fields off it, so a short payload reads as an
+  // ordinary success and the reason in `message` is lost.
   private noRecipientsResponse(message: string) {
     return {
       message,
       statusCode: 200,
       error: null,
-      data: { devicesTargeted: 0, usersNotified: 0, pushAccepted: 0 },
+      data: {
+        batchId: null,
+        devicesTargeted: 0,
+        usersNotified: 0,
+        devicesWithoutPushId: 0,
+        pushAccepted: 0,
+        pushConfigured: this.pushService.isConfigured,
+        pushError: null,
+      },
       code: 'no_recipients',
     };
   }
@@ -495,19 +732,20 @@ export class DevicesService {
     }
   }
 
-  // OneSignal rejected these ids, which means the install is gone. Clearing
-  // them stops every later send from retrying a dead target.
-  private async clearInvalidOneSignalIds(oneSignalIds: string[]) {
+  // FCM reported these tokens as unregistered or invalid, which means the
+  // install is gone. Clearing them stops every later send from retrying a dead
+  // target.
+  private async clearInvalidFcmTokens(fcmTokens: string[]) {
     try {
       await this.drizzle.db
         .update(userDevice)
-        .set({ oneSignalId: null, updatedAt: new Date() })
-        .where(inArray(userDevice.oneSignalId, oneSignalIds));
+        .set({ fcmToken: null, updatedAt: new Date() })
+        .where(inArray(userDevice.fcmToken, fcmTokens));
       this.logger.log(
-        `Cleared ${oneSignalIds.length} OneSignal id(s) rejected as invalid`,
+        `Cleared ${fcmTokens.length} FCM token(s) rejected as invalid`,
       );
     } catch (error) {
-      this.logger.warn('Could not clear invalid OneSignal ids', error);
+      this.logger.warn('Could not clear invalid FCM tokens', error);
     }
   }
 }

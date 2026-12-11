@@ -14,25 +14,32 @@ import {
   Patch,
   Put,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { InterventionsService, PaginatedInterventionsResponse, TransferInterventionOwnershipDto } from './interventions.service';
 import {
   CreateInterventionDto,
+  CreateWebInterventionDto,
+  CreatePlannedInterventionDto,
+  InterventionFieldEditDto,
   InterventionResponseDto,
   CreateInterventionBulkDto,
   CreateBulkSingleTreePlanDto,
   CreateCustomBulkDto,
   GetProjectInterventionsQueryDto,
   GetProjectInterventionsResponseDto,
+  ProjectRecorderDto,
   UpdateInterventionSpeciesDto,
   BulkUpdateSpeciesDto,
   BulkUpdateStartDateDto,
   EditTreeDto,
   AddTreeRemeasurementDto,
 } from './dto/interventions.dto';
+import { EditInterventionDto } from './dto/edit-intervention.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'; // Adjust import path
 import { ProjectPermissionsGuard } from '../projects/guards/project-permissions.guard'; // Adjust import path
 import { ProjectRoles } from 'src/projects/decorators/project-roles.decorator';
+import { assertSiteAccess } from '../common/site-access';
 import { Membership } from 'src/projects/decorators/membership.decorator';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
 import { CurrentUser } from 'src/auth/current-user.decorator';
@@ -48,9 +55,10 @@ export class InterventionsController {
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
   async createNewInterventionWeb(
-    @Body() createInterventionDto: any,
+    @Body() createInterventionDto: CreateWebInterventionDto,
     @Membership() membership: any
   ): Promise<InterventionResponseDto> {
+    assertSiteAccess(membership, createInterventionDto?.plantProjectSite, 'write');
     return this.interventionsService.createNewInterventionWeb(createInterventionDto, membership);
   }
 
@@ -58,9 +66,10 @@ export class InterventionsController {
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
   async createPlannedInterventionWeb(
-    @Body() dto: any,
+    @Body() dto: CreatePlannedInterventionDto,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    assertSiteAccess(membership, dto?.plantProjectSite, 'write');
     return this.interventionsService.createPlannedInterventionWeb(dto, membership);
   }
 
@@ -71,7 +80,19 @@ export class InterventionsController {
     @Body() dto: CreateBulkSingleTreePlanDto,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    assertSiteAccess(membership, dto?.plantProjectSite, 'write');
     return this.interventionsService.createBulkSingleTreePlanWeb(dto, membership);
+  }
+
+  // Declared before '/projects/:id' only for readability: the extra path
+  // segment means the two routes never collide.
+  @Get('/projects/:id/recorders')
+  @ProjectRoles('owner', 'admin')
+  @UseGuards(ProjectPermissionsGuard)
+  async getProjectRecorders(
+    @Membership() membership: ProjectGuardResponse,
+  ): Promise<ProjectRecorderDto[]> {
+    return this.interventionsService.getProjectRecorders(membership.projectId);
   }
 
   @Get('/projects/:id')
@@ -86,6 +107,7 @@ export class InterventionsController {
       queryDto,
       membership.role,
       membership.userId,
+      membership,
     );
   }
 
@@ -98,7 +120,8 @@ export class InterventionsController {
     @Param('userId', ParseIntPipe) userId: number,
     @CurrentUser() req: any,
   ) {
-    const requesterId = req.user?.id || req.user?.sub;
+    // @CurrentUser() is the user itself, not the request.
+    const requesterId = req?.id;
     if (!requesterId) {
       throw new BadRequestException('User authentication required');
     }
@@ -141,11 +164,12 @@ export class InterventionsController {
   @UseGuards(ProjectPermissionsGuard)
   async editInterventionDetails(
     @Param('interventionId') interventionId: string,
-    @Body() transferDto: any,
+    @Body() transferDto: InterventionFieldEditDto,
     @CurrentUser() req: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
-    const requesterId = req.user?.id || req.user?.sub;
+    // @CurrentUser() is the user itself, not the request.
+    const requesterId = req?.id;
     return await this.interventionsService.interventionEdit(
       interventionId,
       transferDto,
@@ -159,18 +183,20 @@ export class InterventionsController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async transferOwnership(
-    @Param('interventionId', ParseIntPipe) interventionId: number,
+    @Param('interventionId') interventionRef: string,
     @Body() transferDto: TransferInterventionOwnershipDto,
-    @CurrentUser() req: any, // Replace with your user request type
+    @CurrentUser() req: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
-    // Validate intervention ID
-    if (interventionId <= 0) {
-      throw new BadRequestException('Intervention ID must be greater than 0');
+    // The web client holds the intervention uid; older callers sent the id.
+    const interventionId = await this.interventionsService.interventionIdFromRef(interventionRef, membership.projectId);
+    if (!interventionId) {
+      throw new NotFoundException('Intervention not found');
     }
 
     // Extract user ID from request (adjust based on your auth implementation)
-    const requesterId = req.user?.id || req.user?.sub;
+    // @CurrentUser() is the user itself, not the request.
+    const requesterId = req?.id;
     if (!requesterId) {
       throw new BadRequestException('User authentication required');
     }
@@ -283,7 +309,7 @@ export class InterventionsController {
   @UseGuards(ProjectPermissionsGuard)
   async editInterventionComprehensive(
     @Param('interventionId') interventionUid: string,
-    @Body() editDto: any,
+    @Body() editDto: EditInterventionDto,
     @CurrentUser() user: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
@@ -339,7 +365,7 @@ export class InterventionsController {
   @UseGuards(ProjectPermissionsGuard)
   async preValidateEdit(
     @Param('interventionId') interventionUid: string,
-    @Body() editDto: any,
+    @Body() editDto: EditInterventionDto,
     @CurrentUser() user: any,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
@@ -366,7 +392,7 @@ export class InterventionsController {
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
   async getProjectMap(req: any, res: any, @Membership() membership: ProjectGuardResponse,) {
-    const data = await this.interventionsService.getProjectMapInterventions(membership.projectId);
+    const data = await this.interventionsService.getProjectMapInterventions(membership.projectId, membership);
     return data
   }
 
@@ -377,41 +403,25 @@ export class InterventionsController {
     @Param('siteUid') siteUid: string,
     @Membership() membership: ProjectGuardResponse,
   ) {
+    assertSiteAccess(membership, siteUid, 'read');
     return this.interventionsService.getSiteMapInterventions(membership.projectId, siteUid);
   }
 
   @Get(':id/map/tree')
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
-  async getInterventionTrees(req: any, res: any, @Membership() membership: ProjectGuardResponse,) {
-    try {
-      // Accept interventionId from multiple locations to be resilient:
-      // - req.params.interventionId
-      // - req.params.id (route param)
-      // - req.query.interventionId
-      const rawId = req.params?.interventionId ?? req.params?.id ?? req.query?.interventionId;
-      const interventionId = Number(rawId);
-
-      if (!interventionId || isNaN(interventionId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Valid intervention ID is required',
-        });
-      }
-
-      const data = await this.interventionsService.getInterventionTrees(interventionId);
-
-      res.json({
-        success: true,
-        data,
-      });
-    } catch (error) {
-      console.error('Error fetching intervention trees:', error);
-      res.status(500).json({
-        success: false,
-        message: 'Failed to fetch tree data',
-      });
-    }
+  async getInterventionTrees(
+    @Query('interventionId', ParseIntPipe) interventionId: number,
+    @Membership() membership: ProjectGuardResponse,
+  ) {
+    // This took bare `req, res` parameters with no decorators, so both were
+    // undefined and the route always failed. The intervention id comes from
+    // the query and must belong to the project in the path, or any member of
+    // one project could read another project's trees by number.
+    const siteUid = await this.interventionsService.siteUidOfIntervention(interventionId, membership.projectId);
+    if (siteUid === undefined) throw new NotFoundException('Intervention not found');
+    assertSiteAccess(membership, siteUid, 'read');
+    return this.interventionsService.getInterventionTrees(interventionId);
   }
 
   @Get(':id/intervention/:interventionId/detail')
@@ -421,6 +431,8 @@ export class InterventionsController {
     @Param('interventionId', ParseIntPipe) interventionId: number,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    const detailSite = await this.interventionsService.siteUidOfIntervention(interventionId, membership.projectId);
+    if (detailSite !== undefined) assertSiteAccess(membership, detailSite, 'read');
     try {
       const data = await this.interventionsService.getInterventionFullDetail(
         interventionId,
@@ -443,6 +455,8 @@ export class InterventionsController {
     @Param('treeHid') treeHid: string,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    const recordsSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
+    if (recordsSite !== undefined) assertSiteAccess(membership, recordsSite, 'read');
     try {
       const result = await this.interventionsService.getTreeRecords(
         treeHid,
@@ -465,6 +479,8 @@ export class InterventionsController {
     @Param('treeHid') treeHid: string,
     @Membership() membership: ProjectGuardResponse,
   ): Promise<any> {
+    const detailTreeSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
+    if (detailTreeSite !== undefined) assertSiteAccess(membership, detailTreeSite, 'read');
     try {
       const result = await this.interventionsService.getTreeDetail(
         treeHid,
@@ -494,6 +510,9 @@ export class InterventionsController {
       throw new BadRequestException('User authentication required');
     }
 
+    const editSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
+    if (editSite !== undefined) assertSiteAccess(membership, editSite, 'write');
+    await this.interventionsService.assertCanEditTree(membership, treeHid);
     try {
       const result = await this.interventionsService.editTree(
         treeHid,
@@ -531,6 +550,8 @@ export class InterventionsController {
       throw new BadRequestException('User authentication required');
     }
 
+    const remeasureSite = await this.interventionsService.siteUidOfTree(treeHid, membership.projectId);
+    if (remeasureSite !== undefined) assertSiteAccess(membership, remeasureSite, 'write');
     try {
       const result = await this.interventionsService.addTreeRemeasurement(
         treeHid,

@@ -16,6 +16,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { ExtendedUser, User } from './entities/user.entity';
 import { CreatePresignedUrlDto } from './dto/signed-url.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { UserRateLimit, UserRateLimitGuard } from '../common/guards/user-rate-limit.guard';
 
 @UseGuards(JwtAuthGuard)
 @Controller('users')
@@ -39,6 +40,9 @@ export class UsersController {
       bio: users.bio,
       locale: users.locale,
       isActive: users.isActive,
+      // The web dashboard compares this with the sign-in time to tell a
+      // brand-new account from a returning one (signup_completed).
+      createdAt: users.createdAt,
       migratedAt: users.migratedAt,
       existingPlanetUser: users.existingPlanetUser,
       primaryWorkspaceUid: users.primaryWorkspaceUid,
@@ -61,6 +65,10 @@ export class UsersController {
 
 
   @Post('presign-url')
+  // Web uploads. The mobile app uses /mobile/signedurl, left unlimited so a
+  // large field sync is never throttled.
+  @UseGuards(UserRateLimitGuard)
+  @UserRateLimit({ limit: 300, windowMs: 60 * 60 * 1000, name: 'presign-web' })
   async getSignedUrl(
     @Body() dto: CreatePresignedUrlDto,
     @CurrentUser() user: User) {
@@ -80,7 +88,16 @@ export class UsersController {
     return await this.usersService.invalidateMyCache(user);
   }
 
+  // Every row here is keyed on a deviceId the client picks, so an unthrottled
+  // caller can grow the table one row per request. The ceiling is deliberately
+  // far above real use: the app registers on login and on every foreground, and
+  // a foreground happens each time the camera or maps hands control back, so a
+  // tight limit would throttle ordinary field work. 300/hour still caps a loop
+  // hard. Going over is harmless for the user (the app reports the failure and
+  // retries on the next open), so it only ever costs stale telemetry.
   @Post('devices')
+  @UseGuards(UserRateLimitGuard)
+  @UserRateLimit({ limit: 300, windowMs: 60 * 60 * 1000, name: 'device-register' })
   async registerDevice(
     @Body() createDeviceDto: CreateDeviceDto,
     @CurrentUser() user: User,

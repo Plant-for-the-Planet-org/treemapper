@@ -8,29 +8,7 @@ import { Wrench } from 'lucide-react';
 // Replace src/assets/maintenance.png with your full-size image (e.g. from public/maintenance.png).
 import maintenanceImage from '@/assets/maintenance.png';
 
-interface Props {
-  restoreTime?: string;
-}
-
-function formatRestoreTime(dateStr: string): string {
-  try {
-    const date = new Date(Number(dateStr) * 1000);
-    if (isNaN(date.getTime())) return dateStr;
-    return date.toLocaleString(undefined, {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZoneName: 'short',
-    });
-  } catch {
-    return dateStr;
-  }
-}
-
-export default function MaintenanceScreen({ restoreTime }: Props) {
+export default function MaintenanceScreen() {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <Image
@@ -55,21 +33,10 @@ export default function MaintenanceScreen({ restoreTime }: Props) {
           Scheduled Maintenance
         </h1>
 
-        <p className="text-white/80 mb-6 leading-relaxed">
-          The dashboard is temporarily unavailable while we perform maintenance.
-          We'll be back up shortly.Thank you for your patience.
+        <p className="text-white/80 leading-relaxed">
+          The dashboard is down for a short while as we carry out maintenance.
+          We will be back soon. Thank you for your patience.
         </p>
-
-        {restoreTime && (
-          <div className="bg-white/10 backdrop-blur-sm rounded-2xl border border-white/20 p-5">
-            <p className="text-xs uppercase tracking-wide text-white/60 mb-1">
-              Expected to be back online
-            </p>
-            <p className="text-white font-semibold text-base">
-              {formatRestoreTime(restoreTime)}
-            </p>
-          </div>
-        )}
       </motion.div>
     </div>
   );

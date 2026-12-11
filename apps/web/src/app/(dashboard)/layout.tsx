@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (process.env.MAINTENANCE_MODE === 'true') {
-    return <MaintenanceScreen restoreTime={process.env.MAINTENANCE_RESTORE_TIME} />;
+    return <MaintenanceScreen />;
   }
 
   return <DashboardClientLayout>{children}</DashboardClientLayout>;

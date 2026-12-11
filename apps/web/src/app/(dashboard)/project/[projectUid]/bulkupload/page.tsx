@@ -10,6 +10,7 @@ import { useToken } from '@/context/useTokenContext'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { track } from '@/lib/analytics/client'
 
 type StepStatus = 'complete' | 'current' | 'upcoming'
 type Step = { id: number; name: string; status: StepStatus }
@@ -51,6 +52,7 @@ const Home = () => {
   }
 
   const handleProjectValidations = (validatedData: any, i: number) => {
+    track('bulk_upload_step_completed', { step: 'validate', flow: 'template' })
     updateSteps(i)
     setFileData(validatedData)
   }
@@ -58,11 +60,12 @@ const Home = () => {
   const handleFinalSelection = ({ projectName, siteName, projectId, siteId }: any, i: number) => {
     setSelectedProject({ name: projectName, id: projectId })
     setSelectedSite({ name: siteName, id: siteId || null })
+    track('bulk_upload_step_completed', { step: 'site', flow: 'template' })
     updateSteps(i)
   }
 
   return (
-    <div className="py-6 px-4 sm:px-6 lg:px-8 w-full h-full">
+    <div className="py-6 px-4 sm:px-6 lg:px-8 w-full min-h-full">
       {currentStep > 1 && (
         <div className="flex items-center justify-between gap-3 mb-4">
           <Button

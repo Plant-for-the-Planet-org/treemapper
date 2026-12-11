@@ -9,7 +9,7 @@ import {
   CheckSquare, FileText, BarChart2, Trophy, Settings, Building,
   ChevronDown, ChevronRight, Plus,
   UserCog, SlidersHorizontal, UserCheck, LogOut, Grid2x2, Smartphone,
-  Link2
+  Link2, History
 } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -222,15 +222,22 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
       label: 'Field Data',
       items: [
         { icon: Activity, label: 'Interventions', id: 'intervention' },
-        { icon: Grid2x2, label: 'Plots', id: 'monitoring-plots' },
+        // Owner and admin only for now. Plots are a monitoring tool rather than
+        // a capture flow, and who should see them beyond the people running the
+        // project is still an open question. The page and its API stay open to
+        // contributors and observers, so this is a nav decision, not a guard.
+        ...(isAdminOrOwner ? [{ icon: Grid2x2, label: 'Plots', id: 'monitoring-plots' }] : []),
         { icon: Upload, label: 'Bulk Upload', id: 'bulkupload' },
         ...(!isContributor ? [{ icon: CheckSquare, label: 'Approvals', id: 'approvals' }] : []),
         ...(!isContributor ? [{ icon: FileText, label: 'Forms', id: 'forms' }] : []),
-        // Hidden for now. The page needs the user_device telemetry columns that
-        // migration 0008 adds, and it 500s wherever that has not been applied.
-        // Restore this line (the Smartphone import is still above) once the
-        // migration is live everywhere.
-        // ...(isAdminOrOwner ? [{ icon: Smartphone, label: 'Devices', id: 'device-management' }] : []),
+        // Owner and admin only: the fleet shows every member's device name,
+        // locale, timezone, storage and unsynced work, and there is still no
+        // way for a member to see or remove their own devices.
+        //
+        // The page reads the user_device telemetry columns directly, so it
+        // 500s on any deployment missing migration 0008 or 0010. Both must be
+        // applied before this ships.
+        ...(isAdminOrOwner ? [{ icon: Smartphone, label: 'Devices', id: 'device-management' }] : []),
       ],
     },
     ...((showTreeMatch && isPlatformProjectWorkspace && isAdminOrOwner) ? [{
@@ -254,6 +261,7 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
         label: 'Admin',
         items: [
           ...(isAdminOrOwner ? [{ icon: SlidersHorizontal, label: 'Project settings', id: 'settings' }] : []),
+          ...(isAdminOrOwner ? [{ icon: History, label: 'Activity log', id: 'activity' }] : []),
           // Impersonation now lives inside Workspace settings (Members), so
           // anyone who may impersonate reaches it through the Workspace item.
           ...((isWorkspaceManager || canImpersonate) ? [{ icon: Building, label: 'Workspace', id: 'workspace' }] : []),

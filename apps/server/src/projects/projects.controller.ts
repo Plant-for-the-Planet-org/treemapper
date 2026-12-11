@@ -32,6 +32,9 @@ import { CurrentUser } from 'src/auth/current-user.decorator';
 import { User } from 'src/users/entities/user.entity';
 import { Membership } from './decorators/membership.decorator';
 import { user } from 'src/database/schema';
+import { AddProjectImageDto } from './dto/add-project-image.dto';
+import { PatchProjectDto } from './dto/patch-project.dto';
+import { UserRateLimit, UserRateLimitGuard } from '../common/guards/user-rate-limit.guard';
 
 @Controller('projects')
 export class ProjectsController {
@@ -56,7 +59,9 @@ export class ProjectsController {
 
   @Post(':id/invites')
   @ProjectRoles('owner', 'admin')
-  @UseGuards(ProjectPermissionsGuard)
+  @UseGuards(ProjectPermissionsGuard, UserRateLimitGuard)
+  // Each call sends an email from our address to any address given.
+  @UserRateLimit({ limit: 50, windowMs: 60 * 60 * 1000, name: 'project-invite' })
   inviteMember(
     @Body() inviteDto: InviteProjectMemberDto,
     @Membership() membership: any,
@@ -93,6 +98,30 @@ export class ProjectsController {
     return this.projectsService.getProjectTeamActivity(membership, {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
+    });
+  }
+
+  // The project's full activity log (Admin > Activity log on the web). Same
+  // owner/admin rule as team-activity; the service leaves out ipAddress.
+  @Get(':id/audit-logs')
+  @ProjectRoles('owner', 'admin')
+  @UseGuards(ProjectPermissionsGuard)
+  async getProjectActivityLogs(
+    @Membership() membership: ProjectGuardResponse,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('action') action?: string,
+    @Query('entityType') entityType?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    return this.projectsService.getProjectActivityLogs(membership, {
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+      action: action || undefined,
+      entityType: entityType || undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
     });
   }
 
@@ -164,7 +193,7 @@ export class ProjectsController {
     @Membership() membership: any,
     @Body() updateRoleDto: UpdateProjectRoleDto,
   ) {
-    return this.projectsService.updateMemberRole(memberId, membership, updateRoleDto);
+    return this.projectsService.updateMemberRole(memberId, membership, updateRoleDto, id);
   }
 
   @Patch(':id/members/:memberId/extra-permissions')
@@ -203,7 +232,7 @@ export class ProjectsController {
     @Membership() membership: any,
     @CurrentUser() userData: User,
   ) {
-    return this.projectsService.removeMember(memberId, membership, userData);
+    return this.projectsService.removeMember(memberId, membership, userData, id);
   }
 
 
@@ -219,17 +248,21 @@ export class ProjectsController {
   @Patch(':id')
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
-  update(
-    @Body() updateProjectDto: any,
+  async update(
+    @Body() updateProjectDto: PatchProjectDto,
     @Membership() membership: any,
+    @CurrentUser() user: User,
   ): Promise<any> {
+    await this.projectsService.assertCanChangePlatformSettings(membership.projectId, membership, user);
     return this.projectsService.updateProject(membership.projectId, updateProjectDto, membership.userId);
   }
 
   @Delete(':id')
   @ProjectRoles('owner')
   @UseGuards(ProjectPermissionsGuard)
-  remove(@Membership('id') member: ProjectGuardResponse, @CurrentUser() user) {
+  async remove(@Membership('id') member: ProjectGuardResponse, @CurrentUser() user) {
+    // Same platform rule as settings: the UI hides delete when it is locked.
+    await this.projectsService.assertCanChangePlatformSettings(member.projectId, member, user);
     return this.projectsService.remove(member, user);
   }
 
@@ -244,7 +277,7 @@ export class ProjectsController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   addProjectImage(
-    @Body() body: { filename: string; originalName?: string; mimeType?: string },
+    @Body() body: AddProjectImageDto,
     @Membership() membership: ProjectGuardResponse,
     @CurrentUser() user: User,
   ) {

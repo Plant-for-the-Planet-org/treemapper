@@ -20,6 +20,10 @@ import { isProjectAdmin } from '@/lib/projectAccess'
 import { TeamPanel } from './component/TeamPanel'
 import type { ApiResponse } from './lib/api'
 import { formatCompact, formatNumber, getDaysBefore, todayStr } from './lib/format'
+import { track } from '@/lib/analytics/client'
+import type { AnalyticsEventProps } from '@/lib/analytics/events'
+
+type ExplorerTab = AnalyticsEventProps['data_explorer_tab_opened']['tab']
 
 interface Summary {
   totalTreesPlanted: number
@@ -57,6 +61,11 @@ function DataExplorer() {
 
   // The counters follow the date range, and every tab reads the same range,
   // so a number on one tab always means the same window as a number on another.
+  // The first tab is open on arrival, and onValueChange only reports changes.
+  useEffect(() => {
+    if (canAccess) track('data_explorer_tab_opened', { tab: 'overview' })
+  }, [canAccess])
+
   useEffect(() => {
     if (!accessToken || !projectUid || !canAccess) return
     let cancelled = false
@@ -138,7 +147,10 @@ function DataExplorer() {
       </div>
 
       <div className="px-6">
-        <Tabs defaultValue="overview">
+        <Tabs
+          defaultValue="overview"
+          onValueChange={(tab) => track('data_explorer_tab_opened', { tab: tab as ExplorerTab })}
+        >
           <TabsList className="mb-6 w-full justify-start flex-wrap h-auto">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="map" className="gap-1.5">

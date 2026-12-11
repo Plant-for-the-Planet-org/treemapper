@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, Leaf, Loader2, Save, Settings, Shield, Globe, Key, Copy, Check, RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
 import { toast } from 'react-toastify';
 
@@ -13,6 +13,7 @@ import {
 } from '@shared-core/fetchApi/api.fetch';
 import { useToken } from '@/context/useTokenContext';
 import { cn } from '@/lib/utils';
+import { track } from '@/lib/analytics/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -230,6 +231,8 @@ export default function ProjectSettingsModal({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The switches as loaded, so a save can tell which ones the admin flipped.
+  const loadedSwitches = useRef<{ approvalBoardEnabled: boolean; apiEnabled: boolean } | null>(null);
 
   useEffect(() => {
     if (!open || !projectUid) return;
@@ -241,6 +244,10 @@ export default function ProjectSettingsModal({
         if (cancelled) return;
         if (res?.data?.uid) {
           const d = res.data;
+          loadedSwitches.current = {
+            approvalBoardEnabled: d.approvalBoardEnabled ?? false,
+            apiEnabled: d.apiEnabled ?? false,
+          };
           setData({
             name: d.name || '',
             slug: d.slug || '',
@@ -309,6 +316,13 @@ export default function ProjectSettingsModal({
     try {
       const result = await updateProjectSettings(accessToken, buildPayload(), projectUid);
       if (result?.statusCode === 200 || result?.statusCode === 201) {
+        const before = loadedSwitches.current;
+        if (before && before.approvalBoardEnabled !== !!data.approvalBoardEnabled) {
+          track('feature_toggled', { feature: 'approval_board', state: data.approvalBoardEnabled ? 'on' : 'off' });
+        }
+        if (before && before.apiEnabled !== !!data.apiEnabled) {
+          track('feature_toggled', { feature: 'project_api', state: data.apiEnabled ? 'on' : 'off' });
+        }
         toast.success('Project settings updated');
         onSaved?.();
         onClose();

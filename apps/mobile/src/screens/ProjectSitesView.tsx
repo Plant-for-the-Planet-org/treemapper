@@ -28,6 +28,10 @@ import { createNewSite } from 'src/api/api.fetch'
 import useProjectManagement from 'src/hooks/realm/useProjectManagement'
 import { updateLastProject } from 'src/store/slice/displayMapSlice'
 import useMapDraft from 'src/hooks/realm/useMapDraft'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { guideEvent, useGuideSignal } from 'src/guide/guideStore'
+import { LocationProvenance } from 'src/gps/provenance'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
 
@@ -40,10 +44,16 @@ const ProjectSitesView = () => {
   const [allProjects, setAllProjects] = useState<DropdownData[]>([])
   const [showMap, setShowMap] = useState(false)
   const [geometry, setGeometry] = useState(null)
+  // How the drawn corners were measured, saved with the site.
+  const [locationRecord, setLocationRecord] = useState<LocationProvenance | null>(null)
   const [loading, setLoading] = useState(false)
   const [projectBounds, setProjectBounds] = useState([])
   const { addNewSite } = useProjectManagement()
   const { clearDraft } = useMapDraft()
+  // The walkthrough tells the form apart from the map drawn over it, and
+  // knows when there is a shape to save.
+  useGuideSignal(GUIDE_FACTS.SITE_MAP_OPEN, showMap)
+  useGuideSignal(GUIDE_FACTS.SITE_SHAPE_DRAWN, geometry !== null)
   const dispatch = useDispatch()
   const [selectedProject, setSelectedProject] = useState<DropdownData>({
     label: '',
@@ -161,7 +171,7 @@ const ProjectSitesView = () => {
     if (showMap) {
       return null
     }
-    return <View style={styles.rightHeader}>
+    return <GuideTarget id={GUIDE_TARGETS.SITE_STATUS} style={styles.rightHeader}>
       <CustomDropDown
         label={'Status'}
         data={statusData}
@@ -169,11 +179,12 @@ const ProjectSitesView = () => {
         selectedValue={selectedStatus}
         whiteBG
       />
-    </View>
+    </GuideTarget>
   }
 
-  const handleGeometry = (e: GeoJSONObject) => {
+  const handleGeometry = (e: GeoJSONObject, location: LocationProvenance | null) => {
     setGeometry(() => e)
+    setLocationRecord(location)
     toggleSiteCreation()
   }
 
@@ -203,6 +214,11 @@ const ProjectSitesView = () => {
     setShowMap(prev => !prev)
   }
 
+  const openSiteMap = () => {
+    toggleSiteCreation()
+  }
+
+
 
   const submitHandler = async () => {
     setLoading(true)
@@ -227,10 +243,16 @@ const ProjectSitesView = () => {
     // projectId travels in the URL, status replaces siteType, and the
     // GeoJSON goes in `location`. geometry state is a Feature; send the
     // inner Polygon geometry.
-    const finalData = {
+    const finalData: Record<string, unknown> = {
       "name": siteName,
       "status": selectedStatus.value,
       "location": (geometry as any).geometry,
+    }
+    // How the boundary was measured (src/gps/provenance.ts), in the same
+    // metadata.app.location place interventions and plots use. CreateSiteDto
+    // has always accepted a metadata object, so no server is surprised by it.
+    if (locationRecord) {
+      finalData.metadata = { app: { location: locationRecord } }
     }
 
     const { response, success } = await createNewSite(selectedProject.value, finalData)
@@ -248,6 +270,7 @@ const ProjectSitesView = () => {
         geometry: JSON.stringify(createdSite.originalGeometry),
       })
       toast.show("Successfully created new site.")
+      guideEvent(GUIDE_FACTS.SITE_CREATED)
       navigation.goBack()
       dispatch(updateLastProject(Date.now()))
     } else {
@@ -261,22 +284,26 @@ const ProjectSitesView = () => {
     <SafeAreaView style={styles.container} edges={['top']}>
       {!showMap && <Header label='Create Site' rightComponent={rightContainer()} />}
       <View style={styles.wrapper}>
-        <CustomDropDown
-          label={i18next.t('label.project')}
-          data={allProjects}
-          onSelect={handleProjectSelection}
-          selectedValue={selectedProject}
-        />
-        <CustomTextInput
-          label={'Site name'}
-          onChangeHandler={setSiteName}
-          value={siteName}
-        />
+        <GuideTarget id={GUIDE_TARGETS.SITE_DETAILS}>
+          <CustomDropDown
+            label={i18next.t('label.project')}
+            data={allProjects}
+            onSelect={handleProjectSelection}
+            selectedValue={selectedProject}
+          />
+          <CustomTextInput
+            label={'Site name'}
+            onChangeHandler={setSiteName}
+            value={siteName}
+          />
+        </GuideTarget>
         <Text style={styles.siteArea}>{i18next.t("label.site_area")}</Text>
-        {!showMap && <Pressable style={styles.siteWrapper} onPress={toggleSiteCreation}>
-          {geometry && !showMap ? <Text style={styles.siteLabel}> Edit site map</Text> : <Text style={styles.siteLabel}> {i18next.t("label.create_new_site_")}</Text>}
-          {!geometry && !showMap ? <AddIcon height={14} width={14} fill={Colors.NEW_PRIMARY} /> : <PenIcon height={14} width={14} fill={Colors.NEW_PRIMARY} />}
-        </Pressable>}
+        {!showMap && <GuideTarget id={GUIDE_TARGETS.SITE_DRAW}>
+          <Pressable style={styles.siteWrapper} onPress={openSiteMap}>
+            {geometry && !showMap ? <Text style={styles.siteLabel}> Edit site map</Text> : <Text style={styles.siteLabel}> {i18next.t("label.create_new_site_")}</Text>}
+            {!geometry && !showMap ? <AddIcon height={14} width={14} fill={Colors.NEW_PRIMARY} /> : <PenIcon height={14} width={14} fill={Colors.NEW_PRIMARY} />}
+          </Pressable>
+        </GuideTarget>}
         {showMap && <View style={styles.mapWrapper}>
           <SiteCreationMap setGeometry={handleGeometry} close={toggleSiteCreation} projectBounds={projectBounds} projectId={selectedProject.value} />
         </View>}
@@ -312,10 +339,12 @@ const ProjectSitesView = () => {
             </GeoJSONSource>
           </Map>
         </View> : null}
-        {!showMap && <CustomButton
-          loading={loading}
-          disable={loading}
-          label={`${i18next.t('label.create_site')}`} pressHandler={submitHandler} containerStyle={styles.buttonContainer} />}
+        {!showMap && <GuideTarget id={GUIDE_TARGETS.SITE_SAVE} style={styles.buttonContainer}>
+          <CustomButton
+            loading={loading}
+            disable={loading}
+            label={`${i18next.t('label.create_site')}`} pressHandler={submitHandler} />
+        </GuideTarget>}
       </View>
     </SafeAreaView>
   )

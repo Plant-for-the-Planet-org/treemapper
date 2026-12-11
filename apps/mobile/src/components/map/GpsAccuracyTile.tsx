@@ -1,9 +1,9 @@
 import { StyleSheet, TouchableOpacity, View, Text } from 'react-native';
 import React from 'react';
-import { useSelector } from 'react-redux';
-import { RootState } from 'src/store';
+import i18next from 'i18next';
 import { Colors, Typography } from 'src/utils/constants';
 import GpsIcon from 'assets/images/svg/GPSIcon.svg';
+import useGpsStatus from 'src/hooks/useGpsStatus';
 
 interface Props {
   showModalInfo: (b: boolean) => void;
@@ -11,47 +11,23 @@ interface Props {
 
 const GpsAccuracyTile = (props: Props) => {
   const { showModalInfo } = props;
-  // Read accuracy from the single source of truth (gps slice, written by
-  // useLocationPermission). The tile no longer owns its own native watcher --
-  // a leaked, uncleaned watchPositionAsync here was racing the other location
-  // consumers on mount and crashing Android.
-  const accuracy = useSelector((state: RootState) => state.gpsState.accuracy);
+  // Reads the gps slice (written by useLocationPermission) through the shared
+  // status hook. The tile no longer owns its own native watcher -- a leaked,
+  // uncleaned watchPositionAsync here was racing the other location consumers
+  // on mount and crashing Android.
+  const activeState = useGpsStatus();
   const showModal = () => {
     showModalInfo(true);
   };
 
-  // Define variables for colors based on accuracy
-const getBackgroundColor = (accuracy) => {
-  if (accuracy < 10) {
-    return Colors.NEW_PRIMARY + '1A';
-  } else if (accuracy < 30) {
-    return Colors.LIGHT_AMBER + '1A';
-  } else {
-    return Colors.LIGHT_RED + '1A';
-  }
-};
-
-const getIconColor = (accuracy) => {
-  if (accuracy < 10) {
-    return Colors.NEW_PRIMARY;
-  } else if (accuracy < 30) {
-    return Colors.LIGHT_AMBER;
-  } else {
-    return Colors.LIGHT_RED;
-  }
-};
-
-// Use the functions to set the styles
-const activeStyle = {
-  bgColor: getBackgroundColor(accuracy),
-  iconColor: getIconColor(accuracy),
-};
   return (
     <View style={styles.container}>
-      <TouchableOpacity style={[styles.wrapper, { backgroundColor: activeStyle.bgColor }]} onPress={showModal}>
-        <GpsIcon style={styles.iconWrapper} fill={activeStyle.iconColor} />
-        <Text style={styles.boldText}>
-          GPS <Text style={styles.lightText}>{accuracy.toFixed(0)} m</Text>
+      <TouchableOpacity style={[styles.wrapper, { backgroundColor: activeState.color + '1A' }]} onPress={showModal}>
+        <GpsIcon style={styles.iconWrapper} fill={activeState.color} />
+        {/* One line, shrinking if it must: "Searching" is the longest label
+            and the tile is a fixed share of the header. */}
+        <Text style={styles.boldText} numberOfLines={1} adjustsFontSizeToFit>
+          {i18next.t('label.gps_status_title')} <Text style={styles.lightText}>{activeState.label}</Text>
         </Text>
       </TouchableOpacity>
     </View>
@@ -79,7 +55,7 @@ const styles = StyleSheet.create({
   boldText: {
     color: Colors.TEXT_COLOR,
     fontFamily: Typography.FONT_FAMILY_BOLD,
-    fontSize: 16
+    fontSize: Typography.FONT_SIZE_16
   },
   lightText: {
     color: Colors.TEXT_COLOR,

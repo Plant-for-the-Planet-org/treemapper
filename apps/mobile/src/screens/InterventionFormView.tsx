@@ -1,13 +1,15 @@
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   View,
 } from 'react-native'
 import React, { useEffect, useState } from 'react'
 import Header from 'src/components/common/Header'
 import CustomDropDown from 'src/components/common/CustomDropDown'
-import { Colors } from 'src/utils/constants'
+import { Colors, Typography } from 'src/utils/constants'
 import CustomTextInput from 'src/components/common/CustomTextInput'
 import CustomButton from 'src/components/common/CustomButton'
 import { scaleSize } from 'src/utils/constants/mixins'
@@ -37,7 +39,7 @@ import { useToast } from 'react-native-toast-notifications'
 import { errorHaptic } from 'src/utils/helpers/hapticFeedbackHelper'
 import useLogManagement from 'src/hooks/realm/useLogManagement'
 import { RegisterFormSliceInitialState } from 'src/types/interface/slice.interface'
-import { updateNewIntervention } from 'src/store/slice/appStateSlice'
+import { markTourSeen, updateNewIntervention } from 'src/store/slice/appStateSlice'
 import i18next from 'i18next'
 import { getRandomPointInPolygon } from 'src/utils/helpers/generatePointInPolygon'
 import CustomDatePicker from 'src/components/common/CustomDatePicker'
@@ -70,17 +72,32 @@ const InterventionFormView = () => {
   const UserType = useSelector(
     (state: RootState) => state.userState.type
   )
+  const seenTours = useSelector((state: RootState) => state.appState.seenTours)
 
   const isTpoUser = true
   const paramId = route.params ? route.params.id : ''
 
   useEffect(() => {
+    // Start of the intervention creation funnel — every form open is a
+    // potential intervention.  Outcome is intervention_created on success
+    // or absence (abandoned) if the user backs out.
+    captureAnalyticsEvent(posthog, AnalyticsEvents.INTERVENTION_STARTED)
     setUpRegisterFlow()
     AvoidSoftInput.setShouldMimicIOSBehavior(true);
     return () => {
       AvoidSoftInput.setShouldMimicIOSBehavior(false);
     };
   }, [])
+
+  // First-time hint under the intervention type picker, shown once per device.
+  // Read once on mount, so dismissing it does not shift the form mid-edit.
+  const [showTypeHint, setShowTypeHint] = useState(
+    () => !seenTours['intervention-type-picker'],
+  )
+  const dismissTypeHint = () => {
+    setShowTypeHint(false)
+    dispatch(markTourSeen('intervention-type-picker'))
+  }
 
 
 
@@ -413,7 +430,7 @@ const InterventionFormView = () => {
     if (registerForm.species_required) {
       navigation.replace('ManageSpecies', { manageSpecies: false, id: registerForm.form_id });
     } else if (registerForm.form_details.length > 0) {
-      navigation.replace('LocalForm', { id: registerForm.form_id });
+      navigation.replace('DynamicForm', { id: registerForm.form_id });
     } else {
       navigation.replace('InterventionPreview', { id: 'review', intervention: '', interventionId: registerForm.form_id });
     }
@@ -496,16 +513,28 @@ const InterventionFormView = () => {
                 />
               )}
               {isTpoUser && <View style={styles.divider} />}
-              <CustomDropDown
-                label={i18next.t("label.intervention_type")}
-                data={allIntervention}
-                onSelect={handleInterventionType}
-                selectedValue={{
-                  label: registerForm.title,
-                  value: registerForm.key,
-                  index: 0
-                }}
-              />
+              <View>
+                <CustomDropDown
+                  label={i18next.t("label.intervention_type")}
+                  data={allIntervention}
+                  onSelect={handleInterventionType}
+                  selectedValue={{
+                    label: registerForm.title,
+                    value: registerForm.key,
+                    index: 0
+                  }}
+                />
+                {showTypeHint && (
+                  <View style={styles.typeHint}>
+                    <Text style={styles.typeHintText}>
+                      {i18next.t('label.intervention_type_hint')}
+                    </Text>
+                    <Pressable onPress={dismissTypeHint} hitSlop={8}>
+                      <Text style={styles.typeHintAction}>{i18next.t('label.guide_got_it')}</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
               {registerForm.optionalLocation && registerForm.entire_site_selected === false ? <SelectionLocationType header={'Location Type'} labelOne={{
                 key: 'Polygon',
                 value: 'Polygon'
@@ -597,6 +626,29 @@ const styles = StyleSheet.create({
   },
   btnWrapper: {
     width: '90%',
+  },
+  typeHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: '5%',
+    marginTop: -8,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: Colors.NEW_PRIMARY + '14',
+  },
+  typeHintText: {
+    flex: 1,
+    fontFamily: Typography.FONT_FAMILY_REGULAR,
+    fontSize: 13,
+    color: Colors.TEXT_COLOR,
+  },
+  typeHintAction: {
+    marginLeft: 12,
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    fontSize: 13,
+    color: Colors.NEW_PRIMARY,
   },
   divider: {
     width: '90%',

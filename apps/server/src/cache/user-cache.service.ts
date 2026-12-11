@@ -24,13 +24,27 @@ export class UserCacheService {
         return this.cacheService.get(this.getUseAuthrKey(auth0Id));
     }
 
+    // While impersonating, request.user is the *target's* row carrying the
+    // *admin's* auth0Id. Caching it under that auth0Id kept the admin signed
+    // in as the target after exit (and past the 30-minute cap) until the
+    // entry expired. So an impersonated user is never cached: the key is
+    // dropped instead, and the next read loads the admin's real row.
+    private isImpersonated(user: unknown): boolean {
+        return (user as any)?.impersonated === true;
+    }
+
     async setUserByAuth(user: User, auth0Id: string): Promise<void> {
+        if (this.isImpersonated(user)) {
+            await this.cacheService.delete(this.getUseAuthrKey(auth0Id));
+            return;
+        }
         await this.cacheService.set(this.getUseAuthrKey(auth0Id), user, CACHE_TTL.MEDIUM);
     }
 
     async refreshAuthUser(user: ExtendedUser): Promise<boolean> {
         try {
             await this.cacheService.delete(this.getUseAuthrKey(user.auth0Id));
+            if (this.isImpersonated(user)) return true;
             await this.cacheService.set(this.getUseAuthrKey(user.auth0Id), user, CACHE_TTL.MEDIUM);
             return true
         } catch (error) {

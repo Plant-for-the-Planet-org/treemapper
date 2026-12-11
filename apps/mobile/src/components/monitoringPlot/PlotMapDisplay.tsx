@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Map, Camera, CameraRef, UserLocation } from '@maplibre/maplibre-react-native';
+import { Map, Camera, CameraRef } from '@maplibre/maplibre-react-native';
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 import { MonitoringPlot } from 'src/types/interface/slice.interface';
 import bbox from '@turf/bbox'
 import { makeInterventionGeoJson } from 'src/utils/helpers/interventionFormHelper';
@@ -71,7 +72,7 @@ const PlotMapDisplay = (props: Props) => {
                 onDidFinishLoadingMap={setupMap}
                 mapStyle={MapStyle}>
                 <Camera ref={cameraRef} />
-                <UserLocation heading minDisplacement={1} />
+                <AccurateUserLocation minDisplacement={1} />
                 {plotCoordinates.length > 0 && <PlotShapeSource geoJSON={{
                     "type": "FeatureCollection",
                     "features": [

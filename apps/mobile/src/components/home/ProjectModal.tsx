@@ -16,7 +16,9 @@ import {
   updateProjectSite,
   updateProjectState,
   updateProjectError,
+  updateProjectAppModes,
 } from 'src/store/slice/projectStateSlice'
+import { appModesFromProjects } from 'src/hooks/useAppMode'
 import NetInfo from '@react-native-community/netinfo'
 import { getUserProjects } from 'src/api/api.fetch'
 import useProjectManagement from 'src/hooks/realm/useProjectManagement'
@@ -26,6 +28,8 @@ import { updateMapBounds } from 'src/store/slice/mapBoundSlice'
 import { BottomSheetBackdropProps, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet'
 import i18next from 'src/locales/index'
 import { updateLastProject, updateProjectModal } from 'src/store/slice/displayMapSlice'
+import { updateDomainJoinVisible, updateNoTeamProjects } from 'src/store/slice/tempStateSlice'
+import { hasTeamProject } from 'src/utils/helpers/domainJoinStorage'
 import { ProjectInterface } from 'src/types/interface/app.interface'
 import { getRandomPointInPolygon } from 'src/utils/helpers/generatePointInPolygon'
 import { makeInterventionGeoJson } from 'src/utils/helpers/interventionFormHelper'
@@ -70,6 +74,7 @@ const ProjectModal = (props: Props) => {
   const isLoggedIn = useSelector((state: RootState) => state.appState.isLoggedIn)
   const refetchProject = useSelector((state: RootState) => state.appState.refetchProject)
   const refreshProject = useSelector((state: RootState) => state.tempState.refreshProject)
+  const domainJoinMatch = useSelector((state: RootState) => state.tempState.domainJoinMatch)
 
   const { addAllProjects } = useProjectManagement()
   const { addNewLog } = useLogManagement()
@@ -151,6 +156,11 @@ const ProjectModal = (props: Props) => {
       return
     }
 
+    // An authoritative list with no team project (empty, or only the personal
+    // one) is the signal DomainJoinModal waits for before asking the server
+    // whether this user can join a project by email domain.
+    dispatch(updateNoTeamProjects(!hasTeamProject(responseData)))
+
     // responseData is authoritative here (including an empty array, which means
     // the account has no projects). Sync mirrors it into Realm: it updates and
     // adds projects from the response and deletes any local project no longer
@@ -158,6 +168,7 @@ const ProjectModal = (props: Props) => {
     const result = await addAllProjects(responseData)
     if (result) {
       dispatch(updateProjectState(true))
+      dispatch(updateProjectAppModes(appModesFromProjects(responseData)))
 
       // Keep the active selection valid. If nothing is selected yet, or the
       // selected project was removed on the server, fall back to the first
@@ -249,6 +260,20 @@ const ProjectModal = (props: Props) => {
     navigation.navigate('CreateProject' as any)
   }, [closeModal, navigation])
 
+  // Reopens the domain-join offer, even after the user chose "Not now".
+  const openDomainJoin = useCallback(() => {
+    closeModal()
+    dispatch(updateDomainJoinVisible(true))
+  }, [closeModal, dispatch])
+
+  const domainJoinButton = domainJoinMatch ? (
+    <TouchableOpacity style={styles.joinButton} onPress={openDomainJoin}>
+      <Text style={styles.joinButtonText} numberOfLines={1}>
+        {i18next.t('label.domain_join_row', { projectName: domainJoinMatch.projectName })}
+      </Text>
+    </TouchableOpacity>
+  ) : null
+
   const createNewSite = useCallback(() => {
     closeModal()
     navigation.navigate('ProjectSites')
@@ -329,9 +354,15 @@ const ProjectModal = (props: Props) => {
       const parsedGeometry = JSON.parse(currentProjectData.geometry)
 
       if (!projectSite.siteId || projectSite.siteId === 'other') {
-        // Use project geometry
+        // Use project geometry. A project's geometry is usually a Point (its
+        // location), sometimes a Polygon or MultiPolygon, so take the bounds
+        // of the whole geometry. Picking coordinates[0] only worked for a
+        // Polygon: on a Point it is the bare longitude and the helper threw.
         if (parsedGeometry && parsedGeometry.coordinates) {
-          updateMapBoundsForGeometry('', parsedGeometry.coordinates[0])
+          const bounds = bbox(parsedGeometry)
+          if (bounds.length === 4 && bounds.every(Number.isFinite)) {
+            dispatch(updateMapBounds({ bounds, key: 'DISPLAY_MAP' }))
+          }
         }
       } else {
         // Use site geometry
@@ -350,7 +381,7 @@ const ProjectModal = (props: Props) => {
     } catch (error) {
       console.error("Error processing project geometry:", error)
     }
-  }, [currentProject.projectId, projectSite.siteId, updateMapBoundsForGeometry])
+  }, [currentProject.projectId, projectSite.siteId, updateMapBoundsForGeometry, dispatch])
 
   // Empty project list component
   const emptyProjectListRender = () => (
@@ -359,8 +390,9 @@ const ProjectModal = (props: Props) => {
         {'No Projects Found'}
       </Text>
       <Text style={styles.emptyStateMessage}>
-        'You haven't created any projects yet. Create your first project to get started.
+        You haven't created any projects yet. Create your first project to get started.
       </Text>
+      {domainJoinButton}
       <TouchableOpacity style={styles.createButton} onPress={createNewProject}>
         <AddIcon height={16} width={16} fill={Colors.WHITE} />
         <Text style={styles.createButtonText}>
@@ -448,6 +480,9 @@ const ProjectModal = (props: Props) => {
               emptyProjectListRender()
             ) : (
               <>
+                {/* A user whose only project is the personal one can still
+                    have an offer waiting. */}
+                {domainJoinButton}
                 <Text style={styles.projectLabel}>{i18next.t('label.select_project')}</Text>
                 <CustomDropDownPicker
                   label={`${i18next.t("label.project")}`}
@@ -523,7 +558,7 @@ const styles = StyleSheet.create({
     marginLeft: 10
   },
   cardLabel: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     marginHorizontal: 10,
   },
   divider: {
@@ -542,14 +577,14 @@ const styles = StyleSheet.create({
   },
   projectLabel: {
     fontFamily: Typography.FONT_FAMILY_BOLD,
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     marginHorizontal: 20,
     color: Colors.DARK_TEXT,
     marginVertical: 10,
   },
   addNewSite: {
     fontFamily: Typography.FONT_FAMILY_BOLD,
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: Colors.NEW_PRIMARY,
     marginRight: 5
   },
@@ -575,7 +610,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0.5
   },
   siteCardLabel: {
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
     color: Colors.DARK_TEXT_COLOR,
     paddingHorizontal: 10
@@ -605,12 +640,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   emptyStateMessage: {
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     fontFamily: Typography.FONT_FAMILY_REGULAR,
     color: Colors.DARK_TEXT_COLOR,
     textAlign: 'center',
     marginBottom: 30,
-    lineHeight: 20,
+    lineHeight: Typography.LINE_HEIGHT_20,
   },
   createButton: {
     backgroundColor: Colors.NEW_PRIMARY,
@@ -624,9 +659,26 @@ const styles = StyleSheet.create({
   },
   createButtonText: {
     color: Colors.WHITE,
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     fontFamily: Typography.FONT_FAMILY_BOLD,
     marginLeft: 8,
+  },
+  joinButton: {
+    borderColor: Colors.NEW_PRIMARY,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 15,
+    paddingHorizontal: 25,
+    borderRadius: 10,
+    minWidth: 200,
+    maxWidth: '100%',
+    marginBottom: 12,
+  },
+  joinButtonText: {
+    color: Colors.NEW_PRIMARY,
+    fontSize: Typography.FONT_SIZE_16,
+    fontFamily: Typography.FONT_FAMILY_BOLD,
   },
   createSiteButton: {
     padding: 8,

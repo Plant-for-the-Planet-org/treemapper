@@ -25,7 +25,12 @@ import NetInfo from "@react-native-community/netinfo";
 import { getMobileUserDetails } from '../../api/api.fetch'
 import { updateUserDetails } from '../../store/slice/userStateSlice'
 import ProjectInviteModal from './DeepLinkModal'
+import DomainJoinModal from './DomainJoinModal'
 import SyncMonitoringPlot from '../monitoringPlot/SyncMonitoringPlot'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
+import { useGuideSignal } from 'src/guide/guideStore'
+import useAppMode from 'src/hooks/useAppMode'
 
 interface Props {
   toggleFilterModal: () => void
@@ -42,9 +47,17 @@ const HomeHeader = (props: Props) => {
   const isBackfilling = useRef(false)
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
   const userType = useSelector((state: RootState) => state.userState.type)
+  const currentProjectId = useSelector(
+    (state: RootState) => state.projectState.currentProject.projectId,
+  )
+  // The tree walkthroughs open on "pick a project" until one is chosen. A
+  // signed-out user has no picker (see below) and records without a project.
+  useGuideSignal(GUIDE_FACTS.PROJECT_READY, Boolean(currentProjectId) || !userType)
   const [tokenValid, setTokenValid] = useState<boolean>(false)
   const { serverInterventionAdded, isLoggedIn, expiringAt } = useSelector((state: RootState) => state.appState)
   const { addNewLog } = useLogManagement()
+  // The map filter (by type and date) is a Full view tool.
+  const { isSimple } = useAppMode()
 
   const { isSyncing } = useSelector(
     (state: RootState) => state.syncState,
@@ -310,19 +323,22 @@ const HomeHeader = (props: Props) => {
         <SyncMonitoringPlot isLoggedIn={isLoggedIn} tokenValid={tokenValid} />
       </View>
       <ProjectInviteModal />
+      <DomainJoinModal />
       <View style={styles.sectionWrapper} />
-      {userType && <Pressable style={[styles.iconWrapper, styles.commonIcon]} onPress={toggleProjectModal}>
-        <HomeMapIcon
-          onPress={toggleProjectModal}
-          width={SCALE_24} height={SCALE_24}
-        />
-      </Pressable>}
-      <Pressable style={[styles.iconWrapper, styles.commonIcon]} onPress={toggleFilterModal}>
+      {userType && <GuideTarget id={GUIDE_TARGETS.PROJECT_PICKER}>
+        <Pressable style={[styles.iconWrapper, styles.commonIcon]} onPress={toggleProjectModal}>
+          <HomeMapIcon
+            onPress={toggleProjectModal}
+            width={SCALE_24} height={SCALE_24}
+          />
+        </Pressable>
+      </GuideTarget>}
+      {!isSimple && <Pressable style={[styles.iconWrapper, styles.commonIcon]} onPress={toggleFilterModal}>
         <FilterMapIcon
           onPress={toggleFilterModal}
           width={SCALE_24} height={SCALE_24}
         />
-      </Pressable>
+      </Pressable>}
     </View>
   )
 }

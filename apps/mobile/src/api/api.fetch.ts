@@ -20,13 +20,13 @@ export const getMobileUserDetails = async () => {
 };
 
 export const getMobileInviteStatus = async (id: string) => {
-  const uri = `${getUrlMobileApi.getMobileEmailInviteStatus}/${id}/status/link`;
+  const uri = `${getUrlMobileApi.getMobileEmailInviteStatus}/${encodeURIComponent(id)}/status/link`;
   const result = await fetchGetCall(uri, true);
   return result;
 };
 
 export const getMobileInviteStatusEmail = async (id: string) => {
-  const uri = `${getUrlMobileApi.getMobileEmailInviteStatus}/${id}/status`;
+  const uri = `${getUrlMobileApi.getMobileEmailInviteStatus}/${encodeURIComponent(id)}/status`;
   const result = await fetchGetCall(uri, true);
   return result;
 };
@@ -147,6 +147,15 @@ export const getSingleIntervention = async (interventionId: string) => {
 export const getProjectForms = async (projectUid: string) => {
   const uri = `${getUrlMobileApi.getProjectForms}/${projectUid}/forms?status=published`;
   const result = await fetchGetCall(uri, true);
+  return result;
+};
+
+
+// Creates a form on a project. Owner/admin, or a member holding the
+// `manage_form` extra permission; the server decides and answers 403 otherwise.
+export const createProjectForm = async (projectUid: string, params: any) => {
+  const uri = `${postUrlNewApi.createProjectForm}/${projectUid}/forms`;
+  const result = await fetchPostCall(uri, params);
   return result;
 };
 
@@ -367,7 +376,10 @@ export const getUserAllSpeceis = async (id?: string) => {
     if (success) {
       result = { responseData: response.data, responseError: false }
     } else {
-      result = { responseData: null, responseError: false }
+      // A failed or offline fetch is an error, not an empty list. Reporting it
+      // as success with no data made the caller replace the saved project
+      // species with nothing.
+      result = { responseData: null, responseError: true }
     }
     return result
   } else {
@@ -444,6 +456,20 @@ export const acceptLinkInvite = async (params: any) => {
   return result;
 };
 
+// The project a new user may join through their email domain. The server
+// decides eligibility; `response.data.match` is null when there is no offer.
+export const getDomainJoinMatch = async () => {
+  const uri = `${getUrlMobileApi.getDomainJoinMatch}`;
+  const result = await fetchGetCall(uri, true);
+  return result;
+};
+
+export const joinProjectByDomain = async (projectUid: string) => {
+  const uri = `${postUrlNewApi.joinProjectByDomain}`;
+  const result = await fetchPostCall(uri, { projectUid, source: 'mobile' });
+  return result;
+};
+
 export const registerUserDevice = async (params: DeviceRegistrationParams) => {
   const uri = `${postUrlNewApi.registerDevice}`;
   const result = await fetchPostCall(uri, params);
@@ -512,6 +538,41 @@ export const addPlotObservations = async (projectUid: string, params: any) => {
 export const addPlotImages = async (projectUid: string, params: any) => {
   const uri = `${postUrlNewApi.monitoringPlot}/${projectUid}/images`;
   const result = await fetchPostCall(uri, params);
+  return result;
+};
+
+// Every plot in a project, shaped for the device to rebuild its local copy.
+// Pulled only when the user asks for it: it is the whole set, not a delta, so it
+// is the wrong thing to run on a timer or on every app open.
+export const fetchProjectPlots = async (projectUid: string) => {
+  const uri = `${postUrlNewApi.monitoringPlot}/${projectUid}/sync`;
+  const result = await fetchGetCall(uri, true);
+  return result;
+};
+
+// Plot groups are created, renamed and deleted online, in the moment, rather
+// than through the sync queue: a group is a small piece of organisation the user
+// expects to see take effect, and there is nothing to capture offline in the
+// field the way there is for a plot.
+export const createPlotGroupOnServer = async (projectUid: string, params: any) => {
+  const uri = `${postUrlNewApi.plotGroup}/${projectUid}/groups`;
+  const result = await fetchPostCall(uri, params);
+  return result;
+};
+
+// Rename a group and/or set its exact member plots. The membership list is
+// reconciled server-side, so sending the full set is what keeps the two in step.
+export const updatePlotGroupOnServer = async (projectUid: string, groupUid: string, params: any) => {
+  const uri = `${postUrlNewApi.plotGroup}/${projectUid}/groups/${groupUid}`;
+  const result = await fetchPatchCall(uri, params);
+  return result;
+};
+
+// Delete a group. The server unassigns every plot that was in it; the plots
+// themselves are untouched.
+export const deletePlotGroupOnServer = async (projectUid: string, groupUid: string) => {
+  const uri = `${postUrlNewApi.plotGroup}/${projectUid}/groups/${groupUid}`;
+  const result = await fetchDeleteCall(uri);
   return result;
 };
 

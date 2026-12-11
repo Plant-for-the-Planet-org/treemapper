@@ -4,6 +4,7 @@ import { DrizzleService } from '../database/drizzle.service';
 import { project, projectMember, user, workspace, workspaceMember, projectInvites, bulkInvite, image, DEFAULT_PROJECT_APPROVAL_SETTINGS, ProjectApprovalSettings } from '../database/schema';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { ProjectMembership, ServiceResponse, UpdateProjectDto } from './dto/update-project.dto';
+import { PatchProjectDto } from './dto/patch-project.dto';
 import { AddProjectMemberDto } from './dto/add-project-member.dto';
 import { UpdateProjectRoleDto } from './dto/update-project-role.dto';
 import { UpdateExtraPermissionsDto } from './dto/update-extra-permissions.dto';
@@ -20,13 +21,16 @@ import { CACHE_KEYS, CACHE_TTL } from 'src/cache/cache-keys';
 import { CacheService } from 'src/cache/cache.service';
 import { ProjectCacheService } from 'src/cache/project-cache.service';
 import { UserCacheService } from 'src/cache/user-cache.service';
-import { AuditService } from 'src/audit/audit.service';
+import { AuditService, AuditLogQueryDto } from 'src/audit/audit.service';
 
 // `viaWorkspaceAdmin` marks a membership the guard synthesized from a workspace
 // owner/admin role rather than read from `project_member`. Routes that are happy
 // with the usual "workspace admins can act on any project in their workspace"
 // rule can ignore it; a route that needs a real membership of the project itself
 // (TreeMatch, which writes irreversible claims to TTC) reads it and refuses.
+/** Longest an open invite link may stay valid. */
+const INVITE_LINK_MAX_DAYS = 90;
+
 export interface ProjectGuardResponse { projectId: number, role: string, userId: number, projectName: string, siteAccess: string, restrictedSites: string[] | null, extraPermissions: string[] | null, viaWorkspaceAdmin?: boolean }
 
 export interface ProjectMemberResponse {
@@ -144,11 +148,11 @@ export class ProjectsService {
 
   async createPersonalProject(userData: User): Promise<any> {
     if (!userData.primaryWorkspaceUid) {
-      throw 'No workspace set'
+      throw new BadRequestException({ message: 'No workspace set', code: 'no_primary_workspace' });
     }
     const workspaceId = await this.projectCacheService.getWorkspaceId(userData.primaryWorkspaceUid)
     if (!workspaceId) {
-      throw 'No workspace found'
+      throw new NotFoundException({ message: 'Workspace not found', code: 'workspace_not_found' });
     }
     try {
       const existingProject = await this.drizzleService.db
@@ -198,26 +202,30 @@ export class ProjectsService {
           });
         await tx.update(user)
           .set({ primaryWorkspaceUid: userData.primaryWorkspaceUid, primaryProjectUid: projectData.uid })
-          .where(eq(user.id, userData.id)),
-          await this.userCacheService.refreshAuthUser({ ...userData, primaryWorkspaceUid: userData.primaryWorkspaceUid, primaryProjectUid: projectData.uid })
-        this.notificationService.createNotification({
-          userId: userData.id,
-          type: NotificationType.MEMBER,
-          title: 'New Project Created',
-          message: `Your project ${name} has been created successfully.`
-        }).catch(err => console.error('Notification failed:', err));
+          .where(eq(user.id, userData.id));
 
-        this.auditLogsService.log('project', {
-          action: 'create',
-          entityId: projectData.id,
-          entityUid: projectData.uid,
-          userId: userData.id,
-          projectId: projectData.id,
-          newValues: { name: projectData.name, type: 'personal', workspaceId },
-          source: 'web',
-        });
+        return projectData;
+      });
 
-        return project;
+      // Only touch the cache and send side effects once the rows are committed,
+      // so a rollback can never leave a cached user pointing at a project that
+      // does not exist.
+      await this.userCacheService.refreshAuthUser({ ...userData, primaryWorkspaceUid: userData.primaryWorkspaceUid, primaryProjectUid: result.uid });
+      this.notificationService.createNotification({
+        userId: userData.id,
+        type: NotificationType.MEMBER,
+        title: 'New Project Created',
+        message: `Your project ${result.name} has been created successfully.`
+      }).catch(err => console.error('Notification failed:', err));
+
+      this.auditLogsService.log('project', {
+        action: 'create',
+        entityId: result.id,
+        entityUid: result.uid,
+        userId: userData.id,
+        projectId: result.id,
+        newValues: { name: result.name, type: 'personal', workspaceId },
+        source: 'web',
       });
 
       return {
@@ -353,7 +361,14 @@ export class ProjectsService {
         .from(projectMember)
         .innerJoin(project, eq(projectMember.projectId, project.id))
         .innerJoin(workspace, eq(project.workspaceId, workspace.id))
-        .where(eq(projectMember.userId, userData.id));
+        .where(
+          and(
+            eq(projectMember.userId, userData.id),
+            // Removal only soft deletes the membership, so without this the
+            // project stays in the user's own list after they are removed.
+            isNull(projectMember.deletedAt)
+          )
+        );
 
       const workspacesResult = await this.drizzleService.db
         .select({
@@ -408,7 +423,7 @@ export class ProjectsService {
       const projectData = await this.drizzleService.db
         .select()
         .from(project)
-        .where(eq(project.uid, projectUid))
+        .where(and(eq(project.uid, projectUid), isNull(project.deletedAt)))
         .then(results => {
           if (results.length === 0) throw new NotFoundException('Project not found');
           return results[0];
@@ -424,7 +439,10 @@ export class ProjectsService {
         .where(
           and(
             eq(projectMember.projectId, projectData.id),
-            eq(projectMember.userId, userId)
+            eq(projectMember.userId, userId),
+            // Without this a removed member keeps every project permission,
+            // because the row is still there with deleted_at set.
+            isNull(projectMember.deletedAt)
           )
         )
         .limit(1);
@@ -442,18 +460,40 @@ export class ProjectsService {
     }
   }
 
+  /**
+   * Deleted flag and status for the guard. Cached for a minute; delete and
+   * status changes drop the entry so they apply at once on this dyno.
+   */
+  async getProjectAccessState(projectUid: string): Promise<{ deleted: boolean; status: string } | null> {
+    const cached = await this.projectCacheService.getProjectState(projectUid);
+    if (cached) {
+      return cached.missing ? null : { deleted: !!cached.deleted, status: cached.status ?? 'active' };
+    }
+    const [row] = await this.drizzleService.db
+      .select({ deletedAt: project.deletedAt, status: project.status })
+      .from(project)
+      .where(eq(project.uid, projectUid))
+      .limit(1);
+    const state = row ? { deleted: row.deletedAt !== null, status: row.status } : null;
+    await this.projectCacheService.setProjectState(projectUid, state);
+    return state;
+  }
+
   async getWorkspaceAdminRoleForProject(projectUid: string, userId: number): Promise<{ projectId: number } | null> {
     try {
       const [proj] = await this.drizzleService.db
         .select({ id: project.id, workspaceId: project.workspaceId })
         .from(project)
-        .where(eq(project.uid, projectUid))
+        .where(and(eq(project.uid, projectUid), isNull(project.deletedAt)))
         .limit(1);
       if (!proj) return null;
 
+      // A deleted workspace grants nothing: its former admins must not keep
+      // admin rights over the projects that were left inside it.
       const [member] = await this.drizzleService.db
         .select({ role: workspaceMember.role })
         .from(workspaceMember)
+        .innerJoin(workspace, and(eq(workspace.id, workspaceMember.workspaceId), isNull(workspace.deletedAt)))
         .where(
           and(
             eq(workspaceMember.workspaceId, proj.workspaceId),
@@ -494,6 +534,36 @@ export class ProjectsService {
    * On platform projects, only the workspace owner may approve/reject/review,
    * so this is the authority check used by the approval guard.
    */
+  /**
+   * Platform projects are read-only for their own owners and admins, except
+   * while the project is in review. Only a superadmin (not impersonating) or
+   * the platform workspace owner may change them at any time. The settings
+   * page has enforced this in the UI; this is the server half, so the API
+   * cannot be used to skip it (approval board included).
+   */
+  async assertCanChangePlatformSettings(
+    projectId: number,
+    membership: ProjectGuardResponse,
+    requestUser: any,
+  ): Promise<void> {
+    if (!(await this.isPlatformProject(projectId))) return;
+    if (requestUser?.type === 'superadmin' && requestUser?.impersonated !== true) return;
+    if (await this.isWorkspaceOwnerForProject(projectId, membership.userId)) return;
+
+    const [row] = await this.drizzleService.db
+      .select({ status: project.status })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .limit(1);
+    const isProjectManager = membership.role === 'owner' || membership.role === 'admin';
+    if (isProjectManager && row?.status === 'in_review' && !membership.viaWorkspaceAdmin) return;
+
+    throw new ForbiddenException({
+      message: 'This platform project is read-only. Only the platform workspace owner can change it.',
+      code: 'platform_project_read_only',
+    });
+  }
+
   async isWorkspaceOwnerForProject(projectId: number, userId: number): Promise<boolean> {
     try {
       const [member] = await this.drizzleService.db
@@ -530,8 +600,10 @@ export class ProjectsService {
       }
 
       // A user can only create projects in a workspace they actively belong to.
-      // If they aren't a member yet, add them as one (below, in the same
-      // transaction as the project insert) instead of rejecting.
+      // Non-members are refused: auto-joining them let anyone who knew a
+      // workspace uid become a member of it and read its members and projects.
+      // A superadmin (not while impersonating) may still create anywhere and is
+      // added as a member below, in the same transaction as the project insert.
       const [membership] = await this.drizzleService.db
         .select({ role: workspaceMember.role })
         .from(workspaceMember)
@@ -544,6 +616,17 @@ export class ProjectsService {
         )
         .limit(1);
       const needsWorkspaceMembership = !membership;
+      const isRealSuperAdmin =
+        (userData as any)?.impersonated !== true && (userData as any)?.type === 'superadmin';
+      if (needsWorkspaceMembership && !isRealSuperAdmin) {
+        return {
+          message: 'You are not a member of this workspace',
+          statusCode: 403,
+          error: 'forbidden',
+          data: null,
+          code: 'workspace_membership_required',
+        };
+      }
 
       const [workspaceData] = await this.drizzleService.db
         .select({ settings: workspace.settings })
@@ -680,7 +763,10 @@ export class ProjectsService {
           .where(
             and(
               eq(projectMember.projectId, membership.projectId),
-              eq(projectMember.userId, existingUser.id)
+              eq(projectMember.userId, existingUser.id),
+              // A removed member is no longer a member, so they can be invited
+              // back; their old row is revived when they accept.
+              isNull(projectMember.deletedAt)
             )
           )
           .then(results => results[0] || null);
@@ -742,6 +828,7 @@ export class ProjectsService {
         inviterName: currentUser.displayName || '',
         token: invitation.token,
         expiresAt: expiryDate,
+        message,
       });
       this.notificationService.createNotification(
         {
@@ -793,6 +880,7 @@ export class ProjectsService {
         extraPermissions: projectMember.extraPermissions,
         siteAccess: projectMember.siteAccess,
         restrictedSites: projectMember.restrictedSites,
+        joinSource: projectMember.joinSource,
         user: {
           name: user.displayName,
           email: user.email,
@@ -803,7 +891,12 @@ export class ProjectsService {
       })
       .from(projectMember)
       .innerJoin(user, eq(user.id, projectMember.userId))
-      .where(eq(projectMember.projectId, membership.projectId))
+      .where(
+        and(
+          eq(projectMember.projectId, membership.projectId),
+          isNull(projectMember.deletedAt)
+        )
+      )
       .orderBy(desc(projectMember.joinedAt));
 
     const invitations = await this.drizzleService.db
@@ -841,6 +934,10 @@ export class ProjectsService {
 
   async getProjectTeamActivity(membership: ProjectGuardResponse, query: { page?: number; limit?: number } = {}) {
     return this.auditLogsService.getProjectTeamActivity(membership.projectId, query);
+  }
+
+  async getProjectActivityLogs(membership: ProjectGuardResponse, query: AuditLogQueryDto = {}) {
+    return this.auditLogsService.getProjectActivityLogs(membership.projectId, query);
   }
 
   async expireInvite(token: string, userData: User, projectId: number) {
@@ -959,8 +1056,16 @@ export class ProjectsService {
         return el.startsWith('@') ? el : '@' + el;
       });
 
-      // Create invitation
+      // An open link adds anyone who has it, so it must end. Nothing stopped
+      // a link from being made to last for decades before.
       const expiryDate = new Date(data.expiry);
+      const maxExpiry = Date.now() + INVITE_LINK_MAX_DAYS * 24 * 60 * 60 * 1000;
+      if (Number.isNaN(expiryDate.getTime()) || expiryDate.getTime() <= Date.now()) {
+        throw new BadRequestException('Pick an expiry date in the future.');
+      }
+      if (expiryDate.getTime() > maxExpiry) {
+        throw new BadRequestException(`An invite link can last at most ${INVITE_LINK_MAX_DAYS} days.`);
+      }
 
 
       const result = await this.drizzleService.db
@@ -1085,7 +1190,8 @@ export class ProjectsService {
         .from(projectInvites)
         .innerJoin(project, eq(projectInvites.projectId, project.id))
         .innerJoin(user, eq(projectInvites.invitedById, user.id))
-        .where(eq(projectInvites.token, token))
+        // An invite to a deleted project must not add anyone to it.
+        .where(and(eq(projectInvites.token, token), isNull(project.deletedAt)))
         .orderBy(desc(projectInvites.createdAt))
         .limit(1);
       if (!inviteResult.length) {
@@ -1237,6 +1343,7 @@ export class ProjectsService {
             and(
               eq(projectMember.projectId, invite.invite.projectId),
               eq(projectMember.userId, userId),
+              isNull(projectMember.deletedAt),
             )
           )
           .then(results => results[0] || null),
@@ -1285,6 +1392,24 @@ export class ProjectsService {
             uid: generateUid('projmem'),
             projectRole: invite.invite.projectRole,
             joinedAt: new Date(),
+            joinSource: 'invite',
+          })
+          // Someone removed earlier still owns a soft deleted row, and
+          // (project_id, user_id) is unique, so re-joining has to revive that
+          // row. The reset fields put it back to what a first-time join gets.
+          .onConflictDoUpdate({
+            target: [projectMember.projectId, projectMember.userId],
+            set: {
+              projectRole: invite.invite.projectRole,
+              status: 'active',
+              deletedAt: null,
+              joinedAt: new Date(),
+              updatedAt: new Date(),
+              siteAccess: 'all_sites',
+              restrictedSites: [],
+              extraPermissions: null,
+              joinSource: 'invite',
+            },
           })
           .returning();
 
@@ -1430,6 +1555,7 @@ export class ProjectsService {
     memberId: string,
     myMembership: ProjectGuardResponse,
     updateRoleDto: UpdateProjectRoleDto,
+    projectUid: string,
   ) {
     try {
       if (!myMembership || !['owner', 'admin'].includes(myMembership.role)) {
@@ -1453,7 +1579,8 @@ export class ProjectsService {
         .where(
           and(
             eq(projectMember.projectId, myMembership.projectId),
-            eq(projectMember.userId, user.id)
+            eq(projectMember.userId, user.id),
+            isNull(projectMember.deletedAt)
           )
         );
 
@@ -1511,6 +1638,10 @@ export class ProjectsService {
         primaryWorkspaceUid: null
       }).where(eq(user.id, memberQuery[0].user.id))
 
+      // Same as removal: the guard answers from a cached membership, so the new
+      // role only takes effect once that entry is dropped.
+      await this.projectCacheService.invalidateUserProject(projectUid, memberToUpdate.user.id)
+
       const m = memberToUpdate as any;
       this.auditLogsService.log('project_member', {
         action: 'role_change',
@@ -1518,7 +1649,14 @@ export class ProjectsService {
         userId: myMembership.userId,
         projectId: myMembership.projectId,
         oldValues: { role: m.member.projectRole, memberEmail: m.user.email },
-        newValues: { role: result.projectRole, memberEmail: m.user.email },
+        // As above: userId is the admin who made the change, so the member is
+        // named here for the activity feed.
+        newValues: {
+          role: result.projectRole,
+          memberUid: m.user.uid,
+          memberName: m.user.displayName,
+          memberEmail: m.user.email,
+        },
         source: 'web',
       });
 
@@ -1603,13 +1741,21 @@ export class ProjectsService {
       if (!updated) {
         return { message: 'Member not found in this project', statusCode: 404, error: 'not_found', data: null };
       }
+      // The guard reads a cached membership (MEDIUM TTL, ~50 min), so a
+      // revoked approve_intervention stayed usable until it expired.
+      const [projectRow] = await this.drizzleService.db
+        .select({ uid: project.uid })
+        .from(project)
+        .where(eq(project.id, myMembership.projectId))
+        .limit(1);
+      if (projectRow) await this.projectCacheService.invalidateUserProject(projectRow.uid, targetUser.id);
       return { message: 'Extra permissions updated', statusCode: 200, data: updated };
     } catch (error) {
       return { message: error.message || 'Internal server error', statusCode: 500, error: 'internal_server_error', data: null };
     }
   }
 
-  async removeMember(memberId: string, myMembership: ProjectGuardResponse, currentUser: User) {
+  async removeMember(memberId: string, myMembership: ProjectGuardResponse, currentUser: User, projectUid: string) {
     try {
 
 
@@ -1633,6 +1779,9 @@ export class ProjectsService {
           and(
             eq(projectMember.projectId, myMembership.projectId),
             eq(projectMember.userId, user.id),
+            // Already removed is not a member, so a second removal is a 404
+            // rather than another "removed successfully".
+            isNull(projectMember.deletedAt),
           )
         );
 
@@ -1686,6 +1835,10 @@ export class ProjectsService {
           )
         );
 
+      // Where the removed member lands next. This used to read currentUser, so
+      // removing someone repointed the remover's own primary project instead of
+      // theirs.
+      const removedUserId = memberToRemove.user.id;
       const otherProjects = await this.drizzleService.db
         .select({
           projectUid: project.uid,
@@ -1700,9 +1853,10 @@ export class ProjectsService {
         .innerJoin(workspace, eq(workspace.id, project.workspaceId))
         .where(
           and(
-            eq(projectMember.userId, currentUser.id),
+            eq(projectMember.userId, removedUserId),
             eq(project.isActive, true), // Only active projects
             eq(projectMember.status, 'active'), // Only active memberships
+            isNull(projectMember.deletedAt), // Membership not removed
             isNull(project.deletedAt), // Not soft deleted
             ne(project.id, myMembership.projectId) // Exclude the project being removed
           )
@@ -1722,7 +1876,7 @@ export class ProjectsService {
             primaryProjectUid: null,
             primaryWorkspaceUid: null
           })
-          .where(eq(user.id, currentUser.id));
+          .where(eq(user.id, removedUserId));
       } else {
         // Set the highest priority project as primary
         const newPrimaryProject = otherProjects[0];
@@ -1732,17 +1886,28 @@ export class ProjectsService {
             primaryWorkspaceUid: newPrimaryProject.workspaceUid,
             primaryProjectUid: newPrimaryProject.projectUid
           })
-          .where(eq(user.id, currentUser.id));
+          .where(eq(user.id, removedUserId));
       }
       await this.userCacheService.invalidateUser({ auth0Id: memberToRemove.user.auth0Id })
+      // The guard reads a cached membership, so without this the removed member
+      // keeps their old role until the cache entry expires on its own.
+      await this.projectCacheService.invalidateUserProject(projectUid, removedUserId)
 
       const mr = memberToRemove as any;
       this.auditLogsService.log('project_member', {
         action: 'delete',
         entityId: mr.project_member?.id ?? 0,
-        userId: myMembership.userId,
+        entityUid: mr.project_member?.uid,
+        userId: currentUser.id,
         projectId: myMembership.projectId,
-        oldValues: { memberEmail: mr.user?.email, role: mr.project_member?.projectRole },
+        // userId is who removed them. The team activity feed needs who was
+        // removed, so carry that here too.
+        oldValues: {
+          memberUid: mr.user?.uid,
+          memberName: mr.user?.displayName,
+          memberEmail: mr.user?.email,
+          role: mr.project_member?.projectRole,
+        },
         source: 'web',
       });
 
@@ -1871,7 +2036,9 @@ export class ProjectsService {
         .where(
           and(
             eq(bulkInvite.token, token),
-            eq(bulkInvite.status, 'pending') // Add status check
+            eq(bulkInvite.status, 'pending'), // Add status check
+            // A link to a deleted project must not add anyone to it.
+            isNull(project.deletedAt)
           )
         )
         .then(results => results[0] || null);
@@ -1929,6 +2096,7 @@ export class ProjectsService {
             and(
               eq(projectMember.projectId, invite.invite.projectId),
               eq(projectMember.userId, userId),
+              isNull(projectMember.deletedAt),
             )
           )
           .then(results => results[0] || null),
@@ -1957,6 +2125,19 @@ export class ProjectsService {
 
       // Use transaction to ensure data consistency
       const result = await this.drizzleService.db.transaction(async (tx) => {
+        // Count the use first, atomically. `max_uses` (default 100) was stored
+        // but never checked, so a leaked link let anyone join, forever.
+        const [counted] = await tx
+          .update(bulkInvite)
+          .set({ currentUses: sql`coalesce(${bulkInvite.currentUses}, 0) + 1` })
+          .where(and(
+            eq(bulkInvite.id, invite.invite.id),
+            isNull(bulkInvite.deletedAt),
+            sql`(${bulkInvite.maxUses} IS NULL OR coalesce(${bulkInvite.currentUses}, 0) < ${bulkInvite.maxUses})`,
+          ))
+          .returning({ id: bulkInvite.id });
+        if (!counted) return null;
+
         // Add to workspace if not already a member
         if (!existingWorkspaceMember) {
           await tx
@@ -1981,13 +2162,43 @@ export class ProjectsService {
             projectRole: invite.invite.projectRole,
             joinedAt: new Date(),
             bulkInviteId: invite.invite.id,
-            siteAccess: 'limited_access',
-            restrictedSites: []
+            // Every new member gets all of the project's sites, whichever way
+            // they join. Admins can narrow it afterwards.
+            siteAccess: 'all_sites',
+            restrictedSites: [],
+            joinSource: 'link',
+          })
+          // See the single-invite accept: a removed member's row is revived,
+          // never duplicated.
+          .onConflictDoUpdate({
+            target: [projectMember.projectId, projectMember.userId],
+            set: {
+              projectRole: invite.invite.projectRole,
+              status: 'active',
+              deletedAt: null,
+              joinedAt: new Date(),
+              updatedAt: new Date(),
+              bulkInviteId: invite.invite.id,
+              siteAccess: 'all_sites',
+              restrictedSites: [],
+              extraPermissions: null,
+              joinSource: 'link',
+            },
           })
           .returning();
 
         return membership;
       });
+
+      if (!result) {
+        return {
+          message: 'This invite link has been used the most times it allows. Ask the project owner for a new link.',
+          statusCode: 410,
+          error: 'gone',
+          data: null,
+          code: 'invitation_link_used_up',
+        };
+      }
 
       await this.drizzleService.db.update(user).set({
         primaryProjectUid: invite.project.uid,
@@ -2122,10 +2333,28 @@ export class ProjectsService {
 
   async updateProject(
     projectId: number,
-    updateProjectDto: UpdateProjectDto,
+    updateProjectDto: UpdateProjectDto | PatchProjectDto,
     userId: number
   ): Promise<ServiceResponse> {
     try {
+      // A taken slug used to surface as a raw unique-constraint error.
+      const requestedSlug = (updateProjectDto as { slug?: unknown }).slug;
+      if (typeof requestedSlug === 'string' && requestedSlug.trim()) {
+        const [taken] = await this.drizzleService.db
+          .select({ id: project.id })
+          .from(project)
+          .where(and(eq(project.slug, requestedSlug.trim()), ne(project.id, projectId)))
+          .limit(1);
+        if (taken) {
+          return {
+            message: 'This project address is already in use. Pick another one.',
+            statusCode: 409,
+            error: 'conflict',
+            data: null,
+            code: 'project_slug_taken',
+          };
+        }
+      }
       // Prepare update data with proper cleaning
       const updateData = await this.prepareUpdateData(updateProjectDto);
 
@@ -2191,7 +2420,7 @@ export class ProjectsService {
    * @param updateProjectDto - The update DTO
    * @returns Promise<object>
    */
-  private async prepareUpdateData(updateProjectDto: UpdateProjectDto): Promise<any> {
+  private async prepareUpdateData(updateProjectDto: UpdateProjectDto | PatchProjectDto): Promise<any> {
     const updateData: any = {};
 
     // Define field mappings and their expected types/handlers
@@ -2234,12 +2463,24 @@ export class ProjectsService {
       location: (value: any) => this.handleLocationValue(value),
     };
 
+    // Optional, nullable columns a person may clear. An explicit null or ''
+    // for one of these clears it; anything else that cleans to null (a
+    // javascript: link, a bad number) is still ignored rather than wiping the
+    // stored value.
+    const CLEARABLE = new Set([
+      'description', 'purpose', 'website', 'videoUrl', 'classification', 'ecosystem',
+      'scale', 'intensity', 'revisionPeriodicity', 'country', 'target', 'image',
+    ]);
+
     // Process each field in the DTO
     Object.keys(updateProjectDto).forEach(key => {
       if (fieldHandlers[key]) {
-        const cleanedValue = fieldHandlers[key](updateProjectDto[key]);
+        const raw = updateProjectDto[key];
+        const cleanedValue = fieldHandlers[key](raw);
         if (cleanedValue !== null && cleanedValue !== undefined) {
           updateData[key] = cleanedValue;
+        } else if (CLEARABLE.has(key) && (raw === null || raw === '')) {
+          updateData[key] = null;
         }
       }
     });
@@ -2296,15 +2537,12 @@ export class ProjectsService {
     const cleanedString = this.cleanStringValue(value);
     if (!cleanedString) return null;
 
-    // Basic URL validation
+    // http(s) only. `new URL` alone accepted javascript: and data: links,
+    // which the Impact Page and workspace list then rendered as an href.
     try {
-      new URL(cleanedString);
-      return cleanedString;
+      const url = new URL(cleanedString);
+      return url.protocol === 'http:' || url.protocol === 'https:' ? cleanedString : null;
     } catch {
-      // If it's not a valid URL but starts with http/https, return as is
-      if (cleanedString.startsWith('http://') || cleanedString.startsWith('https://')) {
-        return cleanedString;
-      }
       return null;
     }
   }
@@ -2468,13 +2706,19 @@ export class ProjectsService {
   async remove(membership: ProjectGuardResponse, userData: User) {
     try {
       return await this.drizzleService.db.transaction(async (tx) => {
-        await tx
+        const [deleted] = await tx
           .update(project)
           .set({
             isActive: false,
             deletedAt: new Date()
           })
-          .where(eq(project.id, membership.projectId));
+          .where(eq(project.id, membership.projectId))
+          .returning({ uid: project.uid });
+        // The guard reads this state on every request; drop it so the
+        // project stops working now, not when the cached entry expires.
+        // Invite links and the API key need nothing more: both check
+        // deletedAt on use.
+        if (deleted) await this.projectCacheService.invalidateProjectState(deleted.uid);
 
         // Find other active projects where user is a member
         const otherProjects = await tx

@@ -12,6 +12,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { IsImageFilename } from '../../common/validators/image-ref';
 
 /**
  * Species change action for edit operation
@@ -78,6 +79,7 @@ export class EditInterventionDto {
   // null = remove image; undefined = no change
   @ValidateIf((obj) => obj.image !== null && obj.image !== undefined)
   @IsString()
+  @IsImageFilename()
   image?: string | null;
 
   // null = unassign from site; undefined = no change

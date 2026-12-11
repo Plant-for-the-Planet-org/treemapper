@@ -75,5 +75,8 @@
   "explore_and_manage_species": "Explore e gerencie espécies",
   "search": "Pesquisar",
   "number_species": "60.000 espécies",
-  "add_species_in_fav": "e adicione espécies aos seus favoritos."
+  "add_species_in_fav": "e adicione espécies aos seus favoritos.",
+  "edit_species": "Editar espécie",
+  "project_species_not_editable": "As espécies do projeto não podem ser editadas aqui. Desative '{{toggle}}' para editar suas espécies favoritas.",
+  "unknown_species_not_editable": "Espécies desconhecidas não podem ser editadas."
 }

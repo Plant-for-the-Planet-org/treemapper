@@ -1,8 +1,9 @@
+import { createPortal } from "react-dom";
 import { X, Calendar, Clock, Tag, Trash2, ExternalLink, AlertCircle, CheckCircle, Info } from "lucide-react";
-import NotificationIcon from "./NotificationIcon";
+import NotificationIcon from "./NotificationIcons";
 
 export const NotificationModal = ({ notification, isOpen, onClose, onAction }) => {
-  if (!isOpen || !notification) return null;
+  if (!isOpen || !notification || typeof document === 'undefined') return null;
 
   const formatDate = (dateString) => {
     if (!dateString) return 'Not available';
@@ -45,11 +46,15 @@ export const NotificationModal = ({ notification, isOpen, onClose, onAction }) =
     return <span className="px-2 py-1 bg-blue-100 text-blue-700 text-xs rounded-full">Read</span>;
   };
 
-  return (
+  // Portal to <body>: the bell lives in the sidebar, which is `fixed z-10`
+  // and so forms its own stacking layer. Rendered in place, this modal's z-50
+  // only counted inside that layer, and the map controls (z-20 to z-40) drew
+  // on top of it.
+  return createPortal(
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-100">
+        <div className="flex items-center justify-between p-6 border-b border-gray-100 flex-shrink-0">
           <div className="flex items-center gap-3">
             <NotificationIcon
               size={30}
@@ -78,7 +83,7 @@ export const NotificationModal = ({ notification, isOpen, onClose, onAction }) =
         </div>
 
         {/* Content */}
-        <div className="p-6 overflow-y-auto">
+        <div className="p-6 overflow-y-auto flex-1 min-h-0">
           <div className="space-y-6">
             {/* Message */}
             <div>
@@ -245,6 +250,7 @@ export const NotificationModal = ({ notification, isOpen, onClose, onAction }) =
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

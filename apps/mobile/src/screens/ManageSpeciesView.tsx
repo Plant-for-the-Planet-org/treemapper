@@ -27,6 +27,8 @@ import { updateSelectedSpeciesId, updateSpeciesUpdatedAt } from 'src/store/slice
 import RotatingView from 'src/components/common/RotatingView'
 import RefreshIcon from 'assets/images/svg/RefreshIcon.svg';
 import { updateSpeciesDownloaded } from 'src/store/slice/appStateSlice'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 
 const ManageSpeciesView = () => {
@@ -54,6 +56,12 @@ const ManageSpeciesView = () => {
 
   const [showSpeciesSyncAlert, setShowSpeciesSyncAlert] = useState(false)
   const dispatch = useDispatch()
+  // The same screen serves two flows. Only the drawer's "manage" mode lets you
+  // open a species to edit it, so the species walkthrough is anchored here only
+  // in that mode; in the capture flow this screen belongs to the intervention
+  // walkthrough above.
+  // The Multiple Trees walkthrough passes through this screen on its way to
+  // the species total. Its steps are a different list, so it gets its own sync.
   useEffect(() => {
     const InterventionData = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
     if (InterventionData) {
@@ -162,10 +170,14 @@ const ManageSpeciesView = () => {
 
     if (isManageSpecies) {
       if (speciesData.guid === 'unknown') {
-        return toast.show("Unknown species cannot be edited");
+        return toast.show(i18next.t('label.unknown_species_not_editable'));
       }
       if (onlyProjectSpecies) {
-        return toast.show("Project species cannot be edited. Toogle to 'Project species' to edit.")
+        // Names the switch with its own label, so the words always match the
+        // screen. Editing needs the switch off, which shows the favourites.
+        return toast.show(i18next.t('label.project_species_not_editable', {
+          toggle: i18next.t('label.only_project_species'),
+        }))
       }
       return navigation.navigate('SpeciesInfo', { guid: speciesData.guid });
     }
@@ -189,7 +201,7 @@ const ManageSpeciesView = () => {
       return toast.show('Error occurred while adding species');
     }
 
-    const route = tree_details_required ? 'ReviewTreeDetails' : 'LocalForm';
+    const route = tree_details_required ? 'ReviewTreeDetails' : 'DynamicForm';
     const params = { id: interventionData?.form_id || "", ...(tree_details_required && { detailsCompleted: false }) };
 
     navigation.navigate(route, params);
@@ -202,7 +214,7 @@ const ManageSpeciesView = () => {
           <RotatingView isClockwise={true}>
             <RefreshIcon />
           </RotatingView>
-          <Text style={styles.label}>Syncing</Text>
+          <Text style={styles.label}>{i18next.t('label.saving_tree_names')}</Text>
         </View>
       )
     }
@@ -212,7 +224,7 @@ const ManageSpeciesView = () => {
           <RotatingView isClockwise={true}>
             <RefreshIcon />
           </RotatingView>
-          <Text style={styles.label}>Downloading</Text>
+          <Text style={styles.label}>{i18next.t('label.getting_tree_names')}</Text>
         </View>
       )
     }
@@ -230,13 +242,15 @@ const ManageSpeciesView = () => {
   return (
     <SafeAreaView style={styles.container}>
       <Header label={i18next.t("label.manage_species")} rightComponent={renderRightComponent()} />
-      <ManageSpeciesHome
-        handleSpeciesPress={handleSpeciesPress}
-        toggleFavSpecies={addRemoveUserFavSpecies}
-        userFavSpecies={[...userFavSpecies]}
-        isManageSpecies={isManageSpecies}
-        currentProjectUid={currentProject.projectId || ''}
-      />
+      <GuideTarget id={GUIDE_TARGETS.SPECIES_LIST} style={styles.tourFill}>
+        <ManageSpeciesHome
+          handleSpeciesPress={handleSpeciesPress}
+          toggleFavSpecies={addRemoveUserFavSpecies}
+          userFavSpecies={[...userFavSpecies]}
+          isManageSpecies={isManageSpecies}
+          currentProjectUid={currentProject.projectId || ''}
+        />
+      </GuideTarget>
       <RemoveSpeciesModal
         isVisible={showRemoveFavModal}
         toggleModal={toggleRemoveFavModal}
@@ -265,6 +279,11 @@ const ManageSpeciesView = () => {
 export default ManageSpeciesView
 
 const styles = StyleSheet.create({
+  // GuideTarget wraps its children in a plain View; the species list is the
+  // screen's flex child, so the wrapper has to carry the flex itself.
+  tourFill: {
+    flex: 1,
+  },
   container: {
     flex: 1,
     backgroundColor: Colors.WHITE
@@ -280,7 +299,7 @@ const styles = StyleSheet.create({
     marginRight: 10
   },
   label: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
     color: Colors.TEXT_COLOR,
     marginLeft: 8

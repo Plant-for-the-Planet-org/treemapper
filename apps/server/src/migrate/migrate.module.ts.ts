@@ -12,7 +12,8 @@ import { SuperAdminGuard } from 'src/auth/super-admin.guard';
   imports: [
     HttpModule.register({
       timeout: 30000,
-      maxRedirects: 5,
+      // Calls carry the user's old-backend token; never follow it elsewhere.
+      maxRedirects: 0,
     }),
     DatabaseModule,
     UsersModule,

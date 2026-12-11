@@ -23,6 +23,7 @@ import { buildPayload, validateDraft } from './utils/buildPayload';
 import PlotDetailsStep from './components/PlotDetailsStep';
 import CsvStep from './components/CsvStep';
 import ReviewStep from './components/ReviewStep';
+import { track } from '@/lib/analytics/client';
 
 /**
  * Create one monitoring plot from the dashboard.
@@ -117,7 +118,10 @@ const CreatePlotPage = () => {
     return first ?? null;
   }, [plot.siteUid, siteGeometries]);
 
-  const blockingIssues = useMemo(() => validateDraft(plot, trees), [plot, trees]);
+  const blockingIssues = useMemo(
+    () => validateDraft(plot, trees, observations),
+    [plot, trees, observations],
+  );
   const detailsComplete = !!plot.geometry && !!plot.name.trim();
 
   // ─── step handlers ──────────────────────────────────────────────────────────
@@ -191,6 +195,13 @@ const CreatePlotPage = () => {
         setSaveError(res?.message || 'The plot could not be saved. Please try again.');
         return;
       }
+      track('monitoring_plot_created', {
+        plot_type: plot.plotType,
+        method: plot.boundarySource,
+        shape: plot.shape,
+        tree_sheet: !!treeFile,
+        observation_sheet: !!observationFile,
+      });
       setSavedHid(created.hid || null);
       setSaved(true);
       toast.success('Plot created');
@@ -346,7 +357,10 @@ const CreatePlotPage = () => {
             title="Trees"
             description="One row per measurement. Repeat a tree's tag across rows to bring in its measurement history. Latitude and longitude are optional."
             fields={TREE_FIELDS}
-            onDownloadTemplate={downloadTreeTemplate}
+            onDownloadTemplate={() => {
+              track('template_downloaded', { kind: 'plot_trees' });
+              downloadTreeTemplate();
+            }}
             onParse={handleTreeCsv}
             loadedCount={trees.length}
             loadedFileName={treeFile}
@@ -368,7 +382,10 @@ const CreatePlotPage = () => {
             title="Observations"
             description="Plot-level readings such as soil moisture or canopy cover. One row per reading."
             fields={OBSERVATION_FIELDS}
-            onDownloadTemplate={downloadObservationTemplate}
+            onDownloadTemplate={() => {
+              track('template_downloaded', { kind: 'plot_observations' });
+              downloadObservationTemplate();
+            }}
             onParse={handleObservationCsv}
             loadedCount={observations.length}
             loadedFileName={observationFile}

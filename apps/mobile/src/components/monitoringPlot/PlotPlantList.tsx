@@ -11,6 +11,8 @@ import EmptyStaticScreen from '../common/EmptyStaticScreen'
 import EmptyIcon from 'assets/images/svg/EmptyGroupIcon.svg'
 import PlotPlantSearch from './PlotPlantSearch'
 import i18next from 'src/locales/index'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
     plants: PlantedPlotSpecies[]
@@ -69,12 +71,13 @@ const PlotPlantList = (props: Props) => {
                 renderItem={({ item }) => (<PlantPlotCards item={item} handleSelection={handleSelection} />)}
                 data={plantData}
             />
-            <CustomButton
-                label={i18next.t('label.add_plants')}
-                containerStyle={styles.btnContainer}
-                pressHandler={addMorePlants}
-                showAdd
-            />
+            <GuideTarget id={GUIDE_TARGETS.PLOT_ADD_PLANTS} style={styles.btnContainer}>
+                <CustomButton
+                    label={i18next.t('label.add_plants')}
+                    pressHandler={addMorePlants}
+                    showAdd
+                />
+            </GuideTarget>
         </View>
     )
 }
@@ -101,7 +104,7 @@ const styles = StyleSheet.create({
     emptyLabel: {
         color: Colors.TEXT_LIGHT,
         fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
-        fontSize: 15
+        fontSize: Typography.FONT_SIZE_15
     }
 })
 

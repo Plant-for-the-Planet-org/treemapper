@@ -18,6 +18,8 @@ import {
 import { downloadPlotTemplate } from '../utils/csvTemplates';
 import { parsePlotDetails } from '../utils/parseCsv';
 import PlotBoundaryMap from './PlotBoundaryMap';
+import { todayInput } from '@/lib/localDate';
+import { track } from '@/lib/analytics/client';
 
 /**
  * Step 1. The plot's own attributes plus its boundary.
@@ -213,7 +215,7 @@ const PlotDetailsStep = ({
               <Input
                 id="plot-established"
                 type="date"
-                max={new Date().toISOString().slice(0, 10)}
+                max={todayInput()}
                 value={draft.establishedOn.slice(0, 10)}
                 onChange={(e) => {
                   const v = e.target.value;
@@ -244,7 +246,10 @@ const PlotDetailsStep = ({
             variant="outline"
             size="sm"
             className="w-full h-8 text-[12px]"
-            onClick={downloadPlotTemplate}
+            onClick={() => {
+              track('template_downloaded', { kind: 'plot' });
+              downloadPlotTemplate();
+            }}
           >
             <Download className="w-3.5 h-3.5 mr-1.5" /> Download plot template
           </Button>

@@ -15,6 +15,10 @@ import { RootState } from 'src/store'
 import { Ionicons } from '@expo/vector-icons'
 
 import { SCALE_24 } from 'src/utils/constants/spacing'
+import useAnalyticsConsent from 'src/hooks/useAnalyticsConsent'
+import AnalyticsConsentModal from '../analytics/AnalyticsConsentModal'
+import { useToast } from 'react-native-toast-notifications'
+import useAppMode from 'src/hooks/useAppMode'
 
 interface Props {
   isLoggedIn: boolean
@@ -24,11 +28,38 @@ const SideBarList = (props: Props) => {
   const { isLoggedIn } = props
   const { t } = useTranslation()
   const [showFeedbackModal, setShowFeedbackModal] = useState(false)
+  const [showConsentModal, setShowConsentModal] = useState(false)
+  const { consent, updateConsent } = useAnalyticsConsent()
+  const toast = useToast()
+
+  const onChooseConsent = (choice: 'granted' | 'denied') => {
+    setShowConsentModal(false)
+    if (choice === consent) return
+    updateConsent(choice, 'settings')
+    toast.show(
+      choice === 'granted'
+        ? t('label.analytics_consent_saved_granted')
+        : t('label.analytics_consent_saved_denied'),
+    )
+  }
+
+  // Anyone can switch, either way. The project admin only sets the default.
+  const { isSimple, setMode } = useAppMode()
+
   const UserType = useSelector(
     (state: RootState) => state.userState.type
   )
 
   const data: SideDrawerItem[] = [
+    {
+      label: t('label.simple_view'),
+      description: t('label.simple_view_hint'),
+      icon: <View style={styles.guideIconWrapper}><Ionicons name="leaf" size={16} color="#fff" style={{ paddingTop: 2 }} /></View>,
+      visible: true,
+      key: 'app_mode',
+      switchValue: isSimple,
+      onSwitch: (value: boolean) => setMode(value ? 'simple' : 'full'),
+    },
     {
       label: t('label.manage_species'),
       screen: 'ManageSpecies',
@@ -42,13 +73,6 @@ const SideBarList = (props: Props) => {
       icon: <ManageProjectIcon width={SCALE_24} height={SCALE_24} />,
       visible: true,
       key: 'manage_projects'
-    },
-    {
-      label: t('label.additional_data'),
-      screen: 'AdditionalData',
-      icon: <AdditionalDataIcon width={SCALE_24} height={SCALE_24} />,
-      visible: true,
-      key: 'additional_data'
     },
     {
       label: t('label.forms'),
@@ -73,6 +97,16 @@ const SideBarList = (props: Props) => {
       key: 'guide'
     },
     {
+      label: t('label.show_me_how'),
+      screen: 'GuidedTours',
+      icon: <View style={styles.guideIconWrapper}><Ionicons name="footsteps" size={16} color="#fff" style={{ paddingTop: 2 }} /></View>,
+      // Available signed out too. Every walkthrough behind this writes to
+      // Realm and syncs later, so none of them needs an account, and each one
+      // drops the steps that have nothing to point at when signed out.
+      visible: true,
+      key: 'tours'
+    },
+    {
       label: t('label.activity_logs'),
       screen: 'ActivityLog',
       icon: <ManageProjectIcon width={SCALE_24} height={SCALE_24} />,
@@ -87,6 +121,14 @@ const SideBarList = (props: Props) => {
       key: 'language'
     },
     {
+      label: t('label.analytics_consent_menu'),
+      icon: <View style={styles.guideIconWrapper}><Ionicons name="shield-checkmark" size={14} color="#fff" style={{ paddingTop: 1 }} /></View>,
+      // Shown signed out too: the choice is made before sign-in and applies
+      // to whoever signs in on this device next.
+      visible: true,
+      key: 'analytics_consent'
+    },
+    {
       label: t('label.feedback'),
       icon: <View style={styles.guideIconWrapper}><Ionicons name="chatbox-ellipses" size={16} color="#fff" style={{paddingTop: 2}} /></View>,
       visible: isLoggedIn,
@@ -96,7 +138,8 @@ const SideBarList = (props: Props) => {
       label: "Delete Account",
       screen: 'DeleteAccount',
       icon: <View style={styles.binIconWrapper}><BinIcon width={15} height={15} fill={'#fff'} /></View>,
-      visible: true,
+      // There is no account to delete when signed out.
+      visible: isLoggedIn,
       key: 'delete'
     },
     {
@@ -118,12 +161,20 @@ const SideBarList = (props: Props) => {
             item={item}
             key={item.key}
             onPressFeedback={() => setShowFeedbackModal(true)}
+            onPressAnalyticsConsent={() => setShowConsentModal(true)}
           />
         )}
       />
       <FeedbackModal
         isVisible={showFeedbackModal}
         onClose={() => setShowFeedbackModal(false)}
+      />
+      <AnalyticsConsentModal
+        isVisible={showConsentModal}
+        consent={consent}
+        dismissible
+        onChoose={onChooseConsent}
+        onClose={() => setShowConsentModal(false)}
       />
       <View style={{ height: 30 }} />
     </View>

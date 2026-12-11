@@ -1,4 +1,4 @@
-import { SQL, eq, isNull, or } from 'drizzle-orm';
+import { SQL, and, eq, isNull, or, sql } from 'drizzle-orm';
 import {
   ApprovalGatedSource,
   DEFAULT_PROJECT_APPROVAL_SETTINGS,
@@ -70,6 +70,20 @@ export function publishedInterventionFilter(): SQL | undefined {
   return or(
     isNull(intervention.reviewStatus),
     eq(intervention.reviewStatus, 'approved'),
+  );
+}
+
+/**
+ * Published, and actually done: planned interventions (status 'planning')
+ * are left out. Use this for anything that counts or publishes work, such as
+ * KPIs. A plan is an intention, so it
+ * must not add trees to a total. The team's own project map still uses
+ * publishedInterventionFilter so planners can see their plans.
+ */
+export function countedInterventionFilter(): SQL | undefined {
+  return and(
+    publishedInterventionFilter(),
+    sql`${intervention.status} IS DISTINCT FROM 'planning'`,
   );
 }
 

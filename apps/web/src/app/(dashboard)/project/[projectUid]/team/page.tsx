@@ -5,6 +5,8 @@ import {
     Search, Download, Eye, ChevronUp, ChevronDown, Plus, Upload, X,
     Users, UserCheck, Mail, TreePine,
 } from 'lucide-react'
+import Link from 'next/link'
+import { projectHref } from '@/lib/projectRoutes'
 import InviteUserModal from './component/InviteUserModal'
 import UserDetailsModal from './component/UserDetailsModal'
 import { toast } from 'react-toastify'
@@ -31,6 +33,8 @@ import {
 import { useTopBarActions } from '@/component/header/TopBarActions'
 import { formatNumber } from '@shared-core/utils/numberFormatingHelper'
 import { parseISO, formatDistanceToNowStrict, differenceInDays } from 'date-fns'
+import { csvCell } from '@/utils/spreadsheet/writeTable'
+import { track } from '@/lib/analytics/client'
 
 function capitalize(str: string) {
     if (!str) return str
@@ -54,6 +58,8 @@ function transformMembers(members: any[], treesByUid: Record<string, number>) {
         siteAccess: member.siteAccess || 'all_sites',
         restrictedSites: member.restrictedSites || [],
         trees: treesByUid[member.user.uid] ?? 0,
+        // 'invite' | 'link' | 'domain', or null for older rows and the creator.
+        joinSource: member.joinSource ?? null,
     }))
 }
 
@@ -107,31 +113,38 @@ const roleVariant = (role: string): 'default' | 'secondary' | 'outline' => {
 }
 
 // Build a short human sentence for a team-activity audit entry.
+// The audit row's user is always the person who acted. For anything done *to*
+// someone else the member is carried in the values, so those lines name the
+// member and add "by <actor>" instead of naming the admin as the subject.
 const describeActivity = (a: any): { actor: string; text: string } => {
-    const actor = a.userDisplayName || a.userEmail?.split('@')[0] || 'Someone'
+    const who = a.userDisplayName || a.userEmail?.split('@')[0] || 'Someone'
     const nv = a.newValues || {}
-    const role = nv.projectRole ? capitalize(nv.projectRole) : null
+    const ov = a.oldValues || {}
+    const role = nv.role || nv.projectRole ? capitalize(nv.role || nv.projectRole) : null
+    const member = nv.memberName || ov.memberName || nv.memberEmail || ov.memberEmail
+    const subject = member || who
+    const by = member && member !== who ? ` by ${who}` : ''
     switch (`${a.entityType}:${a.action}`) {
         case 'project_invite:invite':
-            return { actor, text: `invited ${nv.email || 'a new member'}${role ? ` as ${role}` : ''}` }
+            return { actor: who, text: `invited ${nv.email || 'a new member'}${role ? ` as ${role}` : ''}` }
         case 'project_invite:accept_invite':
         case 'project_member:accept_invite':
         case 'project_member:create':
-            return { actor, text: `joined the project${role ? ` as ${role}` : ''}` }
+            return { actor: who, text: `joined the project${role ? ` as ${role}` : ''}` }
         case 'project_member:role_change':
-            return { actor, text: role ? `was set to ${role}` : 'had their role changed' }
+            return { actor: subject, text: `${role ? `was set to ${role}` : 'had their role changed'}${by}` }
         case 'project_member:permission_change':
-            return { actor, text: 'had their permissions updated' }
+            return { actor: subject, text: `had their permissions updated${by}` }
         case 'project_member:soft_delete':
         case 'project_member:delete':
-            return { actor, text: 'was removed from the project' }
+            return { actor: subject, text: `was removed from the project${by}` }
         case 'project_invite:decline_invite':
-            return { actor, text: 'declined an invitation' }
+            return { actor: who, text: 'declined an invitation' }
         case 'bulk_invite:invite':
         case 'bulk_invite:create':
-            return { actor, text: 'created an invite link' }
+            return { actor: who, text: 'created an invite link' }
         default:
-            return { actor, text: `${String(a.action).replace(/_/g, ' ')} ${String(a.entityType).replace(/_/g, ' ')}` }
+            return { actor: who, text: `${String(a.action).replace(/_/g, ' ')} ${String(a.entityType).replace(/_/g, ' ')}` }
     }
 }
 
@@ -279,9 +292,8 @@ const TeamsDashboard = () => {
             headers.join(','),
             ...finalList.map(item =>
                 headers.map(h => {
-                    const v = item[h] === null || item[h] === undefined ? '' : item[h]
-                    const s = String(v).replace(/"/g, '""').replace(/\n/g, ' ')
-                    return /[,"\n]/.test(s) ? `"${s}"` : s
+                    const v = item[h]
+                    return csvCell(typeof v === 'string' ? v.replace(/\n/g, ' ') : v)
                 }).join(',')
             ),
         ]
@@ -292,6 +304,7 @@ const TeamsDashboard = () => {
         link.style.visibility = 'hidden'
         document.body.appendChild(link)
         link.click()
+        track('data_exported', { what: 'team', format: 'csv', source: 'team_page' })
         document.body.removeChild(link)
         URL.revokeObjectURL(link.href)
     }
@@ -433,6 +446,7 @@ const TeamsDashboard = () => {
                                                 </div>
                                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground pt-1">
                                                     <Badge variant={roleVariant(user.role)}>{user.role}</Badge>
+                                                    {user.joinSource === 'domain' && <Badge variant="outline">Joined by domain</Badge>}
                                                     <span>{formatNumber(user.trees).toUpperCase()} trees</span>
                                                     {relativeTime(user.lastActiveAt) && <span>{relativeTime(user.lastActiveAt)}</span>}
                                                 </div>
@@ -488,7 +502,12 @@ const TeamsDashboard = () => {
                                                         </div>
                                                     </div>
                                                 </TableCell>
-                                                <TableCell><Badge variant={roleVariant(user.role)}>{user.role}</Badge></TableCell>
+                                                <TableCell>
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <Badge variant={roleVariant(user.role)}>{user.role}</Badge>
+                                                        {user.joinSource === 'domain' && <Badge variant="outline">Joined by domain</Badge>}
+                                                    </div>
+                                                </TableCell>
                                                 <TableCell className="text-right text-sm font-medium text-foreground">{formatNumber(user.trees).toUpperCase()}</TableCell>
                                                 <TableCell className="text-center text-sm text-muted-foreground">{formatSiteAccess(user.siteAccess, user.restrictedSites)}</TableCell>
                                                 <TableCell className="text-sm text-muted-foreground">{relativeTime(user.lastActiveAt) || '—'}</TableCell>
@@ -561,7 +580,17 @@ const TeamsDashboard = () => {
                     {/* Team activity */}
                     <Card className="py-0">
                         <CardContent className="p-4">
-                            <h3 className="text-sm font-semibold text-foreground">Team activity</h3>
+                            <div className="flex items-center justify-between">
+                                <h3 className="text-sm font-semibold text-foreground">Team activity</h3>
+                                {SelectedProject?.uid && (
+                                    <Link
+                                        href={projectHref(SelectedProject.uid, 'activity')}
+                                        className="text-xs font-medium text-primary hover:underline"
+                                    >
+                                        View all
+                                    </Link>
+                                )}
+                            </div>
                             <p className="text-xs text-muted-foreground mb-3">Joins, role changes and invitations</p>
                             {loading ? (
                                 <div className="space-y-3">

@@ -32,7 +32,7 @@ export class WorkspacePermissionsGuard implements CanActivate {
     if (!workspaceUid) throw new BadRequestException('Workspace identifier missing from route params');
 
     const [proj] = await this.drizzleService.db
-      .select({ id: workspace.id, uid: workspace.uid })
+      .select({ id: workspace.id, uid: workspace.uid, deletedAt: workspace.deletedAt })
       .from(workspace)
       .where(eq(workspace.uid, workspaceUid))
       .limit(1);
@@ -44,6 +44,10 @@ export class WorkspacePermissionsGuard implements CanActivate {
       request.workspace = { id: proj.id, uid: proj.uid };
       return true;
     }
+
+    // A deleted workspace is gone for its members; only a superadmin (above)
+    // can still reach it.
+    if (proj.deletedAt) throw new ForbiddenException('Workspace not found');
 
     const [member] = await this.drizzleService.db
       .select({ role: workspaceMember.role })

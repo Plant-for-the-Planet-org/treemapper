@@ -6,7 +6,8 @@ import { StackNavigationProp } from '@react-navigation/stack'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
 import { useObject } from '@realm/react'
-import { Map, Camera, CameraRef, UserLocation, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
+import { Map, Camera, CameraRef, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
+import AccurateUserLocation from 'src/components/map/AccurateUserLocation'
 
 import { RootStackParamList } from 'src/types/type/navigation.type'
 import { legacyCdnUrl, v3CdnUrl } from 'src/utils/cdnUrl'
@@ -91,7 +92,10 @@ const PlannedTreeEditView = () => {
         return
       }
       subscription = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.Highest, distanceInterval: 1, timeInterval: 2000 },
+        // distanceInterval must be 0: with a 1 m filter the marker stops
+        // updating the moment the user stands still next to the tree, which is
+        // precisely when they are reading it.
+        { accuracy: Location.Accuracy.Highest, distanceInterval: 0, timeInterval: 1000 },
         (location) => {
           if (active && location?.coords?.longitude && location?.coords?.latitude) {
             setLiveLocation([location.coords.longitude, location.coords.latitude])
@@ -332,7 +336,7 @@ const PlannedTreeEditView = () => {
                 touchPitch={false}
                 mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
                 <Camera ref={cameraRef} maxZoom={18} />
-                <UserLocation minDisplacement={1} />
+                <AccurateUserLocation heading={false} minDisplacement={1} />
                 {liveCoord && (
                   <GeoJSONSource
                     id="walkLine"
@@ -455,7 +459,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   emptyLabel: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     fontFamily: Typography.FONT_FAMILY_REGULAR,
     color: Colors.TEXT_COLOR,
   },
@@ -500,7 +504,7 @@ const styles = StyleSheet.create({
     marginVertical: 20,
   },
   addImageLabel: {
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
     color: Colors.TEXT_COLOR,
   },
@@ -528,7 +532,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: Typography.FONT_FAMILY_BOLD,
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: Colors.TEXT_COLOR,
   },
   valueLabel: {
@@ -538,7 +542,7 @@ const styles = StyleSheet.create({
   },
   speciesName: {
     fontFamily: Typography.FONT_FAMILY_ITALIC,
-    fontSize: 16,
+    fontSize: Typography.FONT_SIZE_16,
     color: Colors.TEXT_COLOR,
     marginTop: 6,
   },
@@ -576,7 +580,7 @@ const styles = StyleSheet.create({
   },
   distanceText: {
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
-    fontSize: 13,
+    fontSize: Typography.FONT_SIZE_13,
     color: Colors.TEXT_COLOR,
   },
   locationBtnRow: {
@@ -593,7 +597,7 @@ const styles = StyleSheet.create({
   },
   locationBtnLabel: {
     fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: Colors.WHITE,
   },
   btnContainer: {

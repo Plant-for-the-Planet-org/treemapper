@@ -1,8 +1,21 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { ProjectRoles } from '../sites/decorators/project-roles.decorator';
+import { ProjectRoles } from '../projects/decorators/project-roles.decorator';
 import { ProjectPermissionsGuard } from '../projects/guards/project-permissions.guard';
+import {
+  UserRateLimit,
+  UserRateLimitGuard,
+} from '../common/guards/user-rate-limit.guard';
 import { Membership } from '../projects/decorators/membership.decorator';
 import { ProjectGuardResponse } from '../projects/projects.service';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -25,13 +38,16 @@ export class DevicesController {
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async getDevices(@Membership() membership: ProjectGuardResponse) {
-    return this.devicesService.getProjectDevices(membership.projectId);
+    return this.devicesService.getProjectDevices(membership.projectId, membership.userId);
   }
 
+  // Each call puts a notification on every team phone, so the ceiling is per
+  // admin rather than per IP: a crew on one hotspot must not share a budget.
   @Post('notify')
   @ApiOperation({ summary: 'Send a push notification to project devices' })
   @ProjectRoles('owner', 'admin')
-  @UseGuards(ProjectPermissionsGuard)
+  @UseGuards(ProjectPermissionsGuard, UserRateLimitGuard)
+  @UserRateLimit({ limit: 20, windowMs: 60 * 60 * 1000, name: 'device-notify' })
   async notify(
     @Membership() membership: ProjectGuardResponse,
     @Body() dto: SendDeviceNotificationDto,
@@ -62,6 +78,26 @@ export class DevicesController {
       membership.projectId,
       deviceUid,
       dto.isActive,
+      userData.id,
+    );
+  }
+
+  @Delete(':deviceUid')
+  @ApiOperation({
+    summary: 'Remove a device from the fleet',
+    description:
+      'Soft-deletes the device and drops its push alias. Meant for rows left behind by a reinstall, which mint a new device id. If the app is still installed, opening it registers the same device again.',
+  })
+  @ProjectRoles('owner', 'admin')
+  @UseGuards(ProjectPermissionsGuard)
+  async removeDevice(
+    @Membership() membership: ProjectGuardResponse,
+    @Param('deviceUid') deviceUid: string,
+    @CurrentUser() userData: User,
+  ) {
+    return this.devicesService.removeDevice(
+      membership.projectId,
+      deviceUid,
       userData.id,
     );
   }

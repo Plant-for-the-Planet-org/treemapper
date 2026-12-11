@@ -5,13 +5,51 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  // PostHog's API paths end in a slash (/e/, /flags/). Without this, Next
+  // answers each one with a 308 before the /relay rewrite below forwards it.
+  skipTrailingSlashRedirect: true,
   // Build optimizations
   compiler: {
     removeConsole: process.env.NODE_ENV === 'production',
   },
   async headers() {
     const isProduction = process.env.APP_ENV === 'production';
+    const isDev = process.env.NODE_ENV !== 'production';
+
+    // Report-only for now: the browser logs what this policy would block and
+    // blocks nothing. It already allows no outside script host, no plugins and
+    // no <base> rewrite. Inline scripts stay allowed because Next's App Router
+    // emits them and there is no middleware to add nonces; that, and narrowing
+    // the https: sources to the hosts the reports show, are the steps before
+    // switching it to an enforced Content-Security-Policy.
+    const cspReportOnly = [
+      "default-src 'self'",
+      `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+      "style-src 'self' 'unsafe-inline'",
+      // Photos come from the CDN, map tiles and avatars from many hosts.
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data:",
+      "connect-src 'self' https: wss:",
+      // Maplibre runs its workers from blob: URLs.
+      "worker-src 'self' blob:",
+      // Silent sign-in iframe (Auth0) and video embeds.
+      "frame-src 'self' https:",
+      "media-src 'self' https: blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self' https:",
+    ].join('; ');
+
     return [
+      // Every response: no MIME sniffing, and no full URLs (which can carry
+      // project and record ids) in the Referer sent to other sites.
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
       {
         source: '/.well-known/apple-app-site-association',
         headers: [{ key: 'Content-Type', value: 'application/json' }],
@@ -19,6 +57,18 @@ const nextConfig: NextConfig = {
       {
         source: '/.well-known/assetlinks.json',
         headers: [{ key: 'Content-Type', value: 'application/json' }],
+      },
+      // No page may be framed by another site, so a signed-in dashboard cannot
+      // be loaded in a hidden iframe and clicked through (clickjacking).
+      // 'self' keeps same-origin frames working, such as the silent auth
+      // iframe.
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Content-Security-Policy-Report-Only', value: cspReportOnly },
+        ],
       },
       ...(!isProduction
         ? [{ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }]
@@ -36,10 +86,25 @@ const nextConfig: NextConfig = {
         source: '/api/server/:path*',
         destination: apiDestination
       },
+      // PostHog, through our own origin so ad blockers that drop
+      // *.posthog.com still let events through (src/lib/analytics/client.ts).
+      // EU region. The two asset rules must come before the catch-all.
       {
-        source: '/docs/:path*',
-        destination: `http://127.0.0.1:${process.env.DOCS_PORT || 3002}/docs/:path*`
-      }
+        source: '/relay/static/:path*',
+        destination: 'https://eu-assets.i.posthog.com/static/:path*',
+      },
+      {
+        source: '/relay/array/:path*',
+        destination: 'https://eu-assets.i.posthog.com/array/:path*',
+      },
+      {
+        source: '/relay/:path*',
+        destination: 'https://eu.i.posthog.com/:path*',
+      },
+      // A /docs rewrite to 127.0.0.1:3002 used to sit here. Nothing serves
+      // docs on the dyno and nothing links to /docs, so it could only ever
+      // reach whatever else happened to bind that port. Docs live at
+      // docs.treemapper.app.
     ]
   }
 };

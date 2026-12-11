@@ -123,8 +123,19 @@ export const SiteMapView: React.FC<SiteMapViewProps> = ({ location, className = 
 
         // If markerInfo is provided, attach a popup
         if (markerInfo && (markerInfo.title || markerInfo.subtitle)) {
-          const popupHtml = `<div style="font-size:13px"><strong>${markerInfo.title || ''}</strong><div style="font-size:12px;color:#555">${markerInfo.subtitle || ''}</div></div>`;
-          const popup = new maplibregl.Popup({ offset: 15 }).setHTML(popupHtml);
+          // Built from DOM nodes with textContent, never setHTML: title and
+          // subtitle come from user-entered names, and setHTML would run any
+          // markup in them in the reviewer's session.
+          const content = document.createElement('div');
+          content.style.fontSize = '13px';
+          const title = document.createElement('strong');
+          title.textContent = markerInfo.title || '';
+          const subtitle = document.createElement('div');
+          subtitle.style.fontSize = '12px';
+          subtitle.style.color = '#555';
+          subtitle.textContent = markerInfo.subtitle || '';
+          content.append(title, subtitle);
+          const popup = new maplibregl.Popup({ offset: 15 }).setDOMContent(content);
           marker.setPopup(popup).togglePopup();
         }
       }

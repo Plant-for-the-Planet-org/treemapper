@@ -1,7 +1,6 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import React, { useState } from 'react'
 import { Colors, Typography } from 'src/utils/constants'
-import { scaleSize } from 'src/utils/constants/mixins'
 import { SampleTree } from 'src/types/interface/slice.interface'
 import WidthIcon from 'assets/images/svg/WidthIcon.svg'
 import HeightIcon from 'assets/images/svg/HeightIcon.svg'
@@ -24,6 +23,8 @@ import { convertMeasurements } from 'src/utils/constants/measurements'
 import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import { legacyCdnUrl, v3CdnUrl } from 'src/utils/cdnUrl'
 import FallbackImage from '../common/FallbackImage'
+import GuideTarget from 'src/components/guide/GuideTarget'
+import { GUIDE_TARGETS } from 'src/guide/guides'
 
 interface Props {
   sampleTress: SampleTree[]
@@ -42,6 +43,19 @@ const SampleTreePreviewList = (props: Props) => {
   const Country = country
   const { deleteSampleTreeIntervention } = useInterventionManagement()
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
+
+  // Only a tree that is alive and already uploaded carries a measure icon, so
+  // the walkthrough points at the first one that has it rather than at the
+  // first card. Only that row carries the target, so only one ring shows.
+  const tourTreeIndex = (() => {
+    for (let index = 0; index < sampleTress.length; index++) {
+      const tree = sampleTress[index]
+      if (tree.is_alive && tree.status === 'SYNCED') {
+        return index
+      }
+    }
+    return -1
+  })()
 
   const deleteTreeDetails = async (id: string) => {
     await deleteSampleTreeIntervention(id, interventionId)
@@ -67,6 +81,7 @@ const SampleTreePreviewList = (props: Props) => {
   const remeasurement = async (id: string) => {
     navigation.navigate("TreeRemeasurement", { interventionId: interventionId, treeId: id })
   }
+
   const isNonISUCountry: boolean = nonISUCountries.includes(Country);
 
 
@@ -96,11 +111,23 @@ const SampleTreePreviewList = (props: Props) => {
             }}>
               <BinIcon width={18} height={18} fill={Colors.TEXT_COLOR} />
             </TouchableOpacity> : null}
-            {(details.is_alive && details.status === 'SYNCED')? <TouchableOpacity style={styles.editWrapperIcon} onPress={() => {
-              remeasurement(details.tree_id)
-            }}>
-              <RemeasurementIcon width={30} height={30} fill={Colors.TEXT_COLOR} />
-            </TouchableOpacity> : null}
+            {(details.is_alive && details.status === 'SYNCED') ? (
+              i === tourTreeIndex ? (
+                <GuideTarget id={GUIDE_TARGETS.REMEASURE_TREE}>
+                  <TouchableOpacity style={styles.editWrapperIcon} onPress={() => {
+                    remeasurement(details.tree_id)
+                  }}>
+                    <RemeasurementIcon width={30} height={30} fill={Colors.TEXT_COLOR} />
+                  </TouchableOpacity>
+                </GuideTarget>
+              ) : (
+                <TouchableOpacity style={styles.editWrapperIcon} onPress={() => {
+                  remeasurement(details.tree_id)
+                }}>
+                  <RemeasurementIcon width={30} height={30} fill={Colors.TEXT_COLOR} />
+                </TouchableOpacity>
+              )
+            ) : null}
             {status !== 'INITIALIZED' ? <TouchableOpacity style={styles.editWrapperIcon} onPress={() => {
               viewTreeDetails(details.tree_id)
             }}>
@@ -185,7 +212,7 @@ const styles = StyleSheet.create({
   },
   header: {
     fontFamily: Typography.FONT_FAMILY_BOLD,
-    fontSize: scaleSize(18),
+    fontSize: Typography.FONT_SIZE_18,
     color: Colors.TEXT_COLOR,
     marginBottom: 5,
     width: '100%',
@@ -253,32 +280,32 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: Typography.FONT_FAMILY_REGULAR,
-    fontSize: scaleSize(14),
+    fontSize: Typography.FONT_SIZE_14,
     color: Colors.TEXT_LIGHT,
     marginLeft: 20,
   },
   valueLabel: {
     fontFamily: Typography.FONT_FAMILY_REGULAR,
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: Colors.TEXT_COLOR,
     marginLeft: 20,
   },
   speciesName: {
     fontFamily: Typography.FONT_FAMILY_ITALIC,
-    fontSize: 14,
+    fontSize: Typography.FONT_SIZE_14,
     color: Colors.TEXT_COLOR,
     marginLeft: 20,
   },
   iconTitle: {
     fontFamily: Typography.FONT_FAMILY_REGULAR,
-    fontSize: scaleSize(13),
+    fontSize: Typography.FONT_SIZE_13,
     color: Colors.TEXT_LIGHT,
     marginLeft: 20,
     marginBottom: 5,
   },
   iconLabel: {
     fontFamily: Typography.FONT_FAMILY_REGULAR,
-    fontSize: scaleSize(16),
+    fontSize: Typography.FONT_SIZE_16,
     color: Colors.TEXT_COLOR,
   },
   deleteWrapper: {

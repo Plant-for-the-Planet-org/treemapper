@@ -17,6 +17,7 @@ import {
   buildUniversalLoginAuthorizeUrl,
 } from '@/lib/auth/auth0-config';
 import { getSafeRedirectPath } from '@/lib/utils/auth';
+import { track } from '@/lib/analytics/client';
 
 
 export default function LoginContent() {
@@ -96,10 +97,12 @@ export default function LoginContent() {
   }, []);
 
   const handlePlayStore = useCallback(() => {
+    track('get_app_clicked', { store: 'google_play', source: 'login' });
     window.open('https://play.google.com/store/apps/details?id=org.pftp.treemapper', '_blank', 'noopener,noreferrer');
   }, []);
 
   const handleAppStore = useCallback(() => {
+    track('get_app_clicked', { store: 'app_store', source: 'login' });
     window.open('https://apps.apple.com/in/app/treemapper/id1524353784', '_blank', 'noopener,noreferrer');
   }, []);
 

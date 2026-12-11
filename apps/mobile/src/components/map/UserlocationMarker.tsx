@@ -10,12 +10,23 @@ interface Props {
   stopAutoFocus?: boolean
   low?: boolean
   high?: boolean
+  // Fires on every press, next to the fix request. A screen that has stopped
+  // reacting to every GPS tick needs this to tell a deliberate re-centre from
+  // the ~1 Hz fixes the shared watch delivers anyway: the dispatched fix looks
+  // identical in both cases.
+  onLocate?: () => void
+  // The map is following the user. Shown on the button so the person can see
+  // that a pan has turned it off and one press turns it back on.
+  active?: boolean
 }
 const windowWidth = Dimensions.get('window').width;
 
 const UserlocationMarker = (props: Props) => {
-  const { stopAutoFocus, low, high } = props
-  const { userCurrentLocation } = useLocationPermission()
+  const { stopAutoFocus, low, high, onLocate, active } = props
+  // This marker is rendered on every screen that captures or shows a position,
+  // so holding the shared watch here keeps the fix converging (and the accuracy
+  // readout live) exactly where it matters, without tracking in the background.
+  const { userCurrentLocation } = useLocationPermission({ track: true })
 
 
   useEffect(() => {
@@ -24,10 +35,19 @@ const UserlocationMarker = (props: Props) => {
     }
   }, [stopAutoFocus])
 
+  const handlePress = () => {
+    onLocate?.()
+    userCurrentLocation()
+  }
+
   const isHigh = high ? windowWidth / 2.2 : windowWidth / 2.8
   return (
-    <TouchableOpacity style={[styles.container, { bottom: low ? windowWidth / 2.4 : isHigh }]} onPress={userCurrentLocation}>
-      <UserLocationIcon width={SCALE_20} height={SCALE_20} onPress={userCurrentLocation} />
+    <TouchableOpacity
+      style={[styles.container, active && styles.active, { bottom: low ? windowWidth / 2.4 : isHigh }]}
+      onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active }}>
+      <UserLocationIcon width={SCALE_20} height={SCALE_20} onPress={handlePress} />
     </TouchableOpacity>
   )
 }
@@ -47,5 +67,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: Colors.WHITE,
 
+  },
+  active: {
+    backgroundColor: '#E5F2ED',
+    borderWidth: 2,
+    borderColor: Colors.NEW_PRIMARY,
   },
 })

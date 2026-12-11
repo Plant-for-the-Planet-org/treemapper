@@ -6,6 +6,13 @@ import { toast } from 'react-toastify';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useToken } from '@/context/useTokenContext';
+import { track } from '@/lib/analytics/client';
+
+// Both invite status endpoints return the role the invite grants.
+const invitedRole = (data: unknown): string | null => {
+  const role = (data as { role?: unknown } | null)?.role;
+  return typeof role === 'string' ? role : null;
+};
 
 export default function ProjectInviteModal() {
   const searchParams = useSearchParams();
@@ -65,6 +72,7 @@ export default function ProjectInviteModal() {
         token: projectInviteId
       });
       if (response && response.statusCode === 200) {
+        track('invite_accepted', { role: invitedRole(inviteData), via: 'email' });
         toast.success('Project invite accepted successfully. Redirecting to project dashboard...');
         setTimeout(() => {
           setLoading(false);
@@ -96,6 +104,7 @@ export default function ProjectInviteModal() {
         token: projectInviteId
       });
       if (response && response.statusCode === 200) {
+        track('invite_accepted', { role: invitedRole(inviteData), via: 'link' });
         toast.success('Project invite accepted successfully. Redirecting to project dashboard...');
         setTimeout(() => {
           setLoading(false);

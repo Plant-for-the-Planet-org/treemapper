@@ -16,7 +16,7 @@
     "clean:cache": "rm -rf apps/web/.next apps/server/dist .turbo/cache && find . -name '*.tsbuildinfo' -not -path '*/node_modules/*' -delete",
     "clean:deep": "rm -rf node_modules && find . -name 'node_modules' -type d -prune -exec rm -rf '{}' + && find . -name '.next' -type d -prune -exec rm -rf '{}' + && find . -name 'dist' -type d -prune -exec rm -rf '{}' + && find . -name '.turbo' -type d -prune -exec rm -rf '{}' + && find . -name 'build' -type d -prune -exec rm -rf '{}' +",
     "heroku-postbuild": "node scripts/check-pinned-deps.js && yarn install --frozen-lockfile && turbo build --filter=web && turbo build --filter=server",
-    "start": "concurrently \"cd apps/web && PORT=$PORT yarn start\" \"cd apps/server && PORT=3001 yarn start:prod\"",
+    "start": "concurrently --kill-others \"cd apps/web && PORT=$PORT yarn start\" \"cd apps/server && PORT=3001 exec node --max-old-space-size=${SERVER_MAX_OLD_SPACE_MB:-256} dist/src/main\"",
     "start:web": "cd apps/web && PORT=$PORT yarn start",
     "start:server": "cd apps/server && PORT=${SERVER_PORT:-3001} yarn start:prod",
     "type-check": "turbo type-check",
@@ -65,6 +65,7 @@
     "nanoid": "3.3.17",
     "shell-quote": "1.9.0",
     "js-yaml": "4.3.1",
+    "undici": "6.29.1",
     "@typescript-eslint/eslint-plugin/minimatch": "9.0.9",
     "@typescript-eslint/parser/minimatch": "9.0.9",
     "@typescript-eslint/type-utils/minimatch": "9.0.9",
@@ -73,6 +74,8 @@
     "@typescript-eslint/typescript-estree/minimatch/brace-expansion": "5.0.9",
     "@expo/fingerprint/minimatch/brace-expansion": "5.0.9",
     "@ts-morph/common/minimatch/brace-expansion": "5.0.9",
-    "glob/minimatch/brace-expansion": "5.0.9"
+    "glob/minimatch/brace-expansion": "5.0.9",
+    "@posthog/browser-common": "0.15.5",
+    "@firebase/database-compat": "2.1.7"
   }
 }

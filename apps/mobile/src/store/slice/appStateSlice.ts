@@ -1,6 +1,8 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
-import { AppInitialState } from 'src/types/interface/slice.interface'
+import { AnalyticsConsent, AppInitialState } from 'src/types/interface/slice.interface'
+import { AppMode } from 'src/types/type/app.type'
+import { defaultRatingState, localDayKey } from 'src/utils/helpers/appHelper/appRating'
 
 const initialState: AppInitialState = {
   isLoggedIn: false,
@@ -20,6 +22,10 @@ const initialState: AppInitialState = {
   imageSize: 0,
   refetchProject: '',
   userProjectSpecies: [],
+  seenTours: {},
+  analyticsConsent: 'unset',
+  rating: { ...defaultRatingState },
+  appModeOverride: null,
 }
 
 const appStateSlice = createSlice({
@@ -40,8 +46,13 @@ const appStateSlice = createSlice({
     ) {
       state.accessToken = action.payload.accessToken
       state.expiringAt = action.payload.expiringAt
-      state.idToken = action.payload.idToken
-      state.refreshToken = action.payload.refreshToken
+      // The refresh token and id token stay in the Auth0 SDK's native secure
+      // store (Keychain / Keystore). Nothing here reads them, and this slice is
+      // persisted to AsyncStorage, which is plain text on the device and is
+      // included in Android backups. A refresh token there is a long-lived
+      // login anyone with the file can use.
+      state.idToken = ''
+      state.refreshToken = ''
     },
     updateSpeciesSyncStatus(state, action: PayloadAction<boolean>) {
       state.speciesSync = action.payload
@@ -59,7 +70,6 @@ const appStateSlice = createSlice({
       state.userSpecies = action.payload
     },
     updateUserPojectSpecies(state, action: PayloadAction<IScientificSpecies[]>) {
-      console.log('Updating user project species in state with', action.payload, 'species')
       state.userProjectSpecies = action.payload
     },
     updateLastSyncData(state, action: PayloadAction<number>) {
@@ -87,12 +97,51 @@ const appStateSlice = createSlice({
     clearImageSize(state) {
       state.imageSize = 0
     },
+    // Tours are a device-level "has this hardware seen it" concept, not an
+    // account one, so they survive logoutAppUser below like speciesSync does.
+    markTourSeen(state, action: PayloadAction<string>) {
+      state.seenTours[action.payload] = true
+    },
+    // Consent is a device-level choice made before sign-in, so like seenTours
+    // it survives logoutAppUser. The sidebar lets anyone change it.
+    setAnalyticsConsent(state, action: PayloadAction<AnalyticsConsent>) {
+      state.analyticsConsent = action.payload
+    },
+    // Records a "happy moment": a finished save. AppRatingGate watches this
+    // count and asks for a review right after it rises, if one is due.
+    registerRatingEvent(state) {
+      // Older installs rehydrate without `rating`, or without the newer
+      // fields; heal it in place.
+      state.rating = { ...defaultRatingState, ...state.rating }
+      state.rating.eventCount += 1
+    },
+    // The app was opened (cold start or back to the foreground). Counts each
+    // calendar day once. `now` comes in so the reducer stays pure.
+    markRatingActiveDay(state, action: PayloadAction<number>) {
+      const now = action.payload
+      state.rating = { ...defaultRatingState, ...state.rating }
+      if (state.rating.firstSeenAt === 0) state.rating.firstSeenAt = now
+      const day = localDayKey(now)
+      if (state.rating.lastActiveDay !== day) {
+        state.rating.lastActiveDay = day
+        state.rating.activeDays += 1
+      }
+    },
+    // The review card was requested; stamp the time so we do not ask too soon.
+    markRatingAsked(state, action: PayloadAction<number>) {
+      state.rating = { ...defaultRatingState, ...state.rating }
+      state.rating.lastAskedAt = action.payload
+    },
+    // null hands the choice back to the project default.
+    setAppModeOverride(state, action: PayloadAction<AppMode | null>) {
+      state.appModeOverride = action.payload
+    },
     logoutAppUser(state) {
-      return { ...initialState, speciesSync: true, speciesLocalURL: state.speciesLocalURL , lastServerInterventionpage: ''}
+      return { ...initialState, speciesSync: true, speciesLocalURL: state.speciesLocalURL, lastServerInterventionpage: '', seenTours: state.seenTours, analyticsConsent: state.analyticsConsent, rating: state.rating, appModeOverride: state.appModeOverride ?? null }
     },
   },
 })
 
-export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies } = appStateSlice.actions
+export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride } = appStateSlice.actions
 
 export default appStateSlice.reducer

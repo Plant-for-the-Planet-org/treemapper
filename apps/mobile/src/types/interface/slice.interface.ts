@@ -1,4 +1,5 @@
-import { FIX_REQUIRED, HISTORY_STATUS, INTERVENTION_FILTER, INTERVENTION_STATUS, INTERVENTION_TYPE, LAST_SCREEN, LOG_LEVELS, LOG_TYPES, MAP_BOUNDS, MAP_VIEW, OBSERVATION_TYPE, PLOT_COMPLEXITY, PLOT_PLANT, PLOT_PLANT_STATUS, PLOT_SHAPE, PLOT_TYPE } from '../type/app.type'
+import { LocationProvenance } from 'src/gps/provenance'
+import { AppMode, FIX_REQUIRED, HISTORY_STATUS, INTERVENTION_FILTER, INTERVENTION_STATUS, INTERVENTION_TYPE, LAST_SCREEN, LOG_LEVELS, LOG_TYPES, MAP_BOUNDS, MAP_VIEW, OBSERVATION_TYPE, PLOT_COMPLEXITY, PLOT_PLANT, PLOT_PLANT_STATUS, PLOT_SHAPE, PLOT_TYPE } from '../type/app.type'
 import { IScientificSpecies } from './app.interface'
 import { FormElement, MainForm } from './form.interface'
 
@@ -21,6 +22,38 @@ export interface AppInitialState {
   refetchProject: string,
   imageSize: number,
   userProjectSpecies: IScientificSpecies[]
+  seenTours: Record<string, boolean>
+  // Whether the person lets us tie analytics to their account. 'unset' until
+  // they answer the first-launch prompt. Anonymous analytics run either way.
+  analyticsConsent: AnalyticsConsent
+  // Drives when the store's own review card is requested. Device-level, so it
+  // survives logout like seenTours and analyticsConsent do.
+  rating: AppRatingState
+  // The person's own Simple/Full choice. null means "use the project default".
+  // Device-level, so it survives logout like seenTours does.
+  appModeOverride: AppMode | null
+}
+
+export type AnalyticsConsent = 'unset' | 'granted' | 'denied'
+
+export interface AppRatingState {
+  // Count of "happy moments" (an intervention saved, a tree remeasured).
+  eventCount: number
+  // Epoch ms the review card was last requested. 0 = never. The store decides
+  // whether the card really showed and never tells us.
+  lastAskedAt: number
+  // Epoch ms of the first launch that recorded activity. 0 = not yet. Installs
+  // from before this field start counting from their first launch after it.
+  firstSeenAt: number
+  // Number of different calendar days the app was opened.
+  activeDays: number
+  // Local day key (YYYY-MM-DD) of the last counted day, so one day counts once.
+  lastActiveDay: string
+  // Set only by the retired "Enjoying TreeMapper?" pre-prompt: the person was
+  // sent to the store, or said they were not enjoying the app. Nothing writes
+  // these any more, but an old install that has one set is never asked again.
+  hasRated: boolean
+  dontAskAgain: boolean
 }
 
 export interface SyncSlice {
@@ -44,6 +77,19 @@ export interface SyncInfoData {
   id: string,
   error: string
 }
+// The project a new user may join through their email domain, as returned by
+// GET /domain-join/match. The server decides who qualifies.
+export interface DomainJoinMatch {
+  projectUid: string
+  projectName: string
+  projectImage: string | null
+  projectDescription: string | null
+  workspaceUid: string
+  workspaceName: string
+  domain: string
+  memberCount: number
+}
+
 export interface TempStateSlice {
   webAuthLoading: boolean
   synData: SyncInfoData[]
@@ -54,6 +100,12 @@ export interface TempStateSlice {
   handledInviteIds: string[],
   speciesUpdatedAt: number
   refreshProject: string
+  // True when the last successful project fetch held no project other than
+  // the user's personal one (the app makes that one on its own while syncing
+  // unassigned data). Domain join checks for an offer only then.
+  noTeamProjects: boolean
+  domainJoinMatch: DomainJoinMatch | null
+  domainJoinVisible: boolean
 }
 
 export interface OldSampleTree {
@@ -178,14 +230,33 @@ export interface ProjectStateSlice {
     siteName: string
     siteId: string
   }
+  // Default view per project id, as set by the project admin on the dashboard.
+  // Filled from the project list; a project missing here has no default yet.
+  projectAppModes: Record<string, AppMode>
 }
 
 export type LocationPermissionStatus = 'undetermined' | 'granted' | 'denied'
 
+// iOS 14+ and Android 12+ let the user grant approximate location while still
+// reporting the permission as granted. 'reduced' caps accuracy at roughly
+// 1-5 km whatever we ask the location manager for.
+export type LocationAccuracyAuthorization = 'full' | 'reduced' | 'unknown'
+
 export interface GpsSliceInitialState {
+  // GeoJSON order: [longitude, latitude].
   user_location: number[],
   accuracy: number,
   permission_status: LocationPermissionStatus
+  accuracy_authorization: LocationAccuracyAuthorization
+  services_enabled: boolean
+  // Epoch ms of the fix currently in the store, null when we have none.
+  last_fix_at: number | null
+  // Android only. iOS never reports which providers CoreLocation is using, so
+  // both stay true there rather than pretending we looked.
+  gps_provider_available: boolean
+  network_provider_available: boolean
+  // Android only: the current fix came from a mock location provider.
+  is_mocked: boolean
 }
 
 export interface TakePictureInitialState {
@@ -314,6 +385,10 @@ export interface SampleTreeSlice {
   sample_tree_count: number
   boundary: Array<number[]>
   coordinates: Array<number[]>
+  // How `coordinates` was taken, set with it on the location screen and read
+  // when the tree is saved. Absent for a single tree, whose record lives on
+  // the intervention instead.
+  location_fix?: LocationProvenance | null
   image_url: string
   current_species: PlantedSpecies,
   form_id: string
@@ -410,6 +485,7 @@ export interface InterventionData {
   remeasurement_required: boolean
   next_measurement_date: number
   fix_required: FIX_REQUIRED
+  fix_reason?: string
   is_legacy?: boolean
   last_edited?: number
 }
@@ -445,9 +521,18 @@ export interface PlotGroups {
   date_created: number
   details_updated_at: number
   plots: MonitoringPlot[]
+  /** Project the group lives under. Empty on groups created before v29. */
+  project_id: string
+  project_name: string
+  /** SYNCED | NOT_SYNCED (members drifted offline) | LOCAL_ONLY (pre-v29) */
+  sync_status: 'SYNCED' | 'NOT_SYNCED' | 'LOCAL_ONLY'
 }
 
 export interface MonitoringPlot {
+  /** "NO" when the plot can upload; anything else quarantines it until edited. */
+  fix_required: FIX_REQUIRED
+  /** Why it is stuck, in words the user can act on. Empty when nothing is wrong. */
+  fix_reason: string
   plot_id: string
   complexity: PLOT_COMPLEXITY
   shape: PLOT_SHAPE

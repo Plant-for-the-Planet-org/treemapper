@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Smartphone, Wifi, BellRing, RefreshCw, Send, LayoutGrid, ListFilter,
-  ArrowUpCircle, RefreshCcwDot, TriangleAlert, AlertCircle,
+  ArrowUpCircle, RefreshCcwDot, TriangleAlert, AlertCircle, Wrench, FileClock,
 } from 'lucide-react'
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts'
 import { getProjectDevices } from '@shared-core/fetchApi/api.fetch'
@@ -30,12 +30,20 @@ const BRAND = '#007A49'
 const EMPTY_STATS: FleetStats = {
   total: 0, online: 0, notificationsEnabled: 0, inactive: 0,
   ios: 0, android: 0, needsUpdate: 0, pendingSync: 0,
+  draftsPending: 0, fixRequired: 0,
 }
 
 // A device is worth flagging when its storage is nearly full or it is sitting on
 // a lot of unuploaded work. Ordered by how much the user can do about it.
 const STORAGE_WARN_PCT = 85
 const PENDING_WARN_COUNT = 10
+// Drafts are normal in small numbers -- a capture half done over lunch is not
+// a problem. A pile of them means work nobody will ever see.
+const DRAFT_WARN_COUNT = 5
+
+// How many flagged devices the card lists before it stops. The count beside the
+// heading is the real total, not this.
+const ATTENTION_VISIBLE = 6
 
 const StatCard = ({
   title, value, subtitle, icon: Icon, loading,
@@ -65,7 +73,9 @@ const StatCard = ({
 const DeviceManagement = () => {
   const [devices, setDevices] = useState<Device[]>([])
   const [stats, setStats] = useState<FleetStats>(EMPTY_STATS)
-  const [latestAppBuild, setLatestAppBuild] = useState<number | null>(null)
+  // latestAppBuild is in the response but not held here: nothing on this screen
+  // compares builds any more. Each device carries the server's own needsUpdate,
+  // and latestAppVersion is what the badges actually say.
   const [latestAppVersion, setLatestAppVersion] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -92,7 +102,6 @@ const DeviceManagement = () => {
 
       setDevices(data.devices || [])
       setStats(data.stats || EMPTY_STATS)
-      setLatestAppBuild(data.latestAppBuild ?? null)
       setLatestAppVersion(data.latestAppVersion ?? null)
       // Keep the current selection if it still exists, else fall back to the
       // first device so the fleet pane is never blank on open.
@@ -112,29 +121,45 @@ const DeviceManagement = () => {
     loadFleet()
   }, [loadFleet])
 
-  const versions = useMemo(
-    () => appVersionDistribution(devices, latestAppBuild),
-    [devices, latestAppBuild],
-  )
+  const versions = useMemo(() => appVersionDistribution(devices), [devices])
 
   const attention = useMemo(() => devices
     .map(d => {
+      // Quarantined records come first: they are the only entry here that
+      // cannot clear itself, however good the connection gets.
+      if ((d.syncSnapshot?.fixRequired ?? 0) > 0)
+        return { d, reason: `${d.syncSnapshot?.fixRequired} to fix`, icon: Wrench, cls: 'text-red-600' }
       if (d.needsUpdate)
         return { d, reason: 'Outdated app', icon: ArrowUpCircle, cls: 'text-blue-600' }
       if ((d.pendingInterventions ?? 0) >= PENDING_WARN_COUNT)
         return { d, reason: `${d.pendingInterventions} unsynced`, icon: RefreshCcwDot, cls: 'text-amber-600' }
+      if ((d.syncSnapshot?.drafts ?? 0) >= DRAFT_WARN_COUNT)
+        return { d, reason: `${d.syncSnapshot?.drafts} unfinished`, icon: FileClock, cls: 'text-amber-600' }
       if ((d.storageUsedPct ?? 0) >= STORAGE_WARN_PCT)
         return { d, reason: `Storage ${d.storageUsedPct}%`, icon: TriangleAlert, cls: 'text-amber-600' }
       return null
     })
-    .filter(Boolean)
-    .slice(0, 6) as { d: Device; reason: string; icon: React.ElementType; cls: string }[],
+    .filter(Boolean) as { d: Device; reason: string; icon: React.ElementType; cls: string }[],
   [devices])
 
-  const platformData = [
-    { name: 'iOS', value: stats.ios, fill: BRAND },
-    { name: 'Android', value: stats.android, fill: '#7BC47F' },
-  ]
+  // Sliced for display only. Counting the sliced list said "6 devices" however
+  // many actually needed attention.
+  const attentionShown = useMemo(
+    () => attention.slice(0, ATTENTION_VISIBLE),
+    [attention],
+  )
+
+  // A device whose OS the server could not place is stored as null, so iOS plus
+  // Android can come to less than the total printed in the middle of the ring.
+  // The "Other" slice keeps the two agreeing.
+  const platformData = useMemo(() => {
+    const other = Math.max(0, stats.total - stats.ios - stats.android)
+    return [
+      { name: 'iOS', value: stats.ios, fill: BRAND },
+      { name: 'Android', value: stats.android, fill: '#7BC47F' },
+      ...(other > 0 ? [{ name: 'Other', value: other, fill: '#CBD5E1' }] : []),
+    ]
+  }, [stats])
 
   const openCompose = (p: ComposePrefill) => {
     setPrefill(p)
@@ -200,7 +225,11 @@ const DeviceManagement = () => {
 
         {/* OVERVIEW */}
         <TabsContent value="overview" className="min-h-0 overflow-y-auto space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* Three sync cards, not one total. "Pending sync" still means work
+              that a connection clears on its own, which is what the nudge
+              button acts on. The other two need the person holding the phone,
+              so merging them would make the headline unactionable. */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
             <StatCard title="Devices total" value={stats.total} loading={loading}
               subtitle={`${stats.ios} iOS · ${stats.android} Android`} icon={Smartphone} />
             <StatCard title="Online now" value={stats.online} loading={loading}
@@ -209,6 +238,10 @@ const DeviceManagement = () => {
               subtitle="Notifications enabled" icon={BellRing} />
             <StatCard title="Pending sync" value={stats.pendingSync} loading={loading}
               subtitle="Interventions queued" icon={RefreshCcwDot} />
+            <StatCard title="Needs fixing" value={stats.fixRequired} loading={loading}
+              subtitle="Rejected, waiting on an edit" icon={Wrench} />
+            <StatCard title="Drafts" value={stats.draftsPending} loading={loading}
+              subtitle="Started, never finished" icon={FileClock} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
@@ -322,7 +355,7 @@ const DeviceManagement = () => {
               <p className="text-sm text-gray-500 py-4 text-center">Everything looks healthy.</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {attention.map(({ d, reason, icon: Icon, cls }) => (
+                {attentionShown.map(({ d, reason, icon: Icon, cls }) => (
                   <button
                     key={d.uid}
                     onClick={() => goToDevice(d.uid)}
@@ -342,6 +375,14 @@ const DeviceManagement = () => {
                   </button>
                 ))}
               </div>
+            )}
+            {!loading && attention.length > attentionShown.length && (
+              <button
+                onClick={() => setTab('fleet')}
+                className="text-xs text-[#007A49] font-medium hover:underline mt-2"
+              >
+                Showing {attentionShown.length} of {attention.length}. See all in Fleet.
+              </button>
             )}
           </div>
         </TabsContent>
