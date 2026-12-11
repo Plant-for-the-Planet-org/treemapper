@@ -52,6 +52,13 @@ test('a deep link opens that project, not the main one', async ({
       new URL(res.url()).pathname ===
       `${API_PREFIX}projects/${linkedProject.uid}`,
   )
+  // The sidebar shows the project list the page loads itself, so its
+  // expected names come from that reply, not from the read above.
+  const pageProjectsResponse = page.waitForResponse(
+    res =>
+      res.request().method() === 'GET' &&
+      new URL(res.url()).pathname === `${API_PREFIX}projects`,
+  )
 
   await page.goto(`/project/${linkedProject.uid}/settings`)
 
@@ -75,20 +82,37 @@ test('a deep link opens that project, not the main one', async ({
     linkedProjectDetail.slug,
   )
 
+  const listResponse = await pageProjectsResponse
+  expect(listResponse.status(), 'The page could load its projects').toBe(200)
+  const listBody = (await listResponse.json()) as {
+    statusCode: number
+    data: { projects: ProjectWithUserRoleI[] }
+  }
+  expect(listBody.statusCode, 'The projects response envelope says 200').toBe(
+    200,
+  )
+  const sidebarProject = listBody.data.projects.find(
+    p => p.uid === linkedProject.uid,
+  )
+  expect(
+    sidebarProject,
+    "The linked project is in the page's project list",
+  ).toBeTruthy()
+
   // The sidebar switcher agrees: the project and its workspace.
   const sidebar = page.locator('[data-slot="sidebar"]')
   await expect(
-    sidebar.getByText(linkedProject.name, { exact: true }),
+    sidebar.getByText(sidebarProject!.name, { exact: true }),
   ).toBeVisible()
   await expect(
-    sidebar.getByText(linkedProject.workspace.name, { exact: true }),
+    sidebar.getByText(sidebarProject!.workspace.name, { exact: true }),
   ).toBeVisible()
   // The role is not in the switcher. It sits in the user footer, under the
   // user name, and only shows while the sidebar is expanded.
   await expect(
     sidebar
       .locator('[data-slot="sidebar-footer"]')
-      .getByText(linkedProject.userRole, { exact: true }),
+      .getByText(sidebarProject!.userRole, { exact: true }),
   ).toBeVisible()
   // Check the field again now that the sidebar has settled: a late win for
   // the main project would have flipped it after the first check.
