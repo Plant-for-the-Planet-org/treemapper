@@ -15,6 +15,7 @@ committing.
 GitHub, not for an internal wiki.
 
 Do **not** record:
+
 - Things obvious from reading the code
 - Temporary task state (use plans/tasks instead)
 - Secrets, env values, or credentials
@@ -121,7 +122,7 @@ tree_record**:
   `approvalSettings` jsonb gates interventions per **source**
   (`web` / `bulk` / `mobile`; `migration` is never gated) and sites by one
   toggle. Anything gated gets a `reviewStatus`, and everything user-facing
-  filters on *published* = `reviewStatus IS NULL OR 'approved'`
+  filters on _published_ = `reviewStatus IS NULL OR 'approved'`
   (`publishedInterventionFilter` / `publishedSiteFilter` in
   `approval-board/approval.util.ts`). `review_thread` / `review_comment` carry
   the conversation.
@@ -227,7 +228,7 @@ Cloudflare in front for a real ceiling.
 
 Run from repo root unless noted. **Run `nvm use` first** (`.nvmrc` says 22):
 the root and `apps/server` manifests pin `engines.node` to 22.x, and yarn 1
-refuses *every* script under a newer Node with "The engine node is
+refuses _every_ script under a newer Node with "The engine node is
 incompatible". See the engines gotcha below for the no-nvm workaround.
 
 ```bash
@@ -254,6 +255,13 @@ workspace defines a `type-check` script, so turbo reports four
 `<NONEXISTENT>` tasks and exits 0. Use `npx tsc --noEmit` in the workspace you
 touched. `apps/web` also sets `typescript.ignoreBuildErrors: true`, so
 `next build` does not check types either.
+
+## E2E tests (Playwright)
+
+Playwright tests for the web app live in `apps/web/e2e/`. Before you write,
+change, fix or run them, or edit `apps/web/playwright.config.ts`, read
+`apps/web/e2e/CLAUDE.md` and follow it. It holds the E2E rules; do not
+repeat them here.
 
 ## Conventions
 
@@ -357,10 +365,10 @@ auto-upgrades anything.
 - **Mobile sharing only works from the cache dir.** `react-native-share` 12.x
   dropped the catch-all `<root-path>` from its FileProvider config
   (`share_download_paths.xml`), leaving only `cache-path` as a usable root on
-  Android. A `data:` base64 url lands in the *external* cache dir, and the
+  Android. A `data:` base64 url lands in the _external_ cache dir, and the
   document dir has no root at all, so in both cases `ShareFile.getURI()`
   returns null and `ClipData.newUri` throws `Uri.getScheme() on a null object
-  reference`. iOS is unaffected, so this looks Android-only. Write the file to
+reference`. iOS is unaffected, so this looks Android-only. Write the file to
   `Paths.cache` and share `file.uri`. Use `shareJSONFile` in
   `src/utils/helpers/fileManagementHelper.ts`. Never pass `'data:...'` to
   `Share.open`.
@@ -375,7 +383,7 @@ auto-upgrades anything.
 
 - **A stale autolinking cache breaks the Android build after a package
   rename.** If `:app:compileDebugJavaWithJavac` fails with `package
-  com.<something> does not exist` pointing at the generated
+com.<something> does not exist` pointing at the generated
   `ReactNativeApplicationEntryPoint.java`, the culprit is
   `apps/mobile/android/build/generated/autolinking/autolinking.json`. RNGP's
   `GenerateEntryPointTask` stamps `project.android.packageName` from that file
@@ -387,7 +395,7 @@ auto-upgrades anything.
   change (their SHAs sit next to it), and the Android namespace is not an input.
   `expo prebuild --clean` does not help, because the bad file is rewritten
   during prebuild. Fix with `rm -rf android/build/generated/autolinking
-  android/app/build/generated/autolinking`, then rebuild.
+android/app/build/generated/autolinking`, then rebuild.
 - **iOS needs the UIScene life cycle, and SDK 55 ships none of its own.** An
   app built against the iOS 27 SDK that still drives its window from
   `UIApplicationDelegate` alone is killed by UIKit as the first scene connects:
@@ -428,7 +436,7 @@ auto-upgrades anything.
   every script in either -- so `yarn build`, `yarn web:dev`, `yarn lint` and
   `yarn check:pins` at the root fail too, not just the server ones. Best fix is
   `nvm use` (`.nvmrc` says 22). Otherwise call the tool directly: `npx turbo
-  <task>`, `npx jest`, `npx tsc --noEmit`,
+<task>`, `npx jest`, `npx tsc --noEmit`,
   `npx drizzle-kit generate|migrate`, `npx nest start`. `npm run` works in
   `apps/web` and `apps/mobile` because neither declares `engines`.
 - `drizzle.config.ts` reads `DATABASE_URL` (not the `DB_*` vars), and in this
@@ -447,7 +455,7 @@ auto-upgrades anything.
   count on a file you just edited does not mean you introduced it: compare
   against a neighbouring file first. Do **not** `--fix` a file you only partly
   changed (it reformats the whole thing and buries the real diff), and note
-  that `apps/server`'s own `yarn lint` *is* `eslint --fix`. The root
+  that `apps/server`'s own `yarn lint` _is_ `eslint --fix`. The root
   `yarn format` would strip semicolons across server and web in one sweep.
   `apps/web` eslint extends only the Next presets, no prettier plugin, so web
   lint is clean.
@@ -530,7 +538,7 @@ it is genuinely closed.
   behaviour, so decide the intended values rather than just correcting the
   comments.
 - **`geometryWithGeoJSON` cannot serialise a geometry on its own**
-  (`schema/index.ts`). Its `toDriver` returns the *string*
+  (`schema/index.ts`). Its `toDriver` returns the _string_
   `ST_GeomFromGeoJSON('...')`, which drizzle binds as a parameter, not as SQL.
   Nothing is broken today because every write goes through an explicit `sql`
   fragment in the services, but the custom type reads as if it works.
@@ -602,7 +610,7 @@ a preview can reach data.
 
 **Grey photo tiles in a local preview are usually not a bug.** `cdnUrl`
 builds `<NEXT_PUBLIC_CDN_BASE>/<NEXT_PUBLIC_MODE>/<folder>/<file>`, and the
-upload path uses the *uploading* server's `MODE`. Records created through a
+upload path uses the _uploading_ server's `MODE`. Records created through a
 deployed app live under `production/`, while a local `.env` usually says
 `development`, so their photos 404 and `BlockImage` leaves the placeholder.
 Check by requesting the same file under both folders. Switching the local mode
@@ -787,7 +795,7 @@ any new copy.
   names follow the looser `PUBLIC_PAGE_FIELD_PHOTO_FILENAME` (migrated
   records use older naming); `project` uploads keep the strict rule. The
   folder decides the rule, so the DTO uses one custom validator over the pick:
-  `@ValidateIf` would switch off *every* validator on the property, not just
+  `@ValidateIf` would switch off _every_ validator on the property, not just
   one.
 - **Do not run a bounded-repeat regex over a large table in Postgres.**
   `image ~* '...{0,200}...'` on the ~45k-row `tree` table cost ~2s per call
@@ -864,7 +872,7 @@ theme's own. Three rules hold it together:
 
 - **An override, never a copy.** A project that has arranged nothing stores
   nothing and keeps following its theme as the theme improves. Saving an
-  arrangement that happens to match the theme *clears* the override rather than
+  arrangement that happens to match the theme _clears_ the override rather than
   pinning today's version of it (`matchesDefault` in `layout.ts`).
 - **Per theme.** A block's variant is a theme decision (`numbers` is `display`
   in Story and `rules` in Report) and Full splits its blocks across two
@@ -890,7 +898,7 @@ Two blocks exist for arranging rather than for any theme default: `timeline`
 (the quarterly chart, which the Work block still shows inline in its `split`
 variant through a shared `TimelineChart`, so there is one copy of it) and
 `text`, the only block whose words a person types. That text is plain, rendered
-as text nodes, length-capped by the server, and travels *inside* the layout, so
+as text nodes, length-capped by the server, and travels _inside_ the layout, so
 there is no second place page copy can live.
 
 **Previewing without the backend**: set `PUBLIC_PAGE_SAMPLE=true` with
@@ -955,7 +963,7 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   `NO_NETWORK`. Logging out in the field is the worst case: the user needs
   signal for a browser sign-in before they can capture again.
 - Navigation is one big `createNativeStackNavigator` (`src/navigation/
-  RootNavigator.tsx`, ~60 screens) over a bottom-tab home. Deep links come in
+RootNavigator.tsx`, ~60 screens) over a bottom-tab home. Deep links come in
   through `applinks:treemapper.app` / `dev.treemapper.app`.
 - **Additional Data is retired; Forms replaced it.** The on-device form builder
   (sidebar "Additional Data", its metadata key/value tab, and the JSON
@@ -980,7 +988,7 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   write is the ordinary `POST /projects/:uid/forms` the dashboard uses, so
   there is no migration endpoint and the usual owner/admin-or-`manage_form`
   rule applies; the form is created **published**. `utils/helpers/formHelper/
-  legacyFormConverter.ts` does the mapping and is lossy on purpose: `HEADING`
+legacyFormConverter.ts` does the mapping and is lossy on purpose: `HEADING`
   becomes a section boundary, `GAP` has no target and is dropped, `YES_NO`
   becomes a two-option radio, and the old `key` is gone because a form answer
   is now keyed by `slugifyLabel(field.label)`. It returns every dropped element
@@ -1077,7 +1085,7 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   to the walked boundary. `src/gps/constants.ts` holds the limits the tile, the
   warnings, the track filter and averaging all read (green under 10 m, poor at
   30 m). Things that are easy to get wrong:
-  - The store's `last_fix_at` is the phone's *receive* time, not the fix time.
+  - The store's `last_fix_at` is the phone's _receive_ time, not the fix time.
     Android's fix time comes from the satellites, and a drifted clock (or the
     GNSS week-rollover bug) made every reading look stale.
   - On the tree screen a GPS pin follows the best recent reading until the user
@@ -1126,7 +1134,7 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
     back-at-corner-A question, draft). Corners record `source: 'average'`.
     Plot plants have no provenance field, so theirs is not recorded.
 - **Offline maps download from a server-built style, never a local file.**
-  MapLibre downloads an area from a style *URL*, and on Android it fetches
+  MapLibre downloads an area from a style _URL_, and on Android it fetches
   that URL through OkHttp, which drops a `file://` URL without an error: the
   pack sits "active" at 0% forever (iOS happens to read `file://`, so this
   looks Android-only). Inline style JSON is not supported either. So
@@ -1154,7 +1162,7 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   - **The pack database is the catalogue**, not Realm: each area's name,
     date and detail level ride in pack metadata (`offlineAreaStore.ts`). The
     Realm `OfflineMap` table is legacy, read only to list and clean up what
-    the previous screen saved. That screen passed the satellite *tile*
+    the previous screen saved. That screen passed the satellite _tile_
     template as the style URL; Esri answered with a JPEG, the "style" parsed
     as empty, and every area it saved completed instantly with no tiles. Its
     delete called `invalidatePack`, which re-validates and frees nothing.
@@ -1253,7 +1261,7 @@ Every route carries `@ProjectRoles('owner', 'admin')` and `MATCHER_ROLES` is
 `['owner', 'admin']`, so the role rule now matches the rest of the app. It was
 owner-only between 2026-08-03 and 2026-09-07.
 
-The part that stays narrower is *where the role comes from*.
+The part that stays narrower is _where the role comes from_.
 `ProjectPermissionsGuard` falls back to the workspace: someone who owns or
 admins the workspace but holds no `project_member` row gets a synthesized
 membership with `role: 'admin'`. Right for most of the app, wrong here, because
@@ -1290,7 +1298,7 @@ is right, not which project holds the trees, so the locations in a `POST
 project in the path (the contributions side), so
 `TreeMatchService.authorizeSourceProjects` checks every other project the target
 locations belong to, using the same membership resolution the guard uses
-(`project_member`) and the same owner-or-admin rule. It runs *before* the transaction on purpose:
+(`project_member`) and the same owner-or-admin rule. It runs _before_ the transaction on purpose:
 those lookups need their own pool connection, and taking one while holding the
 row locks could starve the pool. The in-transaction filter then trusts only that
 pre-authorized set, so a soft-deleted project's locations read as not found.
@@ -1503,7 +1511,7 @@ Two seams are worth knowing before changing any of it:
 
 - **The panes never reference each other.** They meet only in
   `useMatchSelection`. Each pane exposes a `generation` counter that changes when
-  its list is *replaced* rather than appended to; the selection clears itself off
+  its list is _replaced_ rather than appended to; the selection clears itself off
   that signal, and the map refits its bounds off the same one. Do not add a
   direct call from one pane's hook into the other.
 - **The client-side donation filters live in `DonationsPane`, not the data
@@ -1522,7 +1530,7 @@ Two seams are worth knowing before changing any of it:
 - **Only three of the five donation filters are server-side.** Sort, donor type
   and country map to TTC parameters and cover the whole project. The donation
   reference search and the match-state filter are client-side over the loaded
-  pages *only*, because TTC's contributions endpoint has no reference search and
+  pages _only_, because TTC's contributions endpoint has no reference search and
   no allocation-state filter. This is a real limitation, not a stopgap that can
   be closed locally: fetching every page to filter properly is impossible at
   scale (one project has 172k contributions, and TTC serves ~1 page per 700ms
@@ -1562,7 +1570,7 @@ Two seams are worth knowing before changing any of it:
     keeps a set of removed pair keys (keyed, not indexed, so it survives
     re-ordering) and sends only what is left. Removing a whole donation takes
     all of its links, because one donation can be split across locations. The
-    per-rule breakdown is deliberately *not* adjusted by removals: it describes
+    per-rule breakdown is deliberately _not_ adjusted by removals: it describes
     what the planner decided, not what the user kept.
   - **Progress while reading is a component, not a spinner.**
     `AutomatchProgressPanel` draws a bar per donation list from the run's
@@ -1571,7 +1579,7 @@ Two seams are worth knowing before changing any of it:
     and a frozen counter reads as a stall.
   - **The editor writes at most one condition per rule**, though the API accepts
     ten. A deeper editor needs no server change.
-  - A rule's preferred site must belong to the *donations'* project, not the
+  - A rule's preferred site must belong to the _donations'_ project, not the
     left pane's: auto-match fills this project's locations only, while the left
     pane can be pointed at another project. `ruleSites` is fetched separately
     for that reason; do not reuse `sites`.
