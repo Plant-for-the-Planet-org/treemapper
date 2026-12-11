@@ -41,7 +41,8 @@ export function mockNewInterventionPage(api: ApiMock) {
   api
     .get(/^projects\/[^/]+\/sites$/, ok(SITES))
     .get('scientific-species/search', ({ url }) => {
-      const name = (url.searchParams.get('name') ?? '').toLowerCase()
+      // The server trims the term before matching (scientific-species.service).
+      const name = (url.searchParams.get('name') ?? '').trim().toLowerCase()
       return ok(
         SPECIES.filter(s => s.scientificName.toLowerCase().includes(name)),
       )

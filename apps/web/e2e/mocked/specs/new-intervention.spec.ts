@@ -172,7 +172,9 @@ test.describe('F4. Record a single-tree intervention', () => {
     await expect(page.getByRole('heading', { name: 'Upload Successful!' })).toBeVisible()
 
     // The image goes up first: presign, then the app's own upload route.
-    const [presign] = api.callsTo('POST', 'users/presign-url')
+    const presigns = api.callsTo('POST', 'users/presign-url')
+    expect(presigns).toHaveLength(1)
+    const [presign] = presigns
     expect(presign.body).toMatchObject({ fileType: 'image/png', folder: 'tree' })
     expect(uploads).toHaveLength(1)
     expect(new URL(uploads[0].url()).searchParams.get('uploadUrl')).toBe(UPLOAD_URL)
@@ -452,8 +454,8 @@ test.describe('F4. Record a single-tree intervention', () => {
     // `scientificSpeciesId`, so the request carries the number 101 where the
     // uid belongs. Remove this line when it is fixed; the test then has to
     // pass. test.fail() passes on any failure, so this test checks that one
-    // field. The first test in this file covers the rest of the body.
-    test.fail(true, '#1156: scientificSpeciesUid holds the numeric species id')
+    // field. The first test in this file covers the rest of the body. The
+    // marker comes after the save count check, so a duplicate save still fails.
     await mockImageUpload(page, baseURL!)
 
     await openForm(page)
@@ -461,7 +463,10 @@ test.describe('F4. Record a single-tree intervention', () => {
     await submitButton(page).click()
     await expect(page.getByRole('heading', { name: 'Upload Successful!' })).toBeVisible()
 
-    const [save] = api.callsTo('POST', SAVE_PATH)
+    const saves = api.callsTo('POST', SAVE_PATH)
+    expect(saves).toHaveLength(1)
+    const [save] = saves
+    test.fail(true, '#1156: scientificSpeciesUid holds the numeric species id')
     expect(save.body).toMatchObject({
       species: [{ scientificSpeciesId: OAK.id, scientificSpeciesUid: OAK.uid }],
     })

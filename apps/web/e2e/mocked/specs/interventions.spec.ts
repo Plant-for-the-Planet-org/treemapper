@@ -420,8 +420,19 @@ test.describe('F5. Find and manage interventions', () => {
       await openList(page)
 
       await page.getByRole('button', { name: 'Delete', exact: true }).click()
+      const loadsBefore = listCalls(api).length
       await page.getByRole('button', { name: 'Delete Intervention' }).click()
-      await expect.poll(() => api.callsTo('DELETE', deletePath).length).toBe(1)
+
+      // The detail pane already shows this intervention while the DELETE is
+      // in flight, so wait for the recovery first: the dialog closes, then
+      // the list loads again and selects the row.
+      await expect(
+        page.getByRole('heading', { name: 'Delete Intervention' }),
+      ).toBeHidden()
+      expect(api.callsTo('DELETE', deletePath)).toHaveLength(1)
+      await expect
+        .poll(() => listCalls(api).length)
+        .toBeGreaterThan(loadsBefore)
 
       await expect(detailHid(page, OAK_GROVE)).toBeVisible()
       await expect(
