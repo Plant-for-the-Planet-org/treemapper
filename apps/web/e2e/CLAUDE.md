@@ -254,8 +254,8 @@ to do today. If they differ, it may be a bug:
   #1124 in `auth.spec.ts`. Never remove one of the pair without the other.
 - When steps before the bug check are not covered by the guard (another role,
   another path), call `test.fail()` just before the bug check, not at the top.
-  A failure above that line then still fails the test. See #1167 in
-  `interventions.spec.ts`.
+  A failure above that line then still fails the test. See #1142 in
+  `project-links.spec.ts`.
 - In Layer 2, when a bug shows only for some account data, add a `known issue`
   annotation in that branch instead (see #1137 in `landing.spec.ts`).
 - A `test.fail()` test that now passes ("Expected to fail, but passed"): the

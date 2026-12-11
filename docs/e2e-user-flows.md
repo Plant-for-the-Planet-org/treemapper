@@ -694,7 +694,7 @@ scroll, the detail panel, and several kinds of edit modals.
 | Edge: page 2 by scrolling | **Done**. Page 2 overlaps page 1 by one row; the list shows 25, not 26 |
 | Edge: bulk assign site | **Done**: one `PUT .../edit` per intervention with `{ siteUid }`, and a failure names the HID. Cancel sends nothing, keeps the selection, and the picker resets on reopen |
 | Extra: detail | **Done**: species, sample trees, site, and a click moves `?id=` |
-| Extra: inline description edit | **Done** for the body. Escape cancels: no `PUT`, the old text stays and comes back on reopen. A refused edit saying "updated successfully" is **done** as `test.fail()` (#1167) |
+| Extra: inline description edit | **Done** for the body. Escape cancels: no `PUT`, the old text stays and comes back on reopen. A refused edit is **done**: the alert says it failed, the editor stays open with the typed text, and no success toast shows (#1167, fixed) |
 | Extra: species count edit | **Done**: `{ speciesCount, scientificSpeciesId }` |
 
 Not covered: the Edit modal (`edit/validate`, then `.../edit`), tree edit and
@@ -1233,7 +1233,6 @@ normal test for the rest of the page.
 | F7 | A file over 10MB shows an error but still continues | `bulkupload/component/InfoSection.tsx` |
 | F7 | `AVERAGE PLANT WIDTH` is read for width, but validation checks `AVERAGE PLANT DIAMETER` | `bulkupload/component/UploadSuccess.tsx`, `DataValidation.tsx` |
 | F5 | **Seen in a test** (`interventions.spec.ts`, `test.fail()`), #1166. `?id=` for an intervention on page 1 always shows the first one, in dev and in the production build. Both load effects run on mount; the one with no target sees no selection in its closure and selects row 0 | `intervention/page.tsx`, the two load effects and `fetchInterventionData` |
-| F5 | **Seen in a test** (`interventions.spec.ts`, `test.fail()`), #1167. A refused inline description edit shows "Intervention updated successfully": the `PUT` result is never read. The server allows this edit for owner and admin only, but the field shows for every role | `InterventionDetails.tsx` `handleFieldUpdate`, `page.tsx` `handleInterventionUpdate` |
 | F5 | Dead UI: ownership transfer is never opened (and its fetcher URL has a stray `}`), "Update Location" and "Add Image" fake an upload with a timer | `InterventionDetails.tsx`, `api.fetch.ts` |
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1156. `scientificSpeciesUid` is filled with the numeric species id. Harmless today: the server reads only `scientificSpeciesId` from this body | `new-intervention/utils/payloadBuilder.ts` |
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1157. A multi tree accepts a Point GeoJSON file, though the map and the type config are polygon only | `new-intervention/components/LocationSelector.tsx`, `uploadGeometryTypes` |

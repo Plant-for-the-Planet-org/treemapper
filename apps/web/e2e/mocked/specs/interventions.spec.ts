@@ -444,10 +444,11 @@ test.describe('F5. Find and manage interventions', () => {
       await expect(card(page, OAK_GROVE.hid)).toBeVisible()
     })
 
-    // #1167. `handleFieldUpdate` never reads the PUT
-    // result, and `handleInterventionUpdate` toasts success after any reply.
     // The server lets only owner and admin make this edit, while the inline
     // edit shows for every role, so a contributor meets this every time.
+    // `handleFieldUpdate` in InterventionDetails.tsx reads the PUT result and
+    // throws on a refusal; `EditableField` then shows a browser alert and
+    // keeps the editor open. This was #1167 (it used to toast success).
     test('a refused description edit says it failed', async ({ page, api }) => {
       mockSession(api, {
         projects: [{ ...MAIN_PROJECT, userRole: 'contributor' }],
@@ -455,20 +456,24 @@ test.describe('F5. Find and manage interventions', () => {
       mockInterventionsPage(api)
       const editPath = `interventions/${OAK_GROVE.uid}/${MAIN_PROJECT.uid}`
       api.put(editPath, fail(403, 'Forbidden'))
+      // The failure is a native alert(), not a toast, so read it here.
+      const alerts: string[] = []
+      page.on('dialog', dialog => {
+        alerts.push(dialog.message())
+        void dialog.accept()
+      })
       await openList(page)
 
       await startDescriptionEdit(page)
-      await page.getByPlaceholder('Add description...').fill('Checked by E2E.')
+      const box = page.getByPlaceholder('Add description...')
+      await box.fill('Checked by E2E.')
       await descriptionSaveButton(page).click()
       await expect.poll(() => api.callsTo('PUT', editPath).length).toBe(1)
 
-      // Remove this line when #1167 is fixed. It sits here, not at the top,
-      // so a failure in the steps above (a contributor losing the inline
-      // edit, say) still fails the test: no guard test covers them.
-      test.fail(true, '#1167: a refused description edit toasts success')
-      await expect(
-        page.getByText('Failed to update intervention'),
-      ).toBeVisible()
+      await expect.poll(() => alerts).toEqual(['Save failed. Please try again.'])
+      // The editor stays open with the typed text, so nothing is lost.
+      await expect(box).toBeVisible()
+      await expect(box).toHaveValue('Checked by E2E.')
       await expect(
         page.getByText('Intervention updated successfully'),
       ).toBeHidden()
