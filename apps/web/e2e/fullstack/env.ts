@@ -110,7 +110,22 @@ export function assertLocalBackend() {
   if (!dbUrl) {
     throw new Error('apps/server/.env has no DATABASE_URL.')
   }
-  const host = new URL(dbUrl.value).hostname.replace(/^\[|\]$/g, '')
+  const parsedUrl = new URL(dbUrl.value)
+  // The server decodes the password with `decodeURIComponent`
+  // (`database-url.parser.ts`). If that throws, it logs a warning and falls
+  // back to the `DB_*` variables, which can name another host. This check
+  // would then approve a URL the server never uses, so fail closed here.
+  try {
+    decodeURIComponent(parsedUrl.password)
+  } catch {
+    throw new Error(
+      `DATABASE_URL (from ${dbUrl.source}) has a password that is not ` +
+        'correctly URL-encoded (for example a bare "%"). The server would ' +
+        'ignore the URL and use the DB_* variables instead, so this check ' +
+        'cannot tell which database it will reach. Encode the password.',
+    )
+  }
+  const host = parsedUrl.hostname.replace(/^\[|\]$/g, '')
   if (!LOCAL_HOSTS.has(host)) {
     throw new Error(
       `DATABASE_URL (from ${dbUrl.source}) points at "${host}", not a local ` +
