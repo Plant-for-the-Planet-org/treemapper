@@ -201,8 +201,10 @@ test.describe('F4. Record a single-tree intervention', () => {
       tag: 'E2E-001',
       height: 2.5,
       width: 12,
-      interventionStartDate: '2026-11-20T00:00:00.000Z',
-      interventionEndDate: '2026-11-20T00:00:00.000Z',
+      // Local noon on the picked day (`dateInputToISO`), so the stored date
+      // stays on that day in any timezone. The tests run in UTC.
+      interventionStartDate: '2026-11-20T12:00:00.000Z',
+      interventionEndDate: '2026-11-20T12:00:00.000Z',
       image: UPLOADED_FILE_NAME,
       plantProjectSite: SITES[0].uid,
     })
