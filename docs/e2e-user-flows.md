@@ -687,7 +687,7 @@ scroll, the detail panel, and several kinds of edit modals.
 | 1. Filters and search | **Done**. Type and site become `type=` and `projectSiteId=` (the site's numeric id); "Clear all filters" drops both. The HID search, typed key by key, sends only the full term. Plus capture mode |
 | 2. Date preset "This Month" | **Done** with `page.clock.setFixedTime`: `2026-06-01` to `2026-06-30`, and "All Time" drops both |
 | 3. Deep link `?id=` | **Done** for an intervention not on page 1 (a second call with `{ uid, limit: 1 }`). On page 1 it is **done** as `test.fail()` (#1166) |
-| 4. Delete as owner | **Done**: one `DELETE`, a refetch, the row gone, nothing selected. Plus a refused delete keeps the row (no error shows, see Bugs) |
+| 4. Delete as owner | **Done**: one `DELETE`, a refetch, the row gone, nothing selected. Plus a refused delete shows the server's message, keeps the dialog open, sends no refetch and keeps the row |
 | 5. Contributor: no Edit or Delete | **Done**, with an owner guard that sees them. The species edit button is gated the same way |
 | 6. Bulk start date | **Done**: one `PUT` with both uids in list order, the other type locked out |
 | 7. Empty project | **Done**, "Create Intervention" opens the form. A failed load shows "Error Loading Interventions" instead, and Retry loads the list |
@@ -705,9 +705,8 @@ What writing it taught, for later flows:
 
 - **A stale closure decides what is selected.** `fetchInterventionData` reads
   `selectedIntervention` from the render that started it. That is why the
-  deep link loses (see Bugs), and also why a refused delete selects the row
-  again while a real one leaves nothing selected. Assert what is selected
-  after any action that refetches.
+  deep link loses (see Bugs), and why a real delete leaves nothing
+  selected. Assert what is selected after any action that refetches.
 - **Icon-only buttons need a fallback.** The inline description's edit, save
   and cancel buttons have no name or title. The spec finds them by position
   inside the field. An `aria-label` on each would let it use `getByRole`.
@@ -1233,7 +1232,6 @@ normal test for the rest of the page.
 | F6 | **Seen in a test** (`sites.spec.ts`, `test.fail()`), #1159. Editing a site sends back the description the list cut to its first two sentences, so saving a name change can overwrite a longer description. A two-sentence one also gains a double space | `sites/page.tsx`, `truncateDescription` and `handleSave` |
 | F7 | A file over 10MB shows an error but still continues | `bulkupload/component/InfoSection.tsx` |
 | F7 | `AVERAGE PLANT WIDTH` is read for width, but validation checks `AVERAGE PLANT DIAMETER` | `bulkupload/component/UploadSuccess.tsx`, `DataValidation.tsx` |
-| F5 | Intervention delete ignores the response, so a refused delete shows no error (the refetch keeps the row, so nothing is lost). The bulk assign site part of this row is fixed: failures are listed | `intervention/component/InterventionDetails.tsx` |
 | F5 | **Seen in a test** (`interventions.spec.ts`, `test.fail()`), #1166. `?id=` for an intervention on page 1 always shows the first one, in dev and in the production build. Both load effects run on mount; the one with no target sees no selection in its closure and selects row 0 | `intervention/page.tsx`, the two load effects and `fetchInterventionData` |
 | F5 | **Seen in a test** (`interventions.spec.ts`, `test.fail()`), #1167. A refused inline description edit shows "Intervention updated successfully": the `PUT` result is never read. The server allows this edit for owner and admin only, but the field shows for every role | `InterventionDetails.tsx` `handleFieldUpdate`, `page.tsx` `handleInterventionUpdate` |
 | F5 | Dead UI: ownership transfer is never opened (and its fetcher URL has a stray `}`), "Update Location" and "Add Image" fake an upload with a timer | `InterventionDetails.tsx`, `api.fetch.ts` |

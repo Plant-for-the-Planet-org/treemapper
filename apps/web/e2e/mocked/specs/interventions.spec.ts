@@ -406,38 +406,42 @@ test.describe('F5. Find and manage interventions', () => {
       await expect(page).toHaveURL(LIST_PAGE)
     })
 
-    // `handleDelete` in InterventionDetails.tsx never reads the DELETE result,
-    // so a refused delete shows no error: the dialog just closes (see Bugs in
-    // the flow plan). The refetch still has the row and selects it again, so
-    // nothing is lost. This checks only that part.
-    test('a refused delete keeps the intervention open', async ({
+    // `handleDelete` in InterventionDetails.tsx reads the DELETE result: a
+    // refused delete toasts the server's message and keeps the dialog open.
+    // Only a success closes it and refetches the list.
+    test('a refused delete shows the error and keeps the intervention open', async ({
       page,
       api,
     }) => {
       mockInterventionsPage(api)
       const deletePath = `interventions/${MAIN_PROJECT.uid}/${OAK_GROVE.uid}`
-      api.delete(deletePath, fail(500, 'Failed to delete intervention'))
+      const message = 'E2E delete failed with 500'
+      api.delete(deletePath, fail(500, message))
       await openList(page)
 
       await page.getByRole('button', { name: 'Delete', exact: true }).click()
       const loadsBefore = listCalls(api).length
       await page.getByRole('button', { name: 'Delete Intervention' }).click()
 
-      // The detail pane already shows this intervention while the DELETE is
-      // in flight, so wait for the recovery first: the dialog closes, then
-      // the list loads again and selects the row.
+      await expect(page.getByText(message)).toBeVisible()
+      expect(api.callsTo('DELETE', deletePath)).toHaveLength(1)
+      // Still open, and "Delete Intervention" can be pressed again.
+      await expect(
+        page.getByRole('heading', { name: 'Delete Intervention' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Delete Intervention' }),
+      ).toBeEnabled()
+      expect(listCalls(api)).toHaveLength(loadsBefore)
+
+      // The open dialog hides the page from the accessibility tree, so close
+      // it before reading the detail pane.
+      await page.getByRole('button', { name: 'Cancel' }).click()
       await expect(
         page.getByRole('heading', { name: 'Delete Intervention' }),
       ).toBeHidden()
-      expect(api.callsTo('DELETE', deletePath)).toHaveLength(1)
-      await expect
-        .poll(() => listCalls(api).length)
-        .toBeGreaterThan(loadsBefore)
-
       await expect(detailHid(page, OAK_GROVE)).toBeVisible()
-      await expect(
-        page.getByRole('heading', { name: 'Select an Intervention' }),
-      ).toBeHidden()
+      await expect(card(page, OAK_GROVE.hid)).toBeVisible()
     })
 
     // #1167. `handleFieldUpdate` never reads the PUT
