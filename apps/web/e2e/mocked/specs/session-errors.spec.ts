@@ -255,8 +255,9 @@ test.describe('F3. Session error screens', () => {
       // DashboardClientLayout takes the "already loaded" branch and marks
       // success instead of running the bootstrap again. `projects` is never
       // retried; the page spins forever and never shows an error. Fails at the
-      // advanceClockUntilCallCount below (1 projects call, never 2).
-      test.fail(true, '#1151: a failed GET projects is never retried')
+      // advanceClockUntilCallCount below (1 projects call, never 2). The
+      // marker comes after the first-request check, so a `projects` mock that
+      // stops matching still fails the test.
       mockOverview(api)
       let calls = 0
       api.get('projects', () =>
@@ -268,6 +269,8 @@ test.describe('F3. Session error screens', () => {
 
       await page.goto(PROJECT_PAGE)
       await expect.poll(projectCalls).toBe(1)
+
+      test.fail(true, '#1151: a failed GET projects is never retried')
       await advanceClockUntilCallCount(page, projectCalls, 2)
 
       await expect(dashboardHeading(page)).toBeVisible()

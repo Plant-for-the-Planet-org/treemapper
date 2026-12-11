@@ -126,12 +126,20 @@ test.describe('F2. Old /dashboard links', () => {
       page,
       api,
     }) => {
-      test.fail(true, '#1142: legacy /dashboard links spin forever on a cold load');
       mockOverview(api);
       mockSettingsPage(api);
+      const pageErrors: string[] = [];
+      page.on('pageerror', error => pageErrors.push(error.message));
 
-      await page.goto(`/dashboard/${subpage}`);
+      // The guard: the old link still loads a real page without a script
+      // error. This part fails normally, so an error document is not read
+      // as the known bug.
+      const response = await page.goto(`/dashboard/${subpage}`);
+      expect(response?.ok(), 'The legacy route returns a page').toBe(true);
+      expect(pageErrors).toEqual([]);
 
+      // Only the redirect is the known bug.
+      test.fail(true, '#1142: legacy /dashboard links spin forever on a cold load');
       await expect(page).toHaveURL(`/project/${MAIN_PROJECT.uid}/${subpage}`);
     });
   }
