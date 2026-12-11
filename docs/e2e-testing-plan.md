@@ -798,9 +798,11 @@ All issues below are confirmed in the code. #1124 (the first) and #1137
 
 ## Rules of thumb for writing tests
 
-- **Imports:** import `test` and `expect` from `e2e/mocked/test`, not from
-  `@playwright/test`. That is how every spec gets the API, Auth0 and host
-  guards.
+- **Imports:** never import `test` and `expect` from `@playwright/test`. A
+  Layer 1 spec imports them from `e2e/mocked/test`, which adds the API, Auth0
+  and host guards. A Layer 2 spec imports them from `e2e/fullstack/test`, which
+  adds `backend`, `apiCalls`, the 5xx check and the write block. Never mix the
+  two.
 - **Locators:** prefer `getByRole`, `getByLabel` and visible text. shadcn
   components carry useful roles and `data-slot` attributes. Add a `data-testid`
   only when those are unclear.
