@@ -123,8 +123,24 @@ the HTTP status, so mocks must set it.
 | Avatar fallback (`avatar.iran.liara.run`) | Profile page, when the user has no image |
 | `PUT /api/upload-image?uploadUrl=...` (same origin) | Every image upload. A Next route handler, not under `/api/server`, so the API mock does not catch it and `blockedHosts` does not block it. Unmocked, the Next server fetches `uploadUrl` itself. Route it in any test that uploads |
 | TTC (donations) | Never from the browser. The server calls it for TreeMatch only |
+| PostHog analytics, through `/relay/*` (same origin) | Every page, but only when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set. `initAnalytics()` (`src/lib/analytics/client.ts`) starts it, and Next proxies `/relay/*` to PostHog (`next.config.ts`). Same origin and not under `/api/server`, so neither the API mock nor `blockedHosts` stops it |
 
-No analytics or error tracking is wired into the web app.
+No error tracking is wired into the web app.
+
+**How tests keep PostHog off.** Nothing in the test setup turns it off. It is
+off because the token is empty: with no token, `initAnalytics()` does nothing,
+no `/relay` call is sent, and the consent dialog never opens. CI builds with no
+`.env`, so the token is never set there. Locally it depends on `apps/web/.env`:
+
+- A server Playwright starts reads `apps/web/.env`, and so does a running
+  `npm run dev` it reuses (`reuseExistingServer`).
+- If that `.env` sets the token, every signed-in page opens the consent dialog
+  (`AnalyticsConsent.tsx`). It must be answered, so it covers the page and
+  Layer 1 tests fail on it. PostHog sends nothing before that answer, but a
+  test that answers it sends events through `/relay` to the real PostHog
+  project.
+- So keep the token empty in the `.env` you test with, and restart a running
+  dev server after changing it: `NEXT_PUBLIC_*` values are read at start.
 
 ---
 
