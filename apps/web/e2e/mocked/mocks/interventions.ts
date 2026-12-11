@@ -236,6 +236,8 @@ export function interventionListReply(rows: InterventionRow[]) {
  * The interventions page of the main project: the list (default: the three
  * above) and the site list the site filter reads. The filter keys on the
  * site's numeric `id`, so this uses the full site rows, not `SITES`.
+ * Owners and admins also load the recorder filter; it is empty here, so the
+ * filter does not show.
  */
 export function mockInterventionsPage(
   api: ApiMock,
@@ -247,6 +249,7 @@ export function mockInterventionsPage(
       interventionListReply(rows),
     )
     .get(`projects/${MAIN_PROJECT.uid}/sites`, ok(PROJECT_SITES))
+    .get(`interventions/projects/${MAIN_PROJECT.uid}/recorders`, ok([]))
 }
 
 /**
@@ -263,4 +266,5 @@ export function mockInterventionList(api: ApiMock) {
       }),
     )
     .get(/^projects\/[^/]+\/sites$/, ok(SITES))
+    .get(/^interventions\/projects\/[^/]+\/recorders$/, ok([]))
 }

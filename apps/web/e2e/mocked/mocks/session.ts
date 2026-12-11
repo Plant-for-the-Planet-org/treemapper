@@ -91,9 +91,10 @@ interface SessionOptions {
   projects?: ProjectWithUserRoleI[];
 }
 
-// What every dashboard load asks for (DashboardClientLayout, DashboardSidebar
-// and NotificationBell): an owner with one project in one workspace, unless
-// `projects` says otherwise.
+// What every dashboard load asks for (DashboardClientLayout, DashboardSidebar,
+// NotificationBell and DomainJoinBanner): an owner with one project in one
+// workspace, unless `projects` says otherwise. No email-domain project is on
+// offer, so the join banner stays hidden.
 export function mockSession(
   api: ApiMock,
   { projects = [MAIN_PROJECT] }: SessionOptions = {}
@@ -102,5 +103,6 @@ export function mockSession(
     .get('users/me', ok(USER))
     .get('projects', ok({ projects, workspaces: [WORKSPACE] }))
     .get('workspace/my', ok([]))
-    .get('notifications', ok({ notifications: [] }));
+    .get('notifications', ok({ notifications: [] }))
+    .get('domain-join/match', ok({ match: null }));
 }
