@@ -43,6 +43,16 @@ export function mockNewInterventionPage(api: ApiMock) {
     .get('scientific-species/search', ({ url }) => {
       // The server trims the term before matching (scientific-species.service).
       const name = (url.searchParams.get('name') ?? '').trim().toLowerCase()
+      // A blank term (the form sends a lone space) is not searched: the
+      // service answers this object, not a list, still with statusCode 200.
+      if (!name) {
+        return ok({
+          success: false,
+          message: 'Search term cannot be empty',
+          data: [],
+          count: 0,
+        })
+      }
       return ok(
         SPECIES.filter(s => s.scientificName.toLowerCase().includes(name)),
       )
