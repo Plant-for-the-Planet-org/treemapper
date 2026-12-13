@@ -61,8 +61,12 @@ const requestPermissionOnce = async (): Promise<void> => {
 export const getPushToken = async (): Promise<string | null> => {
   try {
     const token = await getToken(getMessaging())
+    // TEMP: FCM test. Remove before commit.
+    if (__DEV__) console.log('[FCM test] token:', token)
     return token || null
-  } catch {
+  } catch (error) {
+    // TEMP: FCM test. Remove before commit.
+    if (__DEV__) console.log('[FCM test] getToken failed:', error)
     return null
   }
 }
