@@ -132,7 +132,8 @@ These shape how every test is mocked. All were read in the code.
   almost every gate. Helpers are in `apps/web/src/lib/projectAccess.ts`
   (`isProjectAdmin`, `canWriteToProject`), but many pages compare strings by
   hand. The extra permissions (`approve_intervention`, `add_site`, and the rest)
-  are set on the Team page and **never checked anywhere in the web app**.
+  are set on the Team page and **never checked anywhere in the web app**,
+  though the server honours them (see [F12](#f12-what-each-role-can-see-and-do)).
 - **Image uploads leave `/api/server`.** The browser calls
   `POST /api/server/users/presign-url`, then `PUT /api/upload-image?uploadUrl=...`
   on the app's own origin. That second route is a Next route handler, so the
@@ -1159,27 +1160,132 @@ server, and within the client from page to page.
 **What you learn.** Every gate in one place. Run it last, as a table driven
 spec, once the intended rules are agreed.
 
-**What the code does today** (`DashboardSidebar.tsx` and the pages)
+**Roles.** A project member has one role, `owner`, `admin`, `contributor` or
+`observer` (`projectRoleEnum` in `apps/server/src/database/schema/index.ts`),
+plus a list of extra permissions: `approve_intervention`, `approve_site`,
+`add_site`, `request_species`, `manage_form`. Invites and role changes accept
+only `admin`, `contributor` and `observer`, so no one can be made owner that
+way. Workspace roles and superadmins are out of scope here (see "Later").
+
+**How the server decides** (the real gate)
+
+- `ProjectPermissionsGuard` reads `@ProjectRoles(...)` and
+  `@ProjectPermissions(...)` on the route method. It lets a request through on
+  **role or extra permission**, so an extra permission works for any role,
+  observer included.
+- A workspace owner or admin with no `project_member` row gets a made up
+  `admin` membership. `GET /projects` lists only real rows, so the web has no
+  role for that person.
+- A refusal is HTTP 403 with "You need one of these roles: ... or a matching
+  extra permission". A suspended project refuses every write with code
+  `project_read_only`. On the approval board an admin cannot decide their own
+  submission (`review_own_submission`); the owner can.
+- Routes on the approval board with no role decorator check in the service:
+  reading a thread needs any membership, a field worker comment needs
+  contributor or higher (`AuthzService` in `apps/server/src/auth/authz.service.ts`).
+
+**How the web decides.** Every gate reads `selectedProject.userRole`. Some use
+`isProjectAdmin` / `canWriteToProject` from `src/lib/projectAccess.ts`, the
+rest compare strings by hand. **The web never reads extra permissions.** A
+refused call does not throw (see "Facts"), so each page shows its own toast,
+inline error or empty list.
+
+**Server rules, by route** (yes / no; **P** = also allowed with that extra
+permission)
+
+| Action | Route | Owner | Admin | Contributor | Observer |
+|---|---|---|---|---|---|
+| List sites, site map | `GET /projects/:id/sites` | yes | yes | yes | **no** |
+| Create site | `POST /projects/:id/sites` | yes | yes | P `add_site` | P `add_site` |
+| Edit site, site access | `PUT .../sites/:uid`, `.../access/*` | yes | yes | no | no |
+| List interventions, map, detail | `GET /interventions/projects/:id`, `.../map/all`, `.../detail` | yes | yes | yes | **no** |
+| Create intervention | `POST /interventions/projects/:id/web*` | yes | yes | yes | no |
+| Edit, delete, bulk edit intervention | `PUT`/`DELETE /interventions/...` | yes | yes | no | no |
+| Bulk upload | `POST .../bulk`, `.../custom-bulk` | yes | yes | **no** | no |
+| Tree read / tree edit and remeasure | `/interventions/trees/...` | yes / yes | yes / yes | yes / yes | yes / no |
+| Species list | `GET /project-species/:id` | yes | yes | yes | yes |
+| Species add, edit, delete | `POST`/`PUT`/`DELETE /project-species/...` | yes | yes | no | no |
+| Assign unknown species | `POST .../assign-unknown` | yes | yes | yes | no |
+| Forms list / create, edit, delete | `/projects/:id/forms` | yes / yes | yes / yes | yes / P `manage_form` | yes / P `manage_form` |
+| Monitoring plots read / write, edit, delete | `/monitoring-plots/...` | yes / yes | yes / yes | yes / yes | yes / no |
+| Team list, invites, roles, remove | `.../allmembers`, `.../invites`, `.../members/:id` | yes | yes | no | **no** |
+| Approval queue and decisions | `/approval-board/projects/:id/...` | yes | yes | P `approve_*` | **no** (P `approve_*`) |
+| Overview KPIs / recent additions | `/analytics/project-kpis`, `/recent-additions` | yes / yes | yes / yes | yes / no | **no** / no |
+| Leaderboard | `GET /analytics/:id/leaderboard` | yes | yes | yes | **no** |
+| Data Explorer, settings, API key, devices, activity log | various | yes | yes | no | no |
+| Delete project | `DELETE /projects/:id` | yes | no | no | no |
+
+**What the web shows today** (`DashboardSidebar.tsx`, `DashboardTopBar.tsx`
+and the pages)
 
 | Item | Owner | Admin | Contributor | Observer |
 |---|---|---|---|---|
-| Overview, Sites, Species, Interventions, Plots, Bulk Upload, Leaderboard (sidebar) | yes | yes | yes | yes |
-| Team, Approvals, Forms (sidebar); Bulk Upload (top bar button) | yes | yes | no | **yes** |
-| Data Explorer, Project settings | yes | yes | no | no |
-| New Intervention submit | yes | yes | yes | no |
-| Add Site (top bar) | yes | yes | no | no |
+| Overview, Sites, Species, Interventions, Bulk Upload, Leaderboard (sidebar) | yes | yes | yes | yes |
+| Team, Approvals, Forms (sidebar); Bulk Upload (top bar) | yes | yes | no | **yes** |
+| Plots, Devices, Data Explorer, Project settings, Activity log (sidebar) | yes | yes | no | no |
+| Add Site (top bar on Sites); Data Explorer button and Live activity (Overview) | yes | yes | no | no |
+| New Intervention submit | yes | yes | yes | no (button disabled, red notice) |
 | Intervention Edit and Delete | yes | yes | no | no |
+| Species manage / assign unknown | yes / yes | yes / yes | no / yes | no / no |
+| Delete project (Settings, Danger Zone) | yes | no | n/a | n/a |
 | Approve and Reject buttons on the board | yes | yes | **yes** (by URL) | **yes** |
 
-Sidebar items are hidden with `role === 'contributor'`, so an observer (and
-an unknown role) sees Team, Approvals and Forms.
+Gated URLs, opened directly by a role that may not use them:
 
-**Scenarios:** one `test.describe` per role. For each, check the sidebar items
-and open two or three gated URLs directly. Assert today's behaviour only where
-it is agreed; mark the rest `test.fixme` with the open question.
+| URL | What a contributor or observer gets |
+|---|---|
+| `/dataexplore` | `ProjectRoleGate`: "You do not have access" and "Go to project overview" |
+| `/device-management` | "You cannot open device management" |
+| `/activity` | "You cannot open the activity log" |
+| `/settings` | **No gate.** The form renders disabled and `GET /projects/:id` is refused. No banner says why, except on platform workspace projects |
+| `/monitoring-plots/create` | Contributor can create (the sidebar hides Plots from them); observer is refused on the page |
+| `/approvals` | **No gate.** The queue call is refused and a toast shows |
+| `/team` | **No page gate.** Invite and link actions toast "You do not have permission"; the member list call is refused |
 
-**Prerequisites:** the role variants from Phase A, and answers to question 4
-in the strategy doc.
+**Where web and server disagree**
+
+1. **Observer is shown pages the server refuses.** Sites, Interventions,
+   Overview KPIs, Team, Approvals and Leaderboard all load data an observer
+   gets a 403 for. Only Species, Forms, plots and tree reads work.
+2. Team, Approvals, Forms and the top bar's Bulk Upload are hidden with
+   `role !== 'contributor'`, not an allow list, so an observer **and any
+   unknown or empty role** sees them.
+3. Contributors see Bulk Upload in the sidebar, the top bar hides it, and the
+   server refuses the upload.
+4. Extra permissions work on the server only. A contributor with `add_site`
+   may create sites but sees no Add Site; one with `approve_intervention` may
+   use the queue but sees no Approvals entry; an observer with `manage_form`
+   may edit forms.
+5. Monitoring plots: the sidebar shows them to owner and admin, the create
+   page allows contributors, and the server lets contributors edit and delete.
+6. Settings, Approvals and Team have no page gate (see the URL table).
+
+These agree: intervention edit and delete, species manage, Data Explorer,
+Devices, Activity log, New Intervention, and delete project (owner only).
+
+**Scope.** Layer 1 only: UI gates per role, with the API mock answering 403
+where the server would. Server guard rules belong in Supertest in
+`apps/server` (see "Later, and not E2E"). Superadmin, workspace roles and the
+cached role after a change (Layer 2) are out.
+
+**Scenarios:** one table driven `test.describe` per role, built on
+`mockSession(api, { projects: [{ ...MAIN_PROJECT, userRole }] })` (or the
+`withRole(role)` helper once it exists). For each role, check the sidebar and
+top bar items, then open the gated URLs above. Assert today's behaviour only
+where it is agreed; mark the rest `test.fixme` with the open question, and
+known bugs `test.fail()`.
+
+| Role | Positive | Negative |
+|---|---|---|
+| Owner | Every sidebar item; Add Site; Delete project in the Danger Zone | none |
+| Admin | Same sidebar as owner; Settings save is enabled | No Delete project button |
+| Contributor | Overview, Sites, Species, Interventions, Leaderboard; New Intervention submits; assign unknown species | No Team, Approvals, Forms, Plots, Data Explorer, Settings; no Add Site or top bar Bulk Upload; no intervention Edit or Delete; refusal panels on `/dataexplore`, `/device-management`, `/activity` |
+| Observer | Species and Forms load; New Intervention shows the disabled submit and notice | No Plots, Data Explorer, Settings; Sites, Interventions, Team, Leaderboard with 403 mocks (`test.fixme` until question 1 is settled) |
+| Unknown or empty role | No admin items | Should not see Team, Approvals, Forms (`test.fail()`: it does today) |
+| Contributor with an extra permission | `test.fixme`: Add Site, Approvals shown | Hidden today though the server allows them |
+
+**Prerequisites:** the role variants from Phase A, and answers to questions 1
+and 2 below (question 4 in the strategy doc).
 
 ---
 
@@ -1248,13 +1354,18 @@ normal test for the rest of the page.
 
 ## Questions to settle before some flows
 
-1. **Roles (blocks F12, shapes F9 and F8).** Should observers see Team,
-   Approvals and Forms, and should contributors see Bulk Upload in the sidebar
-   when the top bar hides it from them? Should non-admins see the approval
-   decision buttons? This is question 4 in the strategy doc.
-2. **Extra permissions.** `approve_intervention`, `approve_site`, `add_site`
-   and `request_species` can be set on the Team page but nothing in the web
-   app reads them. Is that planned work, or should the UI hide them?
+1. **Roles (blocks F12, shapes F9 and F8).** The server refuses observers the
+   sites, interventions, KPIs, team, queue and leaderboard calls, while the web
+   shows them those pages. Should observers read that data (change the server)
+   or not see those pages (change the web)? Should contributors see Bulk
+   Upload in the sidebar when the top bar hides it and the server refuses it?
+   Should non-admins see the approval decision buttons? Should Settings,
+   Approvals and Team get a page gate like Data Explorer? This is question 4
+   in the strategy doc.
+2. **Extra permissions.** All five can be set on the Team page, and the server
+   honours them (role **or** permission, for any role), but nothing in the web
+   app reads them. Should the web show the actions they grant, or should the
+   Team page stop offering them?
 3. **Bugs found here.** Fix first, or land the tests as `test.fail()` with
    tickets? Same as question 3 in the strategy doc; one answer for both lists
    would keep the suite consistent.
