@@ -92,6 +92,21 @@ const WINDOW_ANCHOR = `#if os(iOS) || os(tvOS)
       launchOptions: launchOptions)
 #endif`
 
+// Other config plugins may have already put their own generated blocks inside
+// that one. @react-native-firebase/app puts `FirebaseApp.configure()` between
+// the window line and the startReactNative call. So the window block is
+// matched with any `@generated` blocks in that gap, and those blocks are kept.
+// They stay in didFinishLaunchingWithOptions, which still runs before the
+// scene connects, so Firebase is still set up before React Native starts.
+const GENERATED_BLOCKS = String.raw`((?:[ \t]*// @generated begin [^\n]*\n[\s\S]*?[ \t]*// @generated end [^\n]*\n)*)`
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const [WINDOW_HEAD, WINDOW_TAIL] = WINDOW_ANCHOR.split(
+  /(?<=UIScreen\.main\.bounds\)\n)/,
+)
+const WINDOW_PATTERN = new RegExp(
+  escapeRegExp(WINDOW_HEAD) + GENERATED_BLOCKS + escapeRegExp(WINDOW_TAIL),
+)
+
 const WINDOW_REPLACEMENT = `    // ${MARKER}: the window belongs to the scene now, so it cannot be built
     // here. SceneDelegate picks these up in scene(_:willConnectTo:options:).
     self.launchOptions = launchOptions`
@@ -229,8 +244,12 @@ const withSceneDelegate = (config) =>
     // Both anchors are the stock Expo SDK 55 template. If an upgrade changes
     // either one, fail the prebuild here rather than produce a build that
     // crashes on launch with no explanation.
-    for (const anchor of [IMPORT_ANCHOR, PROPERTIES_ANCHOR, WINDOW_ANCHOR]) {
-      if (!contents.includes(anchor)) {
+    for (const [anchor, found] of [
+      [IMPORT_ANCHOR, contents.includes(IMPORT_ANCHOR)],
+      [PROPERTIES_ANCHOR, contents.includes(PROPERTIES_ANCHOR)],
+      [WINDOW_ANCHOR, WINDOW_PATTERN.test(contents)],
+    ]) {
+      if (!found) {
         throw new Error(
           `withSceneLifecycle: AppDelegate.swift does not contain the expected block:\n\n${anchor}\n\n` +
             'The Expo template changed. Check whether this SDK adopts the ' +
@@ -241,7 +260,10 @@ const withSceneDelegate = (config) =>
 
     contents = contents.replace(IMPORT_ANCHOR, IMPORT_REPLACEMENT)
     contents = contents.replace(PROPERTIES_ANCHOR, PROPERTIES_REPLACEMENT)
-    contents = contents.replace(WINDOW_ANCHOR, WINDOW_REPLACEMENT)
+    contents = contents.replace(
+      WINDOW_PATTERN,
+      (_, generated) => `${generated}${WINDOW_REPLACEMENT}`,
+    )
     contents = `${contents.trimEnd()}\n${SCENE_DELEGATE}`
 
     cfg.modResults.contents = contents

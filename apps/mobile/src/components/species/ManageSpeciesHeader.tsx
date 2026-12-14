@@ -47,9 +47,9 @@ const ManageSpeciesHeader = (props: Props) => {
               <InfoIcon width={18} height={18} />
             </View>
             <View style={styles.noProjectTextWrapper}>
-              <Text style={styles.noProjectTitle}>No project selected</Text>
+              <Text style={styles.noProjectTitle}>{i18next.t('label.no_project_selected')}</Text>
               <Text style={styles.noProjectText}>
-                Select a project to add project species.
+                {i18next.t('label.no_project_species_note')}
               </Text>
             </View>
           </View>

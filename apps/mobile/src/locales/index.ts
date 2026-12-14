@@ -7,6 +7,7 @@ import { initReactI18next } from 'react-i18next'
 import delabels from './languages/de'
 import enlabels from './languages/en'
 import eslabels from './languages/es'
+import frlabels from './languages/fr'
 import brLabels from './languages/pt-BR'
 import mglabels from './languages/mg'
 
@@ -16,6 +17,7 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'de', name: 'Deutsch' },
   { code: 'en', name: 'English' },
   { code: 'es', name: 'Español' },
+  { code: 'fr', name: 'Français' },
   { code: 'pt', name: 'Português' },
   { code: 'mg', name: 'Malagasy' },
 ] as const
@@ -23,7 +25,7 @@ export const SUPPORTED_LANGUAGES = [
 const supportedCodes = new Set(SUPPORTED_LANGUAGES.map((l) => l.code))
 
 /** Locales that moment.js has built-in; avoid setting others (e.g. mg) to prevent Metro require errors */
-const MOMENT_SUPPORTED_LOCALES = new Set(['de', 'en', 'es', 'pt', 'pt-br'])
+const MOMENT_SUPPORTED_LOCALES = new Set(['de', 'en', 'es', 'fr', 'pt', 'pt-br'])
 
 function setMomentLocale(code: string): void {
   const momentCode = code === 'pt' ? 'pt-br' : code
@@ -57,6 +59,7 @@ i18next.use(initReactI18next).init({
     de: { translation: { label: delabels } },
     en: { translation: { label: enlabels } },
     es: { translation: { label: eslabels } },
+    fr: { translation: { label: frlabels } },
     pt: { translation: { label: brLabels } },
     mg: { translation: { label: mglabels } },
   },

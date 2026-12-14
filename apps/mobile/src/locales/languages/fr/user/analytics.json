@@ -1,0 +1,15 @@
+{
+  "analytics_consent_menu": "Confidentialité et statistiques",
+  "analytics_consent_title": "Aidez-nous à améliorer TreeMapper",
+  "analytics_consent_body": "TreeMapper collecte des données d'utilisation pour voir quelles fonctions marchent bien et où les gens bloquent. Cela comprend les écrans que vous ouvrez, les boutons que vous touchez et des chiffres comme le nombre d'arbres que vous avez ajoutés. Cela ne comprend jamais vos photos, vos positions, vos notes ni votre e-mail.",
+  "analytics_consent_question": "Pouvons-nous lier ces données à votre compte TreeMapper ? Cela nous aide à corriger les problèmes que vous signalez et à aider votre équipe.",
+  "analytics_consent_anonymous_note": "Si vous dites non, les données d'utilisation restent anonymes et ne sont jamais liées à vous.",
+  "analytics_consent_change_note": "Vous pouvez changer ce choix à tout moment depuis le menu.",
+  "analytics_consent_privacy_link": "Lire nos conditions de confidentialité",
+  "analytics_consent_allow": "Lier à mon compte",
+  "analytics_consent_decline": "Rester anonyme",
+  "analytics_consent_status_granted": "Actuellement : lié à votre compte",
+  "analytics_consent_status_denied": "Actuellement : anonyme",
+  "analytics_consent_saved_granted": "Les données d'utilisation seront liées à votre compte",
+  "analytics_consent_saved_denied": "Les données d'utilisation resteront anonymes"
+}
