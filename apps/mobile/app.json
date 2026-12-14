@@ -90,6 +90,8 @@
       ],
       "expo-image",
       "./plugins/withCameraCompatOptOut",
+      "./plugins/withNotifeeRepo",
+      "./plugins/withAutolinkingCacheInputs",
       "./plugins/withSceneLifecycle",
       "./plugins/withReleaseSigning",
       "./modules/treemapper-garmin/app.plugin.js",
@@ -103,7 +105,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "org.pftp.treemapper",
-      "buildNumber": "309",
+      "buildNumber": "311",
       "associatedDomains": [
         "applinks:dev.treemapper.app",
         "applinks:treemapper.app"
