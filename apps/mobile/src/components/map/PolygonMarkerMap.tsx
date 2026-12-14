@@ -858,14 +858,14 @@ const PolygonMarkerMap = (props: Props) => {
       {!polygonComplete && coordinates.length === 1 && !isTracking ? (
         <View style={styles.btnFooterTwo}>
           <CustomButton
-            label="Track"
+            label={i18next.t('label.track_button')}
             containerStyle={styles.btnWrapper}
             pressHandler={showTrackerModal}
             wrapperStyle={styles.borderWrapper}
             labelStyle={styles.highlightLabel}
           />
           <CustomButton
-            label={`Mark Point`}
+            label={i18next.t('label.mark_point')}
             containerStyle={styles.btnWrapper}
             pressHandler={onSelectLocation}
             disable={submitting || lineError}

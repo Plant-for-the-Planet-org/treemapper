@@ -18,10 +18,10 @@ const DisplayCurrentPolygonMarker = (props: Props) => {
   return (
     <View style={styles.container}>
       <View style={styles.textColumn}>
-        {isTracking ? <Text style={styles.label}>Tracking {trackingPaused?"Paused":"Started"}</Text> : <Text style={styles.label}>{i18next.t('label.corner')} {id}</Text>}
+        {isTracking ? <Text style={styles.label}>{i18next.t(trackingPaused ? 'label.tracking_paused' : 'label.tracking_started')}</Text> : <Text style={styles.label}>{i18next.t('label.corner')} {id}</Text>}
         {isTracking ?
-          <Text style={styles.note}>Start moving around the area you want to track.</Text>
-          : <Text style={styles.note}>{i18next.t('label.please_select')} {id === 'A' ? 'first' : 'next'} {i18next.t('label.lowercase_corner')}</Text>
+          <Text style={styles.note}>{i18next.t('label.tracking_move_note')}</Text>
+          : <Text style={styles.note}>{i18next.t(id === 'A' ? 'label.select_first_corner' : 'label.select_next_corner')}</Text>
         }
       </View>
       {id !== 'A' && !isTracking ? <TouchableOpacity style={styles.undoButton} onPress={undo}>

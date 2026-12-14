@@ -1,10 +1,10 @@
 {
-  "species_sync_error_heading": "Tree names are not ready yet",
-  "species_sync_error_text": "You need them to pick a species. Connect to the internet and tap the button.",
-  "something_went_wrong": "Something went wrong!",
-  "no_internet_connection": "No Internet Connection !",
-  "verify_email": "Verify your Email",
-  "verify_email_message": "Please verify your email before logging in.",
-  "species_sync_update_alert_title": "Update Species",
-  "species_sync_update_alert_message": "Updating species requires internet and take a while until it's completed. Are you sure you want to continue?"
+  "species_sync_error_heading": "Les noms d'arbres ne sont pas encore prêts",
+  "species_sync_error_text": "Ils sont nécessaires pour choisir une espèce. Connectez-vous à Internet et appuyez sur le bouton.",
+  "something_went_wrong": "Une erreur est survenue !",
+  "no_internet_connection": "Pas de connexion Internet !",
+  "verify_email": "Vérifiez votre e-mail",
+  "verify_email_message": "Vérifiez votre e-mail avant de vous connecter.",
+  "species_sync_update_alert_title": "Mettre à jour les espèces",
+  "species_sync_update_alert_message": "La mise à jour des espèces demande une connexion Internet et peut prendre un moment. Voulez-vous vraiment continuer ?"
 }

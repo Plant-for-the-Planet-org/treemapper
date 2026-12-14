@@ -354,6 +354,16 @@ auto-upgrades anything.
   `messaging/invalid-argument`, which is not a dead-token code, so without the
   filter every send would report `push_rejected` and the old ids would never
   clear. Renaming the column now means writing a migration.
+- **Notifee's Android core is not on any Maven server.** `@notifee/react-native`
+  ships `app.notifee:core` as a local Maven repo inside its own
+  `android/libs`, and its build.gradle adds that folder through
+  `rootProject.allprojects { repositories { ... } }`. Under Gradle 9 with
+  `--configure-on-demand` (what `expo run:android` passes) that hook does not
+  reach `:app` in time, and the build fails with "Could not find any matches
+  for app.notifee:core:+", listing only Google, Maven Central and JitPack.
+  `plugins/withNotifeeRepo.js` adds the folder to the root build.gradle
+  instead, resolving the path through Node so hoisting does not matter. Keep
+  it registered in `app.json` for as long as Notifee is installed.
 - **Mobile sharing only works from the cache dir.** `react-native-share` 12.x
   dropped the catch-all `<root-path>` from its FileProvider config
   (`share_download_paths.xml`), leaving only `cache-path` as a usable root on
@@ -381,13 +391,20 @@ auto-upgrades anything.
   `GenerateEntryPointTask` stamps `project.android.packageName` from that file
   into `{{packageName}}.BuildConfig`, and the file can capture a package name
   from mid-prebuild rather than the final `namespace` in
-  `android/app/build.gradle`. It then never refreshes:
+  `android/app/build.gradle`. By default
   `ReactSettingsExtension.autolinkLibrariesFromCommand` regenerates it only when
   `yarn.lock`, `package-lock.json`, `package.json`, or `react-native.config.js`
-  change (their SHAs sit next to it), and the Android namespace is not an input.
-  `expo prebuild --clean` does not help, because the bad file is rewritten
-  during prebuild. Fix with `rm -rf android/build/generated/autolinking
-  android/app/build/generated/autolinking`, then rebuild.
+  in `apps/mobile` change (their SHAs sit next to it). The namespace is not on
+  that list, and in this monorepo `yarn.lock` is at the repo root, so neither
+  a rename nor a lockfile-only change refreshed it.
+  `plugins/withAutolinkingCacheInputs.js` now passes its own list to that call
+  in `settings.gradle`, adding `android/app/build.gradle` and the root
+  `yarn.lock`, so the next build after either changes rebuilds the cache by
+  itself. Pinning `project.android.packageName` in `react-native.config.js`
+  does **not** work: Expo's autolinking ignores it for the app and always reads
+  the namespace. If the error ever shows up anyway, `rm -rf
+  android/build/generated/autolinking android/app/build/generated/autolinking`
+  and rebuild.
 - **iOS needs the UIScene life cycle, and SDK 55 ships none of its own.** An
   app built against the iOS 27 SDK that still drives its window from
   `UIApplicationDelegate` alone is killed by UIKit as the first scene connects:
@@ -508,7 +525,7 @@ auto-upgrades anything.
 - **The web dashboard is effectively English-only.** `src/lib/i18n.ts` inlines
   a handful of login strings and nothing else, despite `i18next` /
   `react-i18next` being installed. Only `apps/mobile` has real translations
-  (`src/locales/languages`: de, en, es, fr, it, mg, pt-BR).
+  (`src/locales/index.ts`: de, en, es, fr, mg, pt-BR).
 
 ## Known issues, not yet fixed
 
@@ -1178,8 +1195,15 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   do nothing. Testing: an iOS dev build shows it every time, TestFlight
   never; Android shows it only in a build installed from Play (internal
   testing track or internal app sharing).
-- 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
-  unlike web, which is English-only.
+- 6 languages are live (de, en, es, fr, mg, pt-BR), unlike web, which is
+  English-only. **A folder under `src/locales/languages` is not a live
+  language**: it also needs an import, a `resources` entry and a
+  `SUPPORTED_LANGUAGES` row in `src/locales/index.ts`, plus a
+  `MOMENT_SUPPORTED_LOCALES` entry for dates. `it` has files but none of that.
+  Missing keys fall back to English silently, so compare key counts against
+  `en`, and check values too: until 2026-12-14 most of `fr` was untranslated
+  English copies. A key defined in two JSON files resolves to the file spread
+  last in that language's `index.ts`.
 - Crash reporting is Bugsnag; analytics is PostHog; push is Firebase Cloud
   Messaging (`@react-native-firebase/messaging`, with Notifee drawing
   foreground notifications on Android; `src/utils/pushNotifications.ts`).
