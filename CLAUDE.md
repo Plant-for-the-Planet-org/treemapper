@@ -508,7 +508,7 @@ auto-upgrades anything.
 - **The web dashboard is effectively English-only.** `src/lib/i18n.ts` inlines
   a handful of login strings and nothing else, despite `i18next` /
   `react-i18next` being installed. Only `apps/mobile` has real translations
-  (`src/locales/languages`: de, en, es, fr, it, mg, pt-BR).
+  (`src/locales/index.ts`: de, en, es, fr, mg, pt-BR).
 
 ## Known issues, not yet fixed
 
@@ -1178,8 +1178,15 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   do nothing. Testing: an iOS dev build shows it every time, TestFlight
   never; Android shows it only in a build installed from Play (internal
   testing track or internal app sharing).
-- 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
-  unlike web, which is English-only.
+- 6 languages are live (de, en, es, fr, mg, pt-BR), unlike web, which is
+  English-only. **A folder under `src/locales/languages` is not a live
+  language**: it also needs an import, a `resources` entry and a
+  `SUPPORTED_LANGUAGES` row in `src/locales/index.ts`, plus a
+  `MOMENT_SUPPORTED_LOCALES` entry for dates. `it` has files but none of that.
+  Missing keys fall back to English silently, so compare key counts against
+  `en`, and check values too: until 2026-12-14 most of `fr` was untranslated
+  English copies. A key defined in two JSON files resolves to the file spread
+  last in that language's `index.ts`.
 - Crash reporting is Bugsnag; analytics is PostHog; push is Firebase Cloud
   Messaging (`@react-native-firebase/messaging`, with Notifee drawing
   foreground notifications on Android; `src/utils/pushNotifications.ts`).

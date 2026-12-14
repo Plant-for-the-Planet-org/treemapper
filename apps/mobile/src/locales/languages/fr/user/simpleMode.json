@@ -1,0 +1,12 @@
+{
+  "my_trees": "Mes arbres",
+  "plant_one_tree": "Planter un arbre",
+  "plant_many_trees": "Planter plusieurs arbres",
+  "simple_view": "Vue simple",
+  "simple_view_hint": "Afficher seulement les outils pour planter des arbres",
+  "tour_needs_full_view": "Désactivez la vue simple dans le menu pour utiliser ceci.",
+  "getting_tree_names": "Récupération des noms d'arbres",
+  "saving_tree_names": "Enregistrement des noms d'arbres",
+  "tree_names_missing": "Les noms d'arbres manquent. Touchez ci-dessous pour les récupérer.",
+  "get_tree_names": "Récupérer les noms d'arbres"
+}
