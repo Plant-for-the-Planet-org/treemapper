@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import type { ApiMock } from '../../api-mock'
 
 import { expect } from '../../test'
+import { OAK_GROVE } from '../../mocks/interventions'
 import { MAIN_PROJECT, mockSession } from '../../mocks/session'
 
 // Shared by the F12 specs in this folder. Not a spec: Playwright only runs
@@ -27,6 +28,7 @@ export const projectPage = (subpage: string) =>
 export const OVERVIEW_PAGE = projectPage('overview')
 export const SPECIES_PAGE = projectPage('species')
 export const SETTINGS_PAGE = projectPage('settings')
+export const INTERVENTIONS_PAGE = projectPage('intervention')
 
 // Owner and admin only, in the sidebar and on the page.
 export const ADMIN_ENTRIES = [
@@ -71,3 +73,13 @@ export async function expectNavEntries(
 // sidebar has entries with the same names (Bulk Upload, Data Explorer).
 export const topBarButton = (page: Page, name: string) =>
   page.getByRole('main').getByRole('button', { name, exact: true })
+
+/**
+ * Opens the interventions list (`mockInterventionsPage`) and waits for the
+ * first one's detail. Until then the empty detail panel has a "New
+ * Intervention" button of its own.
+ */
+export async function openInterventions(page: Page) {
+  await page.goto(INTERVENTIONS_PAGE)
+  await expect(page.getByText(`HID: ${OAK_GROVE.hid}`)).toBeVisible()
+}

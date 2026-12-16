@@ -1,9 +1,12 @@
 import { expect, test } from '../../test'
+import { mockInterventionsPage } from '../../mocks/interventions'
 import {
   ADMIN_ENTRIES,
   expectNavEntries,
+  openInterventions,
   projectPage,
   signInAs,
+  topBarButton,
 } from './roles.shared'
 
 // F12, part 4: a role the web does not know. See roles.shared.ts for the
@@ -59,6 +62,26 @@ test.describe('F12. What each role can see and do', () => {
           shown: ['Overview'],
           hidden: ['Team', 'Approvals', 'Forms'],
         })
+      })
+
+      // The top bar's half of #1194: `canBulkUpload` is
+      // `role !== 'contributor'` in DashboardTopBar.tsx, the same deny list,
+      // so a role it does not know gets Bulk Upload like an observer does.
+      test(`${who} sees no Bulk Upload on Interventions`, async ({
+        page,
+        api,
+      }) => {
+        signInAs(api, role)
+        mockInterventionsPage(api)
+        await openInterventions(page)
+
+        // Here, not at the top: no passing test opens Interventions with
+        // this role, so a failure above must still fail the test.
+        test.fail(
+          true,
+          '#1194: the top bar hides Bulk Upload from "contributor" only, so an unknown or empty role gets it',
+        )
+        await expect(topBarButton(page, 'Bulk Upload')).toHaveCount(0)
       })
     }
   })
