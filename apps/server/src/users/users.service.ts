@@ -17,6 +17,9 @@ import { R2Service, ALLOWED_IMAGE_MIME_TYPES } from 'src/common/services/r2.serv
 import { CreatePresignedUrlDto } from './dto/signed-url.dto';
 import { randomPastTimestamp } from 'src/util/randomTimeStamp';
 import { AuditService } from '../audit/audit.service';
+import { countedInterventionFilter } from '../approval-board/approval.util';
+import { fieldInterventionsOnly } from '../database/intervention-filters';
+import { buildTreeSummary, TreeSummary } from './tree-summary';
 
 // Caps on the error list a device may store on its row. The mobile app applies
 // the same numbers before sending; these are the ones that actually hold,
@@ -1393,4 +1396,38 @@ export class UsersService {
     //     byType,
     //   };
     // }
+
+  /**
+   * Trees this person registered through TreeMapper, for their Platform
+   * profile (TMP-82). Same counting rules as the project dashboard: published
+   * and not planned (countedInterventionFilter), no monitoring plots, nothing
+   * deleted, and nothing from a deleted project. Uses intervention_user_idx.
+   */
+  async getTreeSummary(userId: number): Promise<TreeSummary> {
+    const migratedExpr = sql<boolean>`(${intervention.source} = 'migration' OR COALESCE(${intervention.migratedIntervention}, false))`;
+    const rows = await this.drizzleService.db
+      .select({
+        projectUid: project.uid,
+        projectName: project.name,
+        type: intervention.type,
+        migrated: migratedExpr,
+        trees: sql<string>`COALESCE(SUM(${intervention.totalTreeCount}), 0)`,
+        interventions: sql<string>`COUNT(*)`,
+        lastRegisteredAt: sql<string>`MAX(${intervention.registrationDate})`,
+      })
+      .from(intervention)
+      .innerJoin(project, eq(project.id, intervention.projectId))
+      .where(
+        and(
+          eq(intervention.userId, userId),
+          isNull(intervention.deletedAt),
+          isNull(project.deletedAt),
+          countedInterventionFilter(),
+          fieldInterventionsOnly(),
+        ),
+      )
+      .groupBy(project.uid, project.name, intervention.type, migratedExpr);
+
+    return buildTreeSummary(rows);
+  }
 }

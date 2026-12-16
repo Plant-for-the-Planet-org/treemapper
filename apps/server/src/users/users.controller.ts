@@ -52,6 +52,14 @@ export class UsersController {
     }
   }
 
+  // Trees this user registered through TreeMapper, for their profile on the
+  // Platform (TMP-82). Same Auth0 token as the Platform, so it can call this
+  // directly. Read-only and only ever about the caller.
+  @Get('me/trees')
+  async getMyTreeSummary(@CurrentUser() user: User) {
+    return await this.usersService.getTreeSummary(user.id);
+  }
+
   @Put('avatar')
   async updateUserAvatar(@Body() avatarDto: AvatarDTO, @CurrentUser() user: User,) {
     return await this.usersService.updateUserAvatar(avatarDto, user);
