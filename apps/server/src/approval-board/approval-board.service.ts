@@ -536,6 +536,10 @@ export class ApprovalBoardService {
       };
     }
 
+    // A record approved or rejected straight from pending with no note never
+    // had a thread, and one is not opened after the decision. Nothing to show.
+    if (!thread) return null;
+
     const comments = await this.getCommentsByInterventionId(inv.id);
 
     return {

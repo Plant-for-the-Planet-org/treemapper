@@ -76,6 +76,27 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
   const [loadingDetails, setLoadingDetails] = useState(false);
 
   // Fetch review thread and comments when modal opens
+  // The modal stays mounted between cards, so a half-written decision (a
+  // reject reason, the chosen status) would otherwise carry over to the next
+  // card and could be submitted against it with one click. Start clean every
+  // time the modal closes or shows a different item. Keyed on the uid, not
+  // the object, so a board refresh of the same item keeps what was typed.
+  const itemKey = intervention
+    ? isInterventionApproval(intervention)
+      ? `intervention:${intervention.interventionUid}`
+      : isSiteApproval(intervention)
+        ? `site:${intervention.siteUid}`
+        : null
+    : null;
+  useEffect(() => {
+    setComment('');
+    setIsInternal(false);
+    setShowCommentForm(false);
+    setTargetStatus(null);
+    setCurrentThread(null);
+    setThreadComments([]);
+  }, [isOpen, itemKey]);
+
   useEffect(() => {
     if (isOpen && intervention) {
       if (isInterventionApproval(intervention)) {
