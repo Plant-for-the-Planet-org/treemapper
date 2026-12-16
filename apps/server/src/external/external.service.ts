@@ -3,6 +3,7 @@ import { and, eq, isNull, inArray } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
   project,
+  workspace,
   site,
   intervention,
   interventionSpecies,
@@ -20,6 +21,17 @@ const MULTI_TREE_TYPES = ['multi-tree-registration', 'enrichment-planting'];
 // 10 here plus up to 5 in Cloudflare or a browser (the controller's
 // Cache-Control). Change the two together.
 const EXTERNAL_INTERVENTIONS_TTL_MS = 10 * 60 * 1000;
+
+// Intervention metadata is { public, private, app, ... }. The private part
+// holds what field teams typed for their own eyes (form answers, which have
+// included names, emails and phone numbers), so it never leaves through this
+// open endpoint. Everything else is passed through as before, because pp.eco
+// reads the payload as-is.
+export function externalMetadata(metadata: unknown): Record<string, unknown> {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return {};
+  const { private: _private, ...rest } = metadata as Record<string, unknown>;
+  return rest;
+}
 
 @Injectable()
 export class ExternalService {
@@ -52,13 +64,20 @@ export class ExternalService {
   }
 
   private async buildProjectInterventions(projectUid: string, cacheKey: string): Promise<any[]> {
+    // Only projects that are meant to be seen: public, in the platform
+    // workspace (the same rule as ProjectsService.isPlatformProject). Anything
+    // else answers exactly like a missing project, so the endpoint cannot be
+    // used to tell a private project from one that does not exist.
     const projectRow = await this.drizzleService.db
-      .select({ uid: project.uid })
+      .select({ uid: project.uid, slug: workspace.slug, type: workspace.type })
       .from(project)
-      .where(and(eq(project.uid, projectUid), isNull(project.deletedAt)))
+      .innerJoin(workspace, eq(project.workspaceId, workspace.id))
+      .where(and(eq(project.uid, projectUid), isNull(project.deletedAt), eq(project.isPublic, true)))
       .limit(1);
 
-    if (!projectRow.length) {
+    const isPlatform =
+      projectRow.length > 0 && (projectRow[0].slug === 'platform-projects' || projectRow[0].type === 'platform');
+    if (!isPlatform) {
       throw new NotFoundException('Project not found');
     }
 
@@ -77,7 +96,6 @@ export class ExternalService {
         intervention_original_geometry: intervention.originalGeometry,
         intervention_capture_mode: intervention.captureMode,
         intervention_capture_status: intervention.captureStatus,
-        intervention_device_location: intervention.deviceLocation,
         intervention_updated_at: intervention.updatedAt,
         project_uid: project.uid,
         site_uid: site.uid,
@@ -178,7 +196,7 @@ export class ExternalService {
     const samplesByUid = new Map<string, any[]>();
 
     if (multiTreeUids.length > 0) {
-      const metadataByUid = new Map(uniqueRows.map(r => [r.intervention_uid, r.intervention_metadata]));
+      const metadataByUid = new Map(uniqueRows.map(r => [r.intervention_uid, externalMetadata(r.intervention_metadata)]));
 
       const allSampleRows = await this.drizzleService.db
         .select({
@@ -197,7 +215,6 @@ export class ExternalService {
           intervention_idempotency_key: intervention.idempotencyKey,
           intervention_capture_mode: intervention.captureMode,
           intervention_capture_status: intervention.captureStatus,
-          intervention_device_location: intervention.deviceLocation,
           project_uid: project.uid,
           site_uid: site.uid,
           intervention_species_is_unknown: interventionSpecies.isUnknown,
@@ -256,7 +273,9 @@ export class ExternalService {
           geometry: this.sanitizeGeometry(row.tree_original_geometry, row.tree_hid),
           lastMeasurementDate: null,
           captureStatus: row.intervention_capture_status,
-          deviceLocation: row.intervention_device_location,
+          // Never sent: it is where the phone (so a person) was when the record
+          // was saved. The key stays, as null, so pp.eco sees the same shape.
+          deviceLocation: null,
           status: null,
         });
       }
@@ -265,7 +284,7 @@ export class ExternalService {
     const result = uniqueRows.map(row => ({
       nextMeasurementDate: null,
       hid: row.intervention_hid,
-      metadata: row.intervention_metadata || {},
+      metadata: externalMetadata(row.intervention_metadata),
       scientificName: this.getScientificName(row),
       sampleInterventions: samplesByUid.get(row.intervention_uid) || [],
       description: null,
@@ -293,7 +312,7 @@ export class ExternalService {
       geometry: this.sanitizeGeometry(row.intervention_original_geometry, row.intervention_hid),
       lastMeasurementDate: null,
       captureStatus: row.intervention_capture_status,
-      deviceLocation: row.intervention_device_location,
+      deviceLocation: null, // never sent, see the note on sample trees above
       status: null,
     }));
 
