@@ -599,6 +599,45 @@ place: `yarn type-check` runs nothing, the prettier `semi: false` mismatch,
 the `query-check.note` FIFO, `--radius: 0`, Open Sans never applied, the two
 sidebar entries switched off, and the web app being English-only.
 
+## Local env and Docker
+
+Each app reads its own `.env`: `apps/server/.env` (Nest ConfigModule reads the
+cwd, and drizzle-kit reads `DATABASE_URL` from it), `apps/web/.env`, and
+`apps/mobile/.env`. The root `.env` holds only stale `EXPO_PUBLIC_*` keys and
+nothing reads it. Copy from
+`apps/server/.env.example`, `apps/web/.env.example`, `apps/mobile/.env.sample`.
+
+- **R2 is required at boot, not optional.** `R2Service` throws in its
+  constructor if any `R2_*` var or `MODE` is empty, so the server never starts.
+  The examples carry placeholders so it boots; uploads fail until real values
+  are set.
+- Auth0 domain and audience are public and fixed
+  (`accounts.plant-for-the-planet.org`, `urn:plant-for-the-planet`, hard-coded
+  in `apps/web/src/lib/auth/auth0-config.ts`); the server needs them as
+  `AUTH0_DOMAIN` / `AUTH0_AUDIENCE`.
+- **The database needs PostGIS** and no migration creates the extension, so a
+  plain `postgres` image fails on the first geometry column. Compose uses
+  `imresamu/postgis`, which enables it on first start. Not the official
+  `postgis/postgis`: that one is amd64 only and runs emulated on Apple Silicon.
+
+**Docker runs resources, never the apps.** `docker-compose.yml` holds only
+what the apps connect to, today just `db` (host port 54323). Web and server
+run from your machine, each from its own folder, and so do migrations:
+
+```bash
+docker compose up -d
+cd apps/server && npx ts-node src/database/migrate.ts
+cd apps/server && npx nest start --watch   # :3001
+cd apps/web && npm run dev                 # :3000
+```
+
+`.claude/launch.json` starts the same two servers. Do not add an app service
+to compose: a containerised server holds port 3001 and the local one then
+fails to bind, or you test an image built from old code. The `Dockerfile` is
+for the Heroku build only. The `db` healthcheck uses `pg_isready -h
+127.0.0.1` on purpose: on first start the image's setup server listens on the
+unix socket only, so a socket check reports ready before PostGIS is enabled.
+
 ## Running the web app for preview
 
 Run the web dev server **from `apps/web`, not the repo root**:
@@ -609,7 +648,7 @@ this. Running it from root (e.g. `yarn web:dev` via turbo) is wrong: it writes a
 preview misbehaves after a bad run, delete `apps/web/.next` and restart clean.
 
 The web app talks to the hosted dev backend (`dev.treemapper.app`) when
-`NEXT_PUBLIC_BACKEND_API=true` is set in `apps/web/.env` (see `.env.example`) --
+`NEXT_PUBLIC_BACKEND_API=true` is set in `apps/web/.env` (see `.env.example`; the local setup sets it to `false`) --
 this is the rewrite target in `next.config.ts`. Without it, `/api/server/*`
 rewrites to a local server on `SERVER_PORT` (default 3001), and every API call
 500s if that server isn't running. Since it's a `NEXT_PUBLIC_*` var, changing it
