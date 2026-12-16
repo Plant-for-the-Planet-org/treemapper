@@ -86,11 +86,6 @@ ENV NEXT_PUBLIC_AUTH0_CLIENT_ID=${NEXT_PUBLIC_AUTH0_CLIENT_ID}
 ENV NEXT_PUBLIC_SATELLITE_COUNT_ENABLED=${NEXT_PUBLIC_SATELLITE_COUNT_ENABLED}
 ENV NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=${NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN}
 
-# Bake fresh product page numbers into the web build (users, projects,
-# countries from production's /api/platform-stats). Never fails the build: if
-# production is unreachable, the numbers committed in the repo are used.
-RUN node apps/web/scripts/fetch-platform-stats.mjs
-
 # Build shared-core first, then web and server in parallel
 RUN yarn turbo build --filter=shared-core...
 RUN yarn turbo build --filter=web --filter=server --parallel

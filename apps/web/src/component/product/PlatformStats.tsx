@@ -4,34 +4,33 @@ import { useEffect, useRef, useState } from 'react';
 import { Globe2, Trees, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-import counts from './platform-stats.json';
-
 /**
- * Headline numbers for the product page.
+ * Headline numbers for the product page, typed in by hand.
  *
- * Baked in at deploy, never fetched by the browser. The Dockerfile runs
- * `apps/web/scripts/fetch-platform-stats.mjs` before `next build`, which reads
- * production's `GET /api/platform-stats`, rounds each count down (2,728 shows
- * as 2,700+) and rewrites `platform-stats.json`. If that fetch fails, the
- * numbers committed in the JSON are used, so keep them at or below the real
- * figures.
+ * Updated by hand about once a month, at deploy. There is deliberately no API
+ * for these counts, so the numbers cannot be pulled from the server by anyone.
+ * Round down and keep each one at or below the real figure, so the claim
+ * always holds. Set `plus` when the real figure is higher than the one shown.
  */
 const STATS = [
   {
     icon: Users,
-    ...counts.users,
+    value: 2500,
+    plus: true,
     label: 'TreeMapper users',
     detail: 'Field teams, planters and partners',
   },
   {
     icon: Trees,
-    ...counts.projects,
+    value: 1700,
+    plus: true,
     label: 'Active projects',
     detail: 'Projects mapping and monitoring the trees',
   },
   {
     icon: Globe2,
-    ...counts.countries,
+    value: 130,
+    plus: false,
     label: 'Countries',
     detail: 'With TreeMapper projects on the ground',
   },
