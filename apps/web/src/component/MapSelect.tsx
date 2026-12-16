@@ -1,8 +1,18 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import Map, { NavigationControl, Marker, GeolocateControl, Source, Layer } from 'react-map-gl/maplibre';
-import { MapPin, RotateCcw, Layers } from 'lucide-react';
+import type { MapLayerMouseEvent } from 'react-map-gl/maplibre';
+import { MapPin, RotateCcw, Layers, Pencil, Trash2, Undo2 } from 'lucide-react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as turf from '@turf/turf';
+import {
+  FinishVertex,
+  GhostPolygonGuide,
+  LngLatPoint,
+  PIN_CURSOR,
+  closedPolygon,
+  editableCorners,
+  ghostEdges,
+} from '@/components/map/polygonDrawing';
 
 const SATELLITE_STYLE = {
   version: 8 as const,
@@ -117,6 +127,9 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
 
   const [isSatellite, setIsSatellite] = useState(false);
 
+  // Cursor position while drawing, for the ghost edges to the next corner
+  const [hoverPoint, setHoverPoint] = useState<LngLatPoint | null>(null);
+
   // Max area in hectares
   const MAX_AREA_HECTARES = 1000000;
 
@@ -213,9 +226,35 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
     return distance < PIXEL_THRESHOLD;
   }, []);
 
+  // Finish the polygon: validate the area, then hand the shape to the parent
+  const completePolygon = useCallback(() => {
+    if (polygonPoints.length < 3) return;
+    const completedPolygonGeoJSON = closedPolygon(polygonPoints);
+    const areaInHectares = turf.area(completedPolygonGeoJSON) / 10000;
+    if (areaInHectares > MAX_AREA_HECTARES) {
+      setAreaError(`Area exceeds maximum limit of ${MAX_AREA_HECTARES.toLocaleString()} hectares. Current area: ${areaInHectares.toLocaleString(undefined, { maximumFractionDigits: 2 })} ha`);
+      return;
+    }
+    setAreaError(null);
+    setDrawingPolygon(false);
+    setHoverPoint(null);
+    setGeoJSON(completedPolygonGeoJSON);
+    updateGeoJSON(completedPolygonGeoJSON);
+  }, [polygonPoints, updateGeoJSON, MAX_AREA_HECTARES]);
+
+  // A finished polygon (drawn here, or the saved one passed in) is only
+  // changed through Edit or Delete, never by a stray click on the map.
+  const polygonDone = mode === 'polygon' && !drawingPolygon && (polygonPoints.length > 0 || displayingUploadedGeoJSON);
+
   // Handle map click based on current mode
   const handleMapClick = useCallback(event => {
-    const { lngLat } = event;
+    const { lngLat, originalEvent } = event;
+
+    // A click on the finish dot is handled by the dot itself
+    const target = originalEvent?.target as HTMLElement | undefined;
+    if (target?.closest?.('[data-completion-hint="true"]')) return;
+
+    if (polygonDone) return;
 
     // Clear uploaded GeoJSON display when user starts manual selection
     if (displayingUploadedGeoJSON) {
@@ -253,38 +292,67 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
       } else {
         // Check if clicking near first point to close polygon (need at least 3 points)
         if (polygonPoints.length >= 3 && isNearFirstPoint(lngLat, polygonPoints[0])) {
-          // Auto-complete the polygon
-          const completedPolygonGeoJSON = {
-            type: 'Polygon',
-            coordinates: [
-              [...polygonPoints.map(p => [p.longitude, p.latitude]), [polygonPoints[0].longitude, polygonPoints[0].latitude]]
-            ]
-          };
-
-          // Calculate area in hectares
-          const areaInSquareMeters = turf.area(completedPolygonGeoJSON as GeoJSON.Polygon);
-          const areaInHectares = areaInSquareMeters / 10000;
-
-          // Validate area
-          if (areaInHectares > MAX_AREA_HECTARES) {
-            setAreaError(`Area exceeds maximum limit of ${MAX_AREA_HECTARES.toLocaleString()} hectares. Current area: ${areaInHectares.toLocaleString(undefined, { maximumFractionDigits: 2 })} ha`);
-            return;
-          }
-
-          setAreaError(null);
-          setDrawingPolygon(false);
-          setGeoJSON(completedPolygonGeoJSON);
-          updateGeoJSON(completedPolygonGeoJSON);
+          completePolygon();
         } else {
           // Continue adding points to polygon
           setPolygonPoints(prev => [...prev, { longitude: lngLat.lng, latitude: lngLat.lat }]);
         }
       }
     }
-  }, [mode, drawingPolygon, displayingUploadedGeoJSON, polygonPoints, isNearFirstPoint, updateGeoJSON, MAX_AREA_HECTARES]);
+  }, [mode, drawingPolygon, displayingUploadedGeoJSON, polygonPoints, isNearFirstPoint, updateGeoJSON, polygonDone, completePolygon]);
 
-  // Reset polygon drawing
+  // Double-click finishes once there are 3 corners
+  const handleMapDoubleClick = useCallback((event: MapLayerMouseEvent) => {
+    if (mode === 'polygon' && drawingPolygon && polygonPoints.length >= 3) {
+      event.preventDefault();
+      completePolygon();
+    }
+  }, [mode, drawingPolygon, polygonPoints.length, completePolygon]);
+
+  // Undo: take back the last corner placed
+  const undoLastPoint = useCallback(() => {
+    if (!drawingPolygon || polygonPoints.length === 0) return;
+    const next = polygonPoints.slice(0, -1);
+    setPolygonPoints(next);
+    setAreaError(null);
+    if (next.length === 0) setDrawingPolygon(false);
+  }, [drawingPolygon, polygonPoints]);
+
+  // Ctrl/Cmd+Z undoes the last corner while drawing
+  useEffect(() => {
+    if (mode !== 'polygon' || !drawingPolygon) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        undoLastPoint();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mode, drawingPolygon, undoLastPoint]);
+
+  // Corners of the saved shape, when it is one polygon that can be reopened
+  const uploadedCorners = displayingUploadedGeoJSON ? editableCorners(geoJSON) : null;
+
+  // Edit: reopen the finished polygon (or the saved one) with its corners
+  // kept, so Undo works again. The selection is empty until it is finished.
+  const editPolygon = () => {
+    const corners = displayingUploadedGeoJSON ? uploadedCorners : polygonPoints;
+    if (!corners || corners.length === 0) return;
+    setDisplayingUploadedGeoJSON(false);
+    setPolygonPoints(corners);
+    setDrawingPolygon(true);
+    setAreaError(null);
+    setGeoJSON(null);
+    updateGeoJSON(null);
+  };
+
+  // Delete: remove the whole polygon
   const resetPolygon = () => {
+    setDisplayingUploadedGeoJSON(false);
+    setHoverPoint(null);
     setDrawingPolygon(false);
     setPolygonPoints([]);
     setGeoJSON(null);
@@ -432,8 +500,14 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
         onMove={evt => setViewState(evt.viewState)}
         mapStyle={isSatellite ? SATELLITE_STYLE : BASIC_STYLE}
         onClick={handleMapClick}
+        onDblClick={handleMapDoubleClick}
+        doubleClickZoom={!(mode === 'polygon' && drawingPolygon)}
+        onMouseMove={mode === 'polygon' && drawingPolygon
+          ? (e: MapLayerMouseEvent) => setHoverPoint({ longitude: e.lngLat.lng, latitude: e.lngLat.lat })
+          : undefined}
+        onMouseOut={() => setHoverPoint(null)}
         style={{ width: '100%', height: '100%' }}
-        cursor={mode === 'polygon' && drawingPolygon ? 'crosshair' : 'default'}
+        cursor={polygonDone ? undefined : PIN_CURSOR}
       >
         {/* Default navigation controls */}
         <NavigationControl position="bottom-right" />
@@ -515,7 +589,18 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
               />
             </Source>
 
-            {/* Render markers for each vertex */}
+            {drawingPolygon && ghostEdges(polygonPoints, hoverPoint) && (
+              <Source id="drawing-ghost-edges" type="geojson" data={ghostEdges(polygonPoints, hoverPoint)!}>
+                <Layer
+                  id="drawing-ghost-edges-line"
+                  type="line"
+                  paint={{ 'line-color': isSatellite ? '#ffffff' : '#059669', 'line-width': 1.5, 'line-opacity': 0.6, 'line-dasharray': [1, 2] }}
+                />
+              </Source>
+            )}
+
+            {/* Render markers for each vertex. Once the polygon can be closed,
+                the first corner becomes a distinct finish target. */}
             {polygonPoints.map((point, index) => (
               <Marker
                 key={index}
@@ -523,24 +608,18 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
                 latitude={point.latitude}
                 anchor="center"
               >
-                <div className="relative group">
-                  <div className={`w-3 h-3 rounded-full border-2 border-white shadow-md transition-all duration-200 ${index === 0
-                    ? 'bg-red-500 w-4 h-4'
-                    : drawingPolygon
-                      ? 'bg-green-500 group-hover:scale-125'
-                      : 'bg-green-600'
-                    }`} />
-                  {index === 0 && polygonPoints.length > 1 && (
-                    <div className="absolute -top-6 left-1/2 transform -translate-x-1/2 bg-red-500 text-white text-xs px-1 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                      Start
-                    </div>
-                  )}
-                </div>
+                {index === 0 && drawingPolygon && polygonPoints.length >= 3 ? (
+                  <FinishVertex onFinish={completePolygon} label />
+                ) : (
+                  <div className={`w-3 h-3 rounded-full border-2 border-white shadow-md ${drawingPolygon ? 'bg-green-500' : 'bg-green-600'}`} />
+                )}
               </Marker>
             ))}
           </>
         )}
       </Map>
+
+      {mode === 'polygon' && polygonPoints.length === 0 && !displayingUploadedGeoJSON && !showManualInput && <GhostPolygonGuide />}
 
       {/* Point Mode UI */}
       {mode === 'point' && (
@@ -606,7 +685,7 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
             <div className="absolute top-4 left-4 bg-white rounded-lg shadow-lg border border-gray-200 z-10 p-3 max-w-xs">
               {polygonPoints.length === 0 ? (
                 <>
-                  <p className="text-sm text-gray-600">Click on the map to start drawing a polygon</p>
+                  <p className="text-sm text-gray-600">Click on the map to place the first corner</p>
                   <p className="text-xs text-gray-400 mt-1">Maximum area: {MAX_AREA_HECTARES.toLocaleString()} hectares</p>
                   {areaError && (
                     <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded-md">
@@ -667,27 +746,45 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
                 </>
               ) : (
                 <>
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2 h-2 bg-yellow-500 rounded-full animate-pulse"></div>
-                      <span className="text-sm font-medium text-gray-900">Drawing Polygon</span>
-                    </div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="w-2 h-2 bg-yellow-500 rounded-full animate-pulse"></div>
+                    <span className="text-sm font-medium text-gray-900">Drawing polygon</span>
+                  </div>
+                  <div className="text-xs text-gray-600 space-y-1">
+                    <p>Corners: <span className="font-medium text-green-600">{polygonPoints.length}</span></p>
+                    {polygonPoints.length < 3 ? (
+                      <p className="text-gray-500">Add {3 - polygonPoints.length} more corner{3 - polygonPoints.length > 1 ? 's' : ''}</p>
+                    ) : (
+                      <p className="text-green-600 font-medium">Click the first corner (✓) or double-click to finish</p>
+                    )}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={completePolygon}
+                      disabled={polygonPoints.length < 3}
+                      className={`rounded px-2.5 py-1 text-xs font-medium text-white transition-colors ${
+                        polygonPoints.length < 3 ? 'bg-gray-400 cursor-not-allowed' : 'bg-[#007A49] hover:bg-[#006B3F]'
+                      }`}
+                    >
+                      Finish polygon
+                    </button>
+                    <button
+                      type="button"
+                      onClick={undoLastPoint}
+                      title="Undo the last corner (Ctrl+Z)"
+                      className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-700 hover:bg-gray-100"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" /> Undo
+                    </button>
                     <button
                       type="button"
                       onClick={resetPolygon}
-                      className="text-gray-400 hover:text-gray-600 p-1"
-                      title="Reset"
+                      title="Delete the whole polygon"
+                      className="flex items-center gap-1 rounded px-2 py-1 text-xs text-red-600 hover:bg-red-50"
                     >
-                      <RotateCcw className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
                     </button>
-                  </div>
-                  <div className="text-xs text-gray-600 space-y-1">
-                    <p>Points added: <span className="font-medium text-green-600">{polygonPoints.length}</span></p>
-                    {polygonPoints.length < 3 ? (
-                      <p className="text-gray-500">Add {3 - polygonPoints.length} more point{3 - polygonPoints.length > 1 ? 's' : ''} to close</p>
-                    ) : (
-                      <p className="text-green-600 font-medium">Click on the first point (red) to close the polygon</p>
-                    )}
                   </div>
                   {areaError && (
                     <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded-md">
@@ -698,25 +795,40 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, mode }: Props) =>
                 </>
               )}
             </div>
-          ) : polygonPoints.length > 0 && !drawingPolygon && !displayingUploadedGeoJSON ? (
-            /* Polygon completed */
+          ) : polygonDone ? (
+            /* Polygon finished, drawn here or saved before */
             <div className="absolute top-4 left-4 bg-white rounded-lg shadow-lg border border-gray-200 z-10 p-3">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                  <span className="text-sm font-medium text-gray-900">Polygon Selected</span>
-                </div>
+              <div className="flex items-center gap-2 mb-1">
+                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                <span className="text-sm font-medium text-gray-900">Polygon selected</span>
+              </div>
+              <div className="text-xs text-gray-600">
+                <p>
+                  {displayingUploadedGeoJSON
+                    ? uploadedCorners ? `${uploadedCorners.length} corners` : 'Saved shape'
+                    : `${polygonPoints.length} corners`}
+                </p>
+              </div>
+              <div className="mt-2 flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={editPolygon}
+                  disabled={displayingUploadedGeoJSON && !uploadedCorners}
+                  title={displayingUploadedGeoJSON && !uploadedCorners
+                    ? 'This shape has several parts or holes. Delete it to draw a new one.'
+                    : 'Reopen the polygon to undo or add corners'}
+                  className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Edit
+                </button>
                 <button
                   type="button"
                   onClick={resetPolygon}
-                  className="text-gray-400 hover:text-gray-600 p-1"
-                  title="Clear selection"
+                  title="Delete the whole polygon"
+                  className="flex items-center gap-1 rounded px-2 py-1 text-xs text-red-600 hover:bg-red-50"
                 >
-                  <RotateCcw className="h-4 w-4" />
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
                 </button>
-              </div>
-              <div className="text-xs text-gray-600">
-                <p>{polygonPoints.length} vertices</p>
               </div>
             </div>
           ) : null}

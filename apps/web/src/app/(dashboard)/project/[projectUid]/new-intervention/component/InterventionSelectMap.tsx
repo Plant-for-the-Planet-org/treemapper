@@ -1,9 +1,11 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Map, { NavigationControl, Marker, GeolocateControl, Source, Layer } from 'react-map-gl/maplibre';
-import { MapPin, Square, Maximize2, Minimize2, Map as MapIcon, Satellite } from 'lucide-react';
+import { MapPin, Square, Maximize2, Minimize2, Map as MapIcon, Satellite, Check, Pencil, Trash2, Undo2 } from 'lucide-react';
+import type { MapLayerMouseEvent } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as turf from '@turf/turf';
+import { FinishVertex, GhostPolygonGuide, PIN_CURSOR, ghostEdges as buildGhostEdges } from '@/components/map/polygonDrawing';
 
 const MAP_STYLES = {
   streets: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
@@ -107,6 +109,9 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
   
   // State for current polygon area (for real-time display)
   const [currentArea, setCurrentArea] = useState<number | null>(null);
+
+  // Cursor position while drawing, for the ghost edges to the next corner
+  const [hoverPoint, setHoverPoint] = useState<MarkedPoint | null>(null);
 
   // State for manual coordinates input
   const [manualCoords, setManualCoords] = useState({
@@ -417,8 +422,54 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
     }
   }, [selectionMode, drawingPolygon, polygonPoints.length, polygonCompleted, completePolygon]);
 
-  // Reset polygon drawing
+  const areaOf = (points: MarkedPoint[]) => {
+    if (points.length < 3) return null;
+    try {
+      return turf.area(turf.polygon([[...points.map(p => [p.longitude, p.latitude]), [points[0].longitude, points[0].latitude]]])) / 10000;
+    } catch {
+      return null;
+    }
+  };
+
+  // Undo: take back the last corner placed
+  const undoLastPoint = useCallback(() => {
+    if (polygonCompleted || polygonPoints.length === 0) return;
+    const next = polygonPoints.slice(0, -1);
+    setPolygonPoints(next);
+    setCurrentArea(areaOf(next));
+    setAreaError(null);
+    if (next.length === 0) setDrawingPolygon(false);
+  }, [polygonCompleted, polygonPoints]);
+
+  // Edit: reopen a finished polygon with its corners kept, so Undo works again.
+  // The selection is cleared until the user finishes again.
+  const editPolygon = () => {
+    setPolygonCompleted(false);
+    setDrawingPolygon(true);
+    setCurrentArea(areaOf(polygonPoints));
+    setGeoJSON(null);
+    updateGeoJSON(null);
+    setShowSuccessFeedback(false);
+  };
+
+  // Ctrl/Cmd+Z undoes the last corner while drawing
+  useEffect(() => {
+    if (selectionMode !== 'polygon' || !drawingPolygon || polygonCompleted) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        undoLastPoint();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectionMode, drawingPolygon, polygonCompleted, undoLastPoint]);
+
+  // Delete: remove the whole polygon
   const resetPolygon = () => {
+    setHoverPoint(null);
     setDrawingPolygon(false);
     setPolygonPoints([]);
     setPolygonCompleted(false);
@@ -558,6 +609,15 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
   const showModeToggle = allowsBoth && !isMultiSingleTree && !displayingUploadedGeoJSON;
   const showPolygonControls = selectionMode === 'polygon' && !displayingUploadedGeoJSON;
 
+  // Placing points (point mode, or a polygon that is not finished): show the pin cursor
+  const placingPoints = !displayingUploadedGeoJSON && (selectionMode === 'point' || !polygonCompleted);
+  const isDrawingPolygon = selectionMode === 'polygon' && drawingPolygon && !polygonCompleted && !displayingUploadedGeoJSON;
+  const showGhostGuide = selectionMode === 'polygon' && polygonPoints.length === 0 && !polygonCompleted && !displayingUploadedGeoJSON;
+
+  // Ghost edges: from the last corner to the cursor, and back to the first,
+  // so the user sees the shape the next click would make.
+  const ghostEdges = isDrawingPolygon ? buildGhostEdges(polygonPoints, hoverPoint) : null;
+
   const containerStyle: React.CSSProperties = isFullscreen
     ? {
         position: 'fixed',
@@ -578,6 +638,9 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
         mapStyle={MAP_STYLES[mapStyleMode] as any}
         onClick={handleMapClick}
         onDblClick={handleMapDoubleClick}
+        onMouseMove={isDrawingPolygon ? (e: MapLayerMouseEvent) => setHoverPoint({ longitude: e.lngLat.lng, latitude: e.lngLat.lat }) : undefined}
+        onMouseOut={() => setHoverPoint(null)}
+        cursor={placingPoints ? PIN_CURSOR : undefined}
         style={{ width: '100%', height: '100%' }}
       >
         {/* Default navigation controls */}
@@ -746,24 +809,42 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
               />
             </Source>
 
-            {/* Render markers for each vertex */}
-            {polygonPoints.map((point, index) => (
-              <Marker
-                key={index}
-                longitude={point.longitude}
-                latitude={point.latitude}
-                anchor="center"
-              >
-                <div style={{
-                  width: index === 0 && polygonPoints.length >= 3 ? '16px' : '12px',
-                  height: index === 0 && polygonPoints.length >= 3 ? '16px' : '12px',
-                  backgroundColor: index === 0 && polygonPoints.length >= 3 ? '#10b981' : '#007A49',
-                  borderRadius: '50%',
-                  border: '2px solid white',
-                  boxShadow: index === 0 && polygonPoints.length >= 3 ? '0 0 0 3px rgba(16, 185, 129, 0.3)' : 'none'
-                }} />
-              </Marker>
-            ))}
+            {ghostEdges && (
+              <Source id="drawing-ghost-edges" type="geojson" data={ghostEdges}>
+                <Layer
+                  id="drawing-ghost-edges-line"
+                  type="line"
+                  paint={{ 'line-color': mapStyleMode === 'satellite' ? '#ffffff' : '#007A49', 'line-width': 1.5, 'line-opacity': 0.6, 'line-dasharray': [1, 2] }}
+                />
+              </Source>
+            )}
+
+            {/* Render markers for each vertex. Once the polygon can be closed,
+                the first corner becomes a distinct finish target: a white ring
+                with a check and a pulse, not another green dot. */}
+            {polygonPoints.map((point, index) => {
+              const isFinish = index === 0 && polygonPoints.length >= 3 && !polygonCompleted;
+              return (
+                <Marker
+                  key={index}
+                  longitude={point.longitude}
+                  latitude={point.latitude}
+                  anchor="center"
+                >
+                  {isFinish ? (
+                    <FinishVertex onFinish={completePolygon} />
+                  ) : (
+                    <div style={{
+                      width: '12px',
+                      height: '12px',
+                      backgroundColor: '#007A49',
+                      borderRadius: '50%',
+                      border: '2px solid white',
+                    }} />
+                  )}
+                </Marker>
+              );
+            })}
             
             {/* Show hint for first point when ready to complete */}
             {polygonPoints.length >= 3 && !polygonCompleted && (
@@ -771,7 +852,7 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
                 longitude={polygonPoints[0].longitude}
                 latitude={polygonPoints[0].latitude}
                 anchor="bottom"
-                offset={[0, -10]}
+                offset={[0, -16]}
               >
                 <div 
                   data-completion-hint="true"
@@ -799,10 +880,14 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
                     }
                   }}
                   style={{
-                    background: 'rgba(16, 185, 129, 0.9)',
-                    color: 'white',
-                    padding: '4px 8px',
-                    borderRadius: '4px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    background: '#ffffff',
+                    color: '#047857',
+                    border: '2px solid #10b981',
+                    padding: '3px 8px',
+                    borderRadius: '999px',
                     fontSize: '11px',
                     fontWeight: 'bold',
                     whiteSpace: 'nowrap',
@@ -813,13 +898,15 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
                     zIndex: 1000
                   }}
                 >
-                  Click here to complete
+                  <Check size={12} strokeWidth={3} /> Finish here
                 </div>
               </Marker>
             )}
           </>
         )}
       </Map>
+
+      {showGhostGuide && <GhostPolygonGuide />}
 
       {/* Top-right control cluster: layer toggle + fullscreen */}
       <div
@@ -960,11 +1047,11 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
               {!polygonCompleted ? (
                 <>
                   <div className="text-xs text-gray-600 mb-1">
-                    {polygonPoints.length === 0 
-                      ? 'Click on the map to start drawing'
+                    {polygonPoints.length === 0
+                      ? 'Click on the map to place the first corner'
                       : polygonPoints.length < 3
-                      ? `Add ${3 - polygonPoints.length} more point${3 - polygonPoints.length > 1 ? 's' : ''} to complete`
-                      : 'Click the first point or double-click to complete'}
+                      ? `Add ${3 - polygonPoints.length} more corner${3 - polygonPoints.length > 1 ? 's' : ''}`
+                      : 'Click the first corner (✓) or double-click to finish'}
                   </div>
                   {currentArea !== null && polygonPoints.length >= 3 && (
                     <div className={`text-xs font-semibold mb-1 ${
@@ -990,16 +1077,27 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
                       className={`bg-green-700 text-white border-none py-1 px-3 rounded text-sm cursor-pointer transition-colors
                         ${polygonPoints.length < 3 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-green-800'}`}
                     >
-                      Complete Polygon
+                      Finish polygon
+                    </button>
+                    <button
+                      type="button"
+                      onClick={undoLastPoint}
+                      disabled={polygonPoints.length === 0}
+                      title="Undo the last corner (Ctrl+Z)"
+                      className={`flex items-center gap-1 text-gray-600 border-none py-1 px-2 rounded text-sm cursor-pointer transition-colors
+                        ${polygonPoints.length === 0 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-200'}`}
+                    >
+                      <Undo2 size={14} /> Undo
                     </button>
                     <button
                       type="button"
                       onClick={resetPolygon}
                       disabled={polygonPoints.length === 0}
-                      className={`text-gray-500 border-none py-1 px-3 rounded text-sm cursor-pointer transition-colors
-                        ${polygonPoints.length === 0 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-300'}`}
+                      title="Delete the whole polygon"
+                      className={`flex items-center gap-1 text-red-600 border-none py-1 px-2 rounded text-sm cursor-pointer transition-colors
+                        ${polygonPoints.length === 0 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-red-50'}`}
                     >
-                      Reset
+                      <Trash2 size={14} /> Delete
                     </button>
                   </div>
                 </>
@@ -1010,10 +1108,19 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
                   </div>
                   <button
                     type="button"
-                    onClick={resetPolygon}
-                    className="text-gray-500 border-none py-1 px-3 rounded text-sm cursor-pointer transition-colors hover:bg-gray-300"
+                    onClick={editPolygon}
+                    title="Reopen the polygon to undo or add corners"
+                    className="flex items-center gap-1 text-gray-700 border-none py-1 px-2 rounded text-sm cursor-pointer transition-colors hover:bg-gray-200"
                   >
-                    Change
+                    <Pencil size={14} /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetPolygon}
+                    title="Delete the whole polygon"
+                    className="flex items-center gap-1 text-red-600 border-none py-1 px-2 rounded text-sm cursor-pointer transition-colors hover:bg-red-50"
+                  >
+                    <Trash2 size={14} /> Delete
                   </button>
                 </div>
               )}

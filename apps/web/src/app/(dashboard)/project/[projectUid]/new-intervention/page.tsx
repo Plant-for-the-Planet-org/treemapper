@@ -164,7 +164,7 @@ const InterventionCreator = ({ goBack }) => {
                 <h1 className="text-2xl font-bold bg-gradient-to-r from-slate-900 to-slate-600 bg-clip-text text-transparent">
                   Create New Intervention
                 </h1>
-                <p className="text-slate-600">Add a new intervention to your project</p>
+                <p className="text-slate-600">An intervention is one piece of field work at a site, such as planting trees, removing weeds or building a fence, with its place and date.</p>
               </div>
             </div>
           </div>

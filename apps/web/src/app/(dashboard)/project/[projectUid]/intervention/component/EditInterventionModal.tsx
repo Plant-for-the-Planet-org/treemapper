@@ -208,6 +208,12 @@ export default function EditInterventionModal({
       return false;
     }
 
+    // Edit or Delete on the map leaves no location until the shape is finished
+    if (changedFields.has('geometry') && !formData.geometry) {
+      setValidationErrors([{ code: 'LOCATION_MISSING', message: 'Finish drawing the location on the map, or cancel to keep the saved one.' }]);
+      return false;
+    }
+
     setIsValidating(true);
     setValidationErrors([]);
 
@@ -477,7 +483,9 @@ export default function EditInterventionModal({
                       <UnifiedMapComponent
                         updateGeoJSON={handleGeometryChange}
                         uploadedGeoJSON={formData.geometry}
-                        mode={formData.geometry?.type === 'Polygon' || formData.geometry?.type === 'MultiPolygon' ? 'polygon' : 'point'}
+                        // From the saved shape, not the live one: Edit and Delete set the
+                        // live geometry to null, which must not flip the map to point mode.
+                        mode={intervention.originalGeometry?.type === 'Polygon' || intervention.originalGeometry?.type === 'MultiPolygon' ? 'polygon' : 'point'}
                       />
                     </div>
                   </>
