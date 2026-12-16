@@ -37,6 +37,15 @@ const ALL_ENTRIES = [
   'Activity log',
 ]
 
+// Shown to an observer today, though the server refuses the data (#1199).
+const OBSERVER_REFUSED_ENTRIES = [
+  'Sites',
+  'Interventions',
+  'Team',
+  'Approvals',
+  'Leaderboard',
+]
+
 const liveActivityButton = (page: Page) =>
   page.getByRole('button', { name: 'Live activity' })
 
@@ -111,7 +120,7 @@ test.describe('F12. What each role can see and do', () => {
     test.beforeEach(({ api }) => signInAs(api, 'observer'))
 
     // Opened on Species, one of the few pages whose data the server gives an
-    // observer. The overview's KPIs are refused (see the fixme loop below).
+    // observer. The overview's KPIs are refused (#1199).
     test('an observer sees Species and Forms but none of the admin entries', async ({
       page,
       api,
@@ -127,15 +136,26 @@ test.describe('F12. What each role can see and do', () => {
 
     // Mismatch 1 in the flow plan. The sidebar shows these to an
     // observer, while the server refuses the data behind each one (and the
-    // overview KPIs too). Either the web hides them, as these tests propose,
-    // or the server opens them up and these become "loads the data" tests.
-    for (const name of [
-      'Sites',
-      'Interventions',
-      'Team',
-      'Approvals',
-      'Leaderboard',
-    ]) {
+    // overview KPIs too). Either the web hides them, as the fixme loop below
+    // proposes, or the server opens them up and these become "loads the
+    // data" tests.
+
+    // Today's answer, kept as a guard so a change either way goes red. Change
+    // it with the #1199 decision.
+    test('an observer is offered the entries whose data the server refuses them', async ({
+      page,
+      api,
+    }) => {
+      mockSpeciesPage(api)
+      await page.goto(SPECIES_PAGE)
+
+      await expectNavEntries(page, {
+        shown: OBSERVER_REFUSED_ENTRIES,
+        hidden: [],
+      })
+    })
+
+    for (const name of OBSERVER_REFUSED_ENTRIES) {
       test(`an observer is not offered ${name}, which the server refuses them`, async ({
         page,
         api,
