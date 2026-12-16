@@ -274,6 +274,7 @@ export default function SatelliteCountCapture({ interventionUid, projectUid, pol
           </div>
           <p className="text-[11px] text-muted-foreground">
             Pick the newest version whose photo date is after the planting, so the trees are visible.
+            Check the map first: clouds, haze and deep shade hide trees and give a lower count.
           </p>
         </section>
 

@@ -43,6 +43,7 @@ import { InterventionMetadata } from './InterventionMetadata';
 import { useSatelliteCount } from '@/lib/satellite-count/useSatelliteCount';
 import { extractPolygon } from '@/lib/satellite-count/mercator';
 import { SATELLITE_COUNT_ENABLED } from '@/lib/satellite-count/api';
+import { imageryCredit } from '@/lib/satellite-count/review';
 
 // Satellite Count needs the tree-count analysis service (treemapper-analysis),
 // so it only shows where NEXT_PUBLIC_SATELLITE_COUNT_ENABLED is true. A reviewed
@@ -236,6 +237,8 @@ export const InterventionDetails = ({
     }
   });
   const satelliteReady = satellite.status?.status === 'succeeded' && !!satellite.pending;
+  // a saved count is an estimate, so it always travels with its image date and source
+  const satelliteCredit = satellite.review ? imageryCredit(satellite.review.metadata.imagery) : null;
   const satelliteRunning = !!satellite.pending && !satellite.status?.status?.match(/succeeded|failed/);
 
   const canManage =
@@ -428,7 +431,9 @@ export const InterventionDetails = ({
                 // saving is owner/admin only, so others see the count but cannot open the editor
                 disabled={!canManage}
                 className="flex items-center gap-1.5 enabled:hover:underline underline-offset-4 disabled:cursor-default"
-                title={canManage ? 'Open satellite count' : 'Satellite count'}
+                title={satelliteCredit
+                  ? `Estimate from a satellite image. Image: ${satelliteCredit.date ?? 'date unknown'}, ${satelliteCredit.source}`
+                  : canManage ? 'Open satellite count' : 'Satellite count'}
               >
                 <Satellite className="h-4 w-4 text-muted-foreground" />
                 {satelliteReady ? (
@@ -440,7 +445,10 @@ export const InterventionDetails = ({
                 ) : satellite.review ? (
                   <>
                     <span className="font-semibold text-foreground">{satellite.review.metadata.counts.final.toLocaleString('en-US')}</span>
-                    <span className="text-muted-foreground">Satellite count (reviewed)</span>
+                    <span className="text-muted-foreground">
+                      Satellite estimate (reviewed)
+                      {satelliteCredit?.date ? ` · image ${satelliteCredit.date}` : ''}
+                    </span>
                   </>
                 ) : null}
               </button>

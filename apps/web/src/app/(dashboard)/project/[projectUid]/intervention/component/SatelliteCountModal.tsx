@@ -106,7 +106,7 @@ export default function SatelliteCountModal({ open, onOpenChange, intervention, 
   };
 
   let body: React.ReactNode;
-  let subtitle = 'Count the trees inside this intervention from satellite imagery, then check and correct the result.';
+  let subtitle = 'Estimate the trees inside this intervention from a satellite image, then check and correct the result.';
 
   if (!polygon) {
     body = (
@@ -127,7 +127,7 @@ export default function SatelliteCountModal({ open, onOpenChange, intervention, 
       </Centered>
     );
   } else if (pending && succeeded) {
-    subtitle = 'Check the detected trees on the imagery. Add any that were missed and remove false detections, then save.';
+    subtitle = 'This is an estimate. Check the detected trees on the image, add any that were missed, remove wrong ones, then save.';
     body = result ? (
       <SatelliteCountReview
         key={pending.jobId}
@@ -169,7 +169,7 @@ export default function SatelliteCountModal({ open, onOpenChange, intervention, 
     );
   } else if (review && !startNew) {
     const m = review.metadata;
-    subtitle = 'Saved, human-reviewed count. Turn on editing to make further corrections.';
+    subtitle = 'Saved, reviewed estimate. Turn on editing to make more corrections.';
     body = (
       <SatelliteCountReview
         key={m.reviewed_at}

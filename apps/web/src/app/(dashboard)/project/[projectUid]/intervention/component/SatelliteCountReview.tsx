@@ -22,6 +22,7 @@ import {
   clearPendingJob,
   countPoints,
   downloadGeoJSON,
+  imageryCredit,
   persistReview,
 } from '@/lib/satellite-count/review';
 
@@ -46,7 +47,7 @@ const COLORS = { ai: '#FACC15', manual: '#22D3EE', rejected: '#EF4444' };
 const HISTORY_LIMIT = 100;
 
 const fmt = (v: number | null | undefined, digits = 0, suffix = '') =>
-  v == null || Number.isNaN(v) ? '—' : `${v.toLocaleString('en-US', { maximumFractionDigits: digits })}${suffix}`;
+  v == null || Number.isNaN(v) ? '-' : `${v.toLocaleString('en-US', { maximumFractionDigits: digits })}${suffix}`;
 
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <div className="flex justify-between gap-3 py-1">
@@ -93,6 +94,7 @@ export default function SatelliteCountReview({
   useEffect(() => { setEdit({ points: initialPoints, history: [] }); }, [initialPoints]);
 
   const counts = useMemo(() => countPoints(points), [points]);
+  const credit = useMemo(() => imageryCredit(job.capture), [job.capture]);
   const areaHa = useMemo(() => areaHectares(polygon), [polygon]);
   const [w, s, e, n] = job.capture.bounds;
   const lat = (s + n) / 2;
@@ -272,15 +274,20 @@ export default function SatelliteCountReview({
         <section>
           <div className="flex items-end justify-between">
             <div>
-              <div className="text-xs text-muted-foreground">{saved && !dirty ? 'Reviewed tree count' : 'Tree count'}</div>
+              <div className="text-xs text-muted-foreground">{saved && !dirty ? 'Estimated tree count (reviewed)' : 'Estimated tree count'}</div>
               <div className="text-3xl font-semibold text-foreground tabular-nums">{counts.final.toLocaleString('en-US')}</div>
             </div>
             {saved && !dirty ? (
-              <span className="flex items-center gap-1 text-xs text-primary"><CheckCircle2 className="h-3.5 w-3.5" /> Human-reviewed</span>
+              <span className="flex items-center gap-1 text-xs text-primary"><CheckCircle2 className="h-3.5 w-3.5" /> Reviewed</span>
             ) : dirty ? (
               <span className="text-xs text-amber-700">Unsaved changes</span>
             ) : null}
           </div>
+          <p className="mt-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+            An estimate from a satellite image, not a field count.
+            Image from <span className="font-medium text-foreground">{credit.date ?? 'an unknown date'}</span>, {credit.source}.
+            For project teams only: check it against ground data before sharing it outside the team.
+          </p>
           <div className="mt-3 grid grid-cols-3 gap-2 text-center">
             <div className="rounded-md bg-muted/60 py-2">
               <div className="font-semibold tabular-nums">{counts.ai_detected.toLocaleString('en-US')}</div>
@@ -347,7 +354,7 @@ export default function SatelliteCountReview({
           <h4 className="text-xs font-medium text-muted-foreground mb-1">Imagery</h4>
           <div className="text-xs divide-y divide-border">
             <Row label="Photo date">{job.capture.imagery?.date ?? 'Unknown'}</Row>
-            <Row label="Provider">{[job.capture.imagery?.provider, job.capture.imagery?.source].filter(Boolean).join(' · ') || '—'}</Row>
+            <Row label="Provider">{[job.capture.imagery?.provider, job.capture.imagery?.source].filter(Boolean).join(' · ') || '-'}</Row>
             <Row label="Wayback version">{job.capture.releaseLabel}</Row>
             <Row label="Zoom / resolution">{job.capture.zoom} · {fmt(job.capture.gsd * 100, 0, ' cm/px')}</Row>
             <Row label="Image size">{job.capture.width.toLocaleString()} × {job.capture.height.toLocaleString()} px</Row>

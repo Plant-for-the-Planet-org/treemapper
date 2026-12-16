@@ -34,6 +34,17 @@ export interface CaptureInfo {
   capturedAt: string;
 }
 
+/**
+ * Where the analysed image came from, in the words shown next to every count.
+ * A satellite count is an estimate, and the product review asked that each
+ * result carry its image date and source so a reader can judge it.
+ */
+export function imageryCredit(capture: CaptureInfo): { date: string | null; source: string } {
+  const provider = [capture.imagery?.provider, capture.imagery?.source].filter(Boolean).join(', ');
+  const base = `Esri World Imagery (Wayback ${capture.releaseLabel})`;
+  return { date: capture.imagery?.date ?? null, source: provider ? `${base}, ${provider}` : base };
+}
+
 export interface PendingJob {
   jobId: string;
   apiUrl: string;
