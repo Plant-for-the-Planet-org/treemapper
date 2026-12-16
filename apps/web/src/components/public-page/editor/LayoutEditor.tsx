@@ -612,7 +612,11 @@ export function LayoutEditor({
                       }
                     >
                       {option.label}
-                      {option.id === data.theme ? ' (live)' : ''}
+                      {option.id === data.preview?.savedTheme
+                        ? data.preview.enabled
+                          ? ' (live)'
+                          : ' (chosen)'
+                        : ''}
                     </Link>
                   )
                 })}

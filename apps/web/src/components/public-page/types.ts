@@ -410,6 +410,11 @@ export interface PublicPageSiteFeature {
 export interface PublicProjectPage {
   theme: PublicPageTheme
   geoDetail: PublicPageGeoDetail
+  /**
+   * Preview only. `theme` is whichever theme the preview was opened in; this
+   * is the one the project actually chose, and whether its page is live.
+   */
+  preview?: { savedTheme: PublicPageTheme; enabled: boolean }
   /** The project's saved arrangement for this theme, or null for the theme default. */
   layout: PublicPageBlock[] | null
   snapshotAt: string

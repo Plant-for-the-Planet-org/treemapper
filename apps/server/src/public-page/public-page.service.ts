@@ -144,7 +144,8 @@ export class PublicPageService {
     const projectRow = await this.loadProject(eq(project.id, projectId));
     const stored = resolvePublicPageSettings(projectRow.metadata);
     const settings = themeOverride ? { ...stored, theme: themeOverride } : stored;
-    return this.buildPage(projectRow, settings);
+    const page = await this.buildPage(projectRow, settings);
+    return { ...page, preview: { savedTheme: stored.theme, enabled: stored.enabled } };
   }
 
   /**

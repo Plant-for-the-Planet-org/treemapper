@@ -1067,6 +1067,7 @@ const ProjectSettings = () => {
             projectUid={selectedProject?.uid || ''}
             projectSlug={projectData.slug}
             canEdit={canEditPublicPage}
+            projectImages={projectImages}
           />
         )
       case 'domains':

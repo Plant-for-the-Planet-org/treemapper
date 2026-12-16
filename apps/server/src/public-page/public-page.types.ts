@@ -525,6 +525,12 @@ export interface PublicProjectPage {
   theme: PublicPageTheme;
   geoDetail: PublicPageGeoDetail;
   /**
+   * Preview only, never on the public payload. A preview renders whichever
+   * theme was asked for, so `theme` cannot say which one the project has
+   * chosen; this does, so the preview can mark the right one.
+   */
+  preview?: { savedTheme: PublicPageTheme; enabled: boolean };
+  /**
    * The arrangement this project saved for the theme being rendered, or null
    * to use the theme's own default list. The web app owns what each block
    * looks like; the server only carries the order.
