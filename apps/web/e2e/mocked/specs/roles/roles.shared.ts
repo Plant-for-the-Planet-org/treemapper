@@ -13,7 +13,9 @@ import { MAIN_PROJECT, mockSession } from '../../mocks/session'
 // F12 in docs/e2e-user-flows.md: what each project role sees in the web app.
 // These are UI gates only. The server's own rules (the real boundary) belong
 // in Supertest in apps/server, and workspace roles and superadmins are out of
-// scope. The user here owns no workspace (`workspace/my` is empty), so the
+// scope. The one exception is the platform workspace owner in
+// roles-actions.spec.ts, because the settings page's platform rule turns on
+// it. The user here owns no workspace (`workspace/my` is empty), so the
 // sidebar never shows the Workspace entry.
 //
 // One file per question:

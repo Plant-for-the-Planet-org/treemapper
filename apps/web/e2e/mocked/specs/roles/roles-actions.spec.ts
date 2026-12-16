@@ -1,18 +1,21 @@
 import type { Page } from '@playwright/test'
+import type { ApiMock } from '../../api-mock'
 
 import { expect, test } from '../../test'
+import { ok } from '../../helpers/envelope'
 import {
-  OAK_GROVE,
   mockInterventionsPage,
   mockNewInterventionPage,
 } from '../../mocks/interventions'
-import { MAIN_PROJECT } from '../../mocks/session'
+import { MAIN_PROJECT, WORKSPACE, mockSession } from '../../mocks/session'
 import { mockSettingsPage } from '../../mocks/settings'
 import { mockSitesPage } from '../../mocks/sites'
 import { KNOWN_OAK, UNKNOWN_SHRUB, mockSpeciesPage } from '../../mocks/species'
 import {
+  type Role,
   SETTINGS_PAGE,
   SPECIES_PAGE,
+  openInterventions,
   projectPage,
   signInAs,
   topBarButton,
@@ -29,16 +32,66 @@ import {
 test.use({ loggedIn: true })
 
 const SITES_PAGE = projectPage('sites')
-const INTERVENTIONS_PAGE = projectPage('intervention')
 const NEW_INTERVENTION_PAGE = projectPage('new-intervention')
 
+// The settings page treats a project as a platform project by its
+// workspace's slug alone (`isPlatformWorkspace` in settings/page.tsx).
+const PLATFORM_SLUG = 'platform-projects'
+
+// The banners the settings page shows on a platform project. Matched as
+// substrings: each is one sentence of a longer notice.
+const READ_ONLY_NOTICE =
+  'This project belongs to the platform workspace, so its settings are read-only.'
+const EDIT_IN_REVIEW_NOTICE =
+  'You can edit them only while the project is in review.'
+const OWNER_ONLY_NOTICE = 'Only the platform workspace owner can change them.'
+const IN_REVIEW_NOTICE =
+  'This project is in review, so you can edit its settings.'
+
 /**
- * Opens the interventions list and waits for the first one's detail. Until
- * then the empty detail panel has a "New Intervention" button of its own.
+ * The bootstrap and settings loads for the main project in the platform
+ * workspace. The workspace keeps WORKSPACE's uid, so the project layout never
+ * switches workspaces (no `POST workspace/primary`). `workspaceRole` is the
+ * user's role in that workspace (default: a plain member); `status` is the
+ * project's (`project_status` on the server, default `active`).
  */
-async function openInterventions(page: Page) {
-  await page.goto(INTERVENTIONS_PAGE)
-  await expect(page.getByText(`HID: ${OAK_GROVE.hid}`)).toBeVisible()
+function mockPlatformProject(
+  api: ApiMock,
+  {
+    role,
+    workspaceRole = 'member',
+    status = 'active',
+  }: { role: Role; workspaceRole?: string; status?: string },
+) {
+  const project = {
+    ...MAIN_PROJECT,
+    userRole: role,
+    workspace: { ...MAIN_PROJECT.workspace, slug: PLATFORM_SLUG },
+  }
+  mockSession(api, { projects: [project] })
+  // The newest handler wins: the platform workspace in place of WORKSPACE.
+  api.get(
+    'projects',
+    ok({
+      projects: [project],
+      workspaces: [
+        { ...WORKSPACE, slug: PLATFORM_SLUG, userRole: workspaceRole },
+      ],
+    }),
+  )
+  // `status` is not on the project type, only on the server's row.
+  const withStatus = { ...project, status }
+  mockSettingsPage(api, { projects: [withStatus] })
+}
+
+const projectNameInput = (page: Page) => page.getByLabel('Project name')
+const saveButton = (page: Page) =>
+  page.getByRole('button', { name: 'Save changes' })
+
+/** Opens General settings and waits for the project read to fill the form. */
+async function openSettings(page: Page) {
+  await page.goto(SETTINGS_PAGE)
+  await expect(projectNameInput(page)).toHaveValue(MAIN_PROJECT.name)
 }
 
 test.describe('F12. What each role can see and do', () => {
@@ -183,14 +236,89 @@ test.describe('F12. What each role can see and do', () => {
       page,
       api,
     }) => {
+      mockInterventionsPage(api)
+      await openInterventions(page)
       test.fail(
         true,
         '#1194: the top bar hides Bulk Upload from "contributor" only, so an observer gets it',
       )
-      mockInterventionsPage(api)
-      await openInterventions(page)
-
       await expect(topBarButton(page, 'Bulk Upload')).toHaveCount(0)
+    })
+  })
+
+  // A project in the platform workspace is read-only for its own owner and
+  // admin, except while it is in review; the platform workspace owner may
+  // change it at any time. The server holds the same rule
+  // (`assertCanChangePlatformSettings` on `PATCH` and `DELETE /projects/:id`).
+  test.describe('platform workspace settings', () => {
+    for (const role of ['owner', 'admin'] as const) {
+      const who = role === 'owner' ? 'an owner' : 'an admin'
+
+      test(`${who} gets read-only settings while the project is not in review`, async ({
+        page,
+        api,
+      }) => {
+        mockPlatformProject(api, { role })
+        await openSettings(page)
+
+        await expect(page.getByText(READ_ONLY_NOTICE)).toBeVisible()
+        await expect(page.getByText(EDIT_IN_REVIEW_NOTICE)).toBeVisible()
+        await expect(projectNameInput(page)).toBeDisabled()
+        await expect(saveButton(page)).toBeDisabled()
+      })
+
+      test(`${who} can save settings while the project is in review`, async ({
+        page,
+        api,
+      }) => {
+        mockPlatformProject(api, { role, status: 'in_review' })
+        await openSettings(page)
+
+        await expect(page.getByText(IN_REVIEW_NOTICE)).toBeVisible()
+        await expect(projectNameInput(page)).toBeEditable()
+        await expect(saveButton(page)).toBeEnabled()
+        await expect(page.getByText(READ_ONLY_NOTICE)).toHaveCount(0)
+      })
+    }
+
+    // The server refuses the delete too while the project is locked.
+    test('an owner gets no Delete project while the project is not in review', async ({
+      page,
+      api,
+    }) => {
+      mockPlatformProject(api, { role: 'owner' })
+      await page.goto(`${SETTINGS_PAGE}?tab=danger`)
+
+      await expect(page.getByText(READ_ONLY_NOTICE)).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Delete project' }),
+      ).toHaveCount(0)
+    })
+
+    test('the platform workspace owner can save settings while the project is not in review', async ({
+      page,
+      api,
+    }) => {
+      mockPlatformProject(api, { role: 'admin', workspaceRole: 'owner' })
+      await openSettings(page)
+
+      await expect(projectNameInput(page)).toBeEditable()
+      await expect(saveButton(page)).toBeEnabled()
+      await expect(page.getByText(READ_ONLY_NOTICE)).toHaveCount(0)
+      await expect(page.getByText(IN_REVIEW_NOTICE)).toHaveCount(0)
+    })
+
+    test('a contributor is told only the platform workspace owner can change settings', async ({
+      page,
+      api,
+    }) => {
+      mockPlatformProject(api, { role: 'contributor', status: 'in_review' })
+      await openSettings(page)
+
+      await expect(page.getByText(READ_ONLY_NOTICE)).toBeVisible()
+      await expect(page.getByText(OWNER_ONLY_NOTICE)).toBeVisible()
+      await expect(projectNameInput(page)).toBeDisabled()
+      await expect(saveButton(page)).toBeDisabled()
     })
   })
 })
