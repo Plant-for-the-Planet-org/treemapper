@@ -1,0 +1,6 @@
+{
+  "users": { "value": 2500, "plus": true },
+  "projects": { "value": 1700, "plus": true },
+  "countries": { "value": 130, "plus": false },
+  "fetchedAt": null
+}
