@@ -85,6 +85,7 @@ Check these before writing a new helper. Extend them rather than copying.
 | `mocked/mocks/team.ts` | The Team page `mockTeamPage`, members `memberRow`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, pending invites `invitationRow`, the members reply `teamReply`, `TEAM_PATH` |
 | `mocked/mocks/interventions.ts` | The new intervention form: `SITES`, `SPECIES`, `mockNewInterventionPage`. The list page: `interventionRow`, `INTERVENTIONS` (`OAK_GROVE`, `HEDGE_ROW`, `LONE_OAK`), `mockInterventionsPage`, `interventionListReply` (filtered, paged), `mockInterventionList` (empty) |
 | `mocked/mocks/sites.ts` | Full site rows `PROJECT_SITES`, site members `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, the sites page `mockSitesPage`, a square polygon `square` |
+| `mocked/mocks/species.ts` | The species page `mockSpeciesPage`, a known species `KNOWN_OAK`, an unknown one `UNKNOWN_SHRUB` |
 | `mocked/mocks/uploads.ts` | Image upload (presign and `PUT /api/upload-image`): `mockPresign`, `mockImageUpload`. A tiny PNG: `TINY_PNG` |
 | `mocked/helpers/fake-token.ts`, `auth0-stub.ts` | Fake token and Auth0: `fakeJwt`, `E2E_EMAIL`, the `auth0` fixture |
 | `mocked/helpers/fake-clock.ts` | Retries and timers: `advanceClockUntilCallCount`, `expectNoAdditionalCalls`, `RETRY_WAIT_WINDOW_MS` |
