@@ -4,6 +4,7 @@ import {
   Activity,
   activitySubject,
   isEmpty,
+  linkOrigin,
   MAX_ITEMS_PER_SECTION,
   nextRunAt,
   parseRecipients,
@@ -126,6 +127,19 @@ describe('renderActivity', () => {
     expect(species.items[0]).toEqual({ title: 'Quercus robur (Oak)', detail: 'Someone asked for it', url: null });
     expect(domains.items[0].url).toBe('https://app.example.org/workspace/ws%201/domains');
     expect(projects.items[0].detail).toBe('Created by Bo');
+  });
+
+  it('links from the site root even when DASHBOARD_URL has a path', () => {
+    const { context } = renderActivity(activity, 'https://app.example.org/dashboard/');
+    expect(context.sections[0].items[0].url).toBe('https://app.example.org/project/big/approvals');
+    expect(context.sections[2].items[0].url).toBe('https://app.example.org/workspace/ws%201/domains');
+  });
+
+  it('linkOrigin keeps only scheme and host', () => {
+    expect(linkOrigin('https://app.example.org/dashboard?x=1')).toBe('https://app.example.org');
+    expect(linkOrigin('http://localhost:3000')).toBe('http://localhost:3000');
+    expect(linkOrigin('app.example.org')).toBe('');
+    expect(linkOrigin('')).toBe('');
   });
 
   it('leaves links out with no dashboard URL', () => {

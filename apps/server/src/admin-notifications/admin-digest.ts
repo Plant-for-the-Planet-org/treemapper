@@ -157,11 +157,29 @@ export function activitySubject(a: Activity): string {
 }
 
 /**
+ * Scheme and host of DASHBOARD_URL, with any path dropped. The invite email
+ * appends a query string to DASHBOARD_URL, so deployments set it to the
+ * `/dashboard` page; but every page linked here (`/project/...`,
+ * `/workspace/...`) lives at the site root, and `/dashboard/project/<uid>/...`
+ * is a 404. Empty when the value is missing or not a URL.
+ */
+export function linkOrigin(dashboardUrl: string): string {
+  const raw = (dashboardUrl ?? '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Subject and template context. Links are built only when a dashboard URL is
  * known; a relative link in an email goes nowhere.
  */
 export function renderActivity(a: Activity, dashboardUrl: string): RenderedEmail {
-  const base = dashboardUrl.trim().replace(/\/+$/, '');
+  const base = linkOrigin(dashboardUrl);
   const link = (path: string) => (base ? `${base}${path}` : null);
   const projectLink = (uid: string, page: string) => link(`/project/${encodeURIComponent(uid)}/${page}`);
   const workspaceLink = (uid: string | null, page: string) =>
