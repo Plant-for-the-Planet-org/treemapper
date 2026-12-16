@@ -13,7 +13,9 @@ Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), F3 in Layer 1
 (`mocked/specs/new-intervention.spec.ts`, 2026-12-03), F6 in Layer 1
 (`mocked/specs/sites.spec.ts`), F5 in Layer 1
 (`mocked/specs/interventions.spec.ts`, 2026-12-07), and F8 in Layer 1
-except invite links and its bugs (`mocked/specs/team.spec.ts`, 2026-12-09).
+except invite links and its bugs (`mocked/specs/team.spec.ts`, 2026-12-09),
+and F12 in Layer 1, with its open questions as `test.fixme`
+(`mocked/specs/roles/`, 2026-12-14).
 
 **How this was made:** by reading the code, not by running the app. Labels,
 endpoints and bugs below come from the source and give a path where it
@@ -99,6 +101,12 @@ email, a bad email, the invite role list, changing a role, removing a member,
 the owner row, and accepting, declining or opening an expired email invite
 from `/`. See [F8](#f8-grow-the-team-invite-accept-change-role).
 
+`apps/web/e2e/mocked/specs/roles/` covers F12 in Layer 1: the sidebar
+and top bar per role, the gated URLs, what a contributor gets when Settings,
+Approvals or Team is refused, and species and forms for an observer. The open
+questions and one known bug are `test.fixme`. See
+[F12](#f12-what-each-role-can-see-and-do).
+
 Tests 2 to 5 in [e2e-testing-plan.md, "First five
 tests"](./e2e-testing-plan.md#first-five-tests) map to F1, F2, the legacy
 links part of F2, and F10 here. Tests 3 and 4 (F2) are written. Test 2 (F1) has
@@ -183,7 +191,7 @@ Suggested spec files, one per area, in `apps/web/e2e/mocked/specs/`:
 `new-intervention.spec.ts` (F4), `interventions.spec.ts` (F5),
 `sites.spec.ts` (F6), `bulk-upload.spec.ts` (F7), `team.spec.ts` (F8),
 `approvals.spec.ts` (F9), `onboarding.spec.ts` (F10), `settings.spec.ts` (F11),
-`roles.spec.ts` (F12).
+`roles/` (F12).
 
 ---
 
@@ -193,11 +201,11 @@ Build these once, in the order the flows need them.
 
 | Need | Where | First used by |
 |---|---|---|
-| A second project (**done**: `SECOND_PROJECT`, same workspace, passed as `mockSession(api, { projects })`), and the project with each role (`owner`, `admin`, `contributor`, `observer`) (not yet) | `e2e/mocked/mocks/session.ts` (`mockSession` takes options now; add `withRole(role)` next) | F1, F2, F12 |
+| A second project (**done**: `SECOND_PROJECT`, same workspace, passed as `mockSession(api, { projects })`), and the project with each role (**done**, no helper: `{ ...MAIN_PROJECT, userRole }`, wrapped by `signInAs` in `roles/roles.shared.ts`) | `e2e/mocked/mocks/session.ts` | F1, F2, F12 |
 | A second workspace with a project in it (not yet; only the cross-workspace switch needs it) | `e2e/mocked/mocks/session.ts` | F2 scenario 3 |
 | Overview mocks: KPIs, recent additions, map data (**done**: `mockOverview(api)`, any project uid) | `e2e/mocked/mocks/overview.ts` | F1, F2 |
 | A pending, an expired and an accepted invite and their status mock (**done**: `PENDING_INVITE`, `EXPIRED_INVITE`, `ACCEPTED_INVITE`, `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
-| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members **done**: `memberRow()`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, `invitationRow()`, `teamReply()`, `mockTeamPage()`) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`, `team.ts`) | F4 to F9 |
+| Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members **done**: `memberRow()`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, `invitationRow()`, `teamReply()`, `mockTeamPage()`; the species page **done**: `KNOWN_OAK`, `UNKNOWN_SHRUB`, `mockSpeciesPage()`) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`, `team.ts`, `species.ts`) | F4 to F9, F12 |
 | A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL)`, `mockPresign(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
 | Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; GeoJSON and KML **done** as `geojsonFile()` and `kmlFile()` in the F4 and F6 specs; CSVs not yet) | A buffer passed to `setInputFiles`, built by a `<thing>File()` helper in the spec (made up, never real coordinates of a real project) | F4, F6, F7 |
 | `page.clock` for the 5s retry loop, the 2s post-success timers and the 30s overview poll | in the spec | F3, F8 |
@@ -1246,12 +1254,15 @@ Gated URLs, opened directly by a role that may not use them:
 
 1. **Observer is shown pages the server refuses.** Sites, Interventions,
    Overview KPIs, Team, Approvals and Leaderboard all load data an observer
-   gets a 403 for. Only Species, Forms, plots and tree reads work.
+   gets a 403 for. Only Species, Forms, plots and tree reads work. Open
+   decision, tracked in #1199.
 2. Team, Approvals, Forms and the top bar's Bulk Upload are hidden with
    `role !== 'contributor'`, not an allow list, so an observer **and any
    unknown or empty role** sees them.
-3. Contributors see Bulk Upload in the sidebar, the top bar hides it, and the
-   server refuses the upload.
+3. Bulk Upload is owner and admin only on the server, but the sidebar shows
+   it to every role and the top bar hides it from contributors only, so an
+   observer (and an unknown role) gets it there. It is a write, so this is a
+   plain web bug and not part of the read question (#1194).
 4. Extra permissions work on the server only. A contributor with `add_site`
    may create sites but sees no Add Site; one with `approve_intervention` may
    use the queue but sees no Approvals entry; an observer with `manage_form`
@@ -1280,12 +1291,51 @@ known bugs `test.fail()`.
 | Owner | Every sidebar item; Add Site; Delete project in the Danger Zone | none |
 | Admin | Same sidebar as owner; Settings save is enabled | No Delete project button |
 | Contributor | Overview, Sites, Species, Interventions, Leaderboard; New Intervention submits; assign unknown species | No Team, Approvals, Forms, Plots, Data Explorer, Settings; no Add Site or top bar Bulk Upload; no intervention Edit or Delete; refusal panels on `/dataexplore`, `/device-management`, `/activity` |
-| Observer | Species and Forms load; New Intervention shows the disabled submit and notice | No Plots, Data Explorer, Settings; Sites, Interventions, Team, Leaderboard with 403 mocks (`test.fixme` until question 1 is settled) |
-| Unknown or empty role | No admin items | Should not see Team, Approvals, Forms (`test.fail()`: it does today) |
+| Observer | Species and Forms load; New Intervention shows the disabled submit and notice | No Plots, Data Explorer, Settings; Sites, Interventions, Team, Approvals, Leaderboard and the overview KPIs with 403 mocks (`test.fixme` until #1199 is settled); Bulk Upload in the sidebar and top bar (`test.fail()`, #1194) |
+| Unknown or empty role | No admin items | Should not see Team, Approvals, Forms (`test.fail()`, #1196: it does today) |
 | Contributor with an extra permission | `test.fixme`: Add Site, Approvals shown | Hidden today though the server allows them |
 
 **Prerequisites:** the role variants from Phase A, and answers to questions 1
 and 2 below (question 4 in the strategy doc).
+
+**Written** (`mocked/specs/roles/`, 2026-12-14). Not repeated there,
+because other specs cover them: contributor intervention Edit and Delete
+(`interventions.spec.ts`), contributor Add Site (`sites.spec.ts`) and the
+observer's disabled submit (`new-intervention.spec.ts`).
+
+- Owner and admin: the full sidebar, Data Explorer and Live activity on the
+  overview, Add Site, top bar Bulk Upload. Owner: Delete project. Admin:
+  Settings editable and saveable, the "only the owner" note instead of
+  Delete project.
+- Contributor: field entries shown, Team, Approvals, Forms and the admin
+  entries hidden; no top bar Bulk Upload, Data Explorer or Live activity; New
+  Intervention submit enabled; unknown species can be picked for Assign, no
+  Add Species; "Go to project overview" on the Data Explorer refusal.
+- Contributor, with the server's 403: Settings shows no Delete project and
+  disabled fields and Save; Approvals shows the server's message as a toast
+  (two in dev, where StrictMode loads the board twice, one in a production
+  build); Team's "Invite User" toasts "You do not have permission" and opens
+  nothing.
+- Observer: Overview, Species and Forms shown, the admin entries hidden;
+  species read only (no checkboxes, Assign or Add Species); the forms list
+  loads.
+- Contributor and observer: the three refusal panels (`/dataexplore`,
+  `/device-management`, `/activity`), with no data call.
+- Unknown or empty role (`null` and `"viewer"`): no admin entries, and the
+  Data Explorer refusal names the role it saw.
+
+`test.fixme` (9) and `test.fail()` (5), each with its reason:
+
+- Question 1: Settings, Approvals and Team have no page gate (3, #1195); an observer
+  is offered Sites, Interventions, Team, Approvals and Leaderboard, and shown
+  the overview KPIs (6, #1199).
+- Known bug, **#1194** (`test.fail()`, 3): Bulk Upload in the sidebar for a
+  contributor and an observer, and in the top bar for an observer.
+- Known bug, **#1196** (`test.fail()`, 2): an unknown or empty role sees
+  Team, Approvals and Forms.
+
+Not written yet: extra permissions (question 2; the web reads none, so a test
+today could only assert they do nothing) and monitoring plots for a contributor (question 4).
 
 ---
 
@@ -1343,6 +1393,7 @@ normal test for the rest of the page.
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1156. `scientificSpeciesUid` is filled with the numeric species id. Harmless today: the server reads only `scientificSpeciesId` from this body | `new-intervention/utils/payloadBuilder.ts` |
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1157. A multi tree accepts a Point GeoJSON file, though the map and the type config are polygon only | `new-intervention/components/LocationSelector.tsx`, `uploadGeometryTypes` |
 | F4 | Not filed, by choice. The presign file name is `getMilliseconds()`, so only 1000 names exist. The server builds its own unique name and keeps this one only as metadata, so nothing is overwritten | `new-intervention/InterventionUploadModal.tsx` |
+| F12 | **Seen in a test** (`roles/`, `test.fixme`), no issue yet. Team, Approvals and Forms are hidden with `role !== 'contributor'`, so a member whose role is empty or unknown sees them | `component/sidebar/DashboardSidebar.tsx`, `navGroups` |
 | F1 | Notification action button only closes the modal; the per-item X removes it only on the client | `component/header/NotificationIcon.tsx` |
 | F1 | **#1137. Seen in a browser** (Layer 2). The sidebar shows a blank user name, and "U" as the initials when there is no image, for a user with no first or last name: it falls back to `user.name`, but `users/me` sends `displayName`, not `name`. `fullstack/specs/landing.spec.ts` notes it as a "known issue" for now | `component/sidebar/DashboardSidebar.tsx`, `userName` |
 | F2 | **Seen in a test** (`project-links.spec.ts`, `test.fail()`), #1143. `?project-invite=` on a project route leaves the project list empty, so the page spins behind the modal | `DashboardClientLayout.tsx`, `initializeApp` |
@@ -1357,9 +1408,9 @@ normal test for the rest of the page.
 1. **Roles (blocks F12, shapes F9 and F8).** The server refuses observers the
    sites, interventions, KPIs, team, queue and leaderboard calls, while the web
    shows them those pages. Should observers read that data (change the server)
-   or not see those pages (change the web)? Should contributors see Bulk
-   Upload in the sidebar when the top bar hides it and the server refuses it?
-   Should non-admins see the approval decision buttons? Should Settings,
+   or not see those pages (change the web)? Tracked in #1199. (Bulk Upload is
+   not part of this: it is owner and admin only on the server, so hiding it
+   from everyone else is a bug, #1194.) Should non-admins see the approval decision buttons? Should Settings,
    Approvals and Team get a page gate like Data Explorer? This is question 4
    in the strategy doc.
 2. **Extra permissions.** All five can be set on the Team page, and the server
