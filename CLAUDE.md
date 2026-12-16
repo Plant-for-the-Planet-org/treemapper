@@ -238,8 +238,14 @@ Access checks, in the order you will meet them:
 Two separate public surfaces, easy to confuse:
 
 - `/api/external/*` -- **no auth at all**, `@Public()`, IP-rate-limited to
-  30/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
-  Returns legacy-shaped intervention data for a project.
+  10/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
+  Returns legacy-shaped intervention data for a project; its consumer is
+  pp.eco, from visitors' browsers, so an API key would only end up in
+  pp.eco's bundle. It serves **public platform projects only** (anything else
+  is the same 404 as a missing one) and strips `metadata.private`, which holds
+  field teams' own form answers. `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
+  or CIDRs, read at startup) makes `IpRateLimitGuard` answer 403 on every
+  rate-limited public route, for blocking a caller without a WAF.
 - `/api/v1/public/*` -- per-project API key in `x-api-key`
   (sha256-hashed in `project_api_key`, one live key per project), additionally
   gated by `project.apiEnabled`. Envelope applies.
