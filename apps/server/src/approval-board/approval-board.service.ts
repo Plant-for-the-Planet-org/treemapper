@@ -143,6 +143,8 @@ export class ApprovalBoardService {
           interventionDescription: intervention.description,
           type: intervention.type,
           reviewStatus: intervention.reviewStatus,
+          interventionStartDate: intervention.interventionStartDate,
+          interventionEndDate: intervention.interventionEndDate,
           submittedAt: intervention.submittedAt,
           approvedAt: intervention.approvedAt,
           rejectedAt: intervention.rejectedAt,
@@ -179,6 +181,8 @@ export class ApprovalBoardService {
       interventionName: d.interventionDescription || undefined,
       type: d.type,
       reviewStatus: d.reviewStatus as ReviewStatus,
+      interventionStartDate: d.interventionStartDate || undefined,
+      interventionEndDate: d.interventionEndDate || undefined,
       submittedAt: d.submittedAt || undefined,
       approvedAt: d.approvedAt || undefined,
       rejectedAt: d.rejectedAt || undefined,
@@ -259,7 +263,9 @@ export class ApprovalBoardService {
     });
   }
 
-  // ================== Make Decision (in_review → approved | rejected) ==================
+  // ================== Make Decision (pending | in_review → approved | rejected) ==================
+  // A reviewer may decide straight from pending; "in review" is an optional
+  // step for items that need discussion first.
 
   async makeDecision(
     interventionUid: string,
@@ -286,9 +292,9 @@ export class ApprovalBoardService {
         throw new ForbiddenException('Intervention does not belong to this project');
       }
 
-      if (inv.reviewStatus !== 'in_review') {
+      if (inv.reviewStatus !== 'pending' && inv.reviewStatus !== 'in_review') {
         throw new BadRequestException(
-          `Cannot make decision: intervention is in '${inv.reviewStatus}' state (must be 'in_review')`,
+          `Cannot make decision: intervention is in '${inv.reviewStatus}' state (must be 'pending' or 'in_review')`,
         );
       }
       await this.assertNotOwnSubmission(tx, inv.projectId, adminId, inv.userId);
@@ -331,6 +337,26 @@ export class ApprovalBoardService {
             message: `Decision: ${dto.decision}. ${dto.note}`,
           });
         }
+      } else if (dto.note) {
+        // Decided straight from pending, so no thread was opened. Keep the
+        // note (a reject reason) in a thread that is closed at once.
+        const [thread] = await tx
+          .insert(reviewThread)
+          .values({
+            uid: generateUid('rvth'),
+            interventionId: inv.id,
+            status: 'closed',
+            closedAt: now,
+            closedById: adminId,
+          })
+          .returning({ id: reviewThread.id });
+        await tx.insert(reviewComment).values({
+          uid: generateUid('rvcm'),
+          threadId: thread.id,
+          authorId: adminId,
+          authorRole: 'admin',
+          message: `Decision: ${dto.decision}. ${dto.note}`,
+        });
       }
 
       return this.getInterventionReviewStatus(interventionUid, undefined, tx);
@@ -1103,6 +1129,8 @@ export class ApprovalBoardService {
           interventionDescription: intervention.description,
           type: intervention.type,
           reviewStatus: intervention.reviewStatus,
+          interventionStartDate: intervention.interventionStartDate,
+          interventionEndDate: intervention.interventionEndDate,
           submittedAt: intervention.submittedAt,
           approvedAt: intervention.approvedAt,
           rejectedAt: intervention.rejectedAt,
@@ -1141,6 +1169,8 @@ export class ApprovalBoardService {
       interventionName: d.interventionDescription || undefined,
       type: d.type,
       reviewStatus: d.reviewStatus as ReviewStatus,
+      interventionStartDate: d.interventionStartDate || undefined,
+      interventionEndDate: d.interventionEndDate || undefined,
       submittedAt: d.submittedAt || undefined,
       approvedAt: d.approvedAt || undefined,
       rejectedAt: d.rejectedAt || undefined,
@@ -1281,7 +1311,7 @@ export class ApprovalBoardService {
     });
   }
 
-  // ================== Make Site Decision (in_review → approved | rejected) ==================
+  // ================== Make Site Decision (pending | in_review → approved | rejected) ==================
 
   async makeSiteDecision(
     siteUid: string,
@@ -1304,9 +1334,9 @@ export class ApprovalBoardService {
         throw new ForbiddenException('Site does not belong to this project');
       }
 
-      if (s.reviewStatus !== 'in_review') {
+      if (s.reviewStatus !== 'pending' && s.reviewStatus !== 'in_review') {
         throw new BadRequestException(
-          `Cannot make decision: site is in '${s.reviewStatus}' state (must be 'in_review')`,
+          `Cannot make decision: site is in '${s.reviewStatus}' state (must be 'pending' or 'in_review')`,
         );
       }
       await this.assertNotOwnSubmission(tx, s.projectId, adminId, s.createdById);
@@ -1344,6 +1374,25 @@ export class ApprovalBoardService {
             message: `Decision: ${dto.decision}. ${dto.note}`,
           });
         }
+      } else if (dto.note) {
+        // See makeDecision: keep the note when deciding straight from pending.
+        const [thread] = await tx
+          .insert(reviewThread)
+          .values({
+            uid: generateUid('rvth'),
+            siteId: s.id,
+            status: 'closed',
+            closedAt: now,
+            closedById: adminId,
+          })
+          .returning({ id: reviewThread.id });
+        await tx.insert(reviewComment).values({
+          uid: generateUid('rvcm'),
+          threadId: thread.id,
+          authorId: adminId,
+          authorRole: 'admin',
+          message: `Decision: ${dto.decision}. ${dto.note}`,
+        });
       }
 
       return this.getSiteReviewStatus(siteUid, undefined, tx);
