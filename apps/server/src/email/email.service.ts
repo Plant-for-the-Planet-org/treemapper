@@ -207,6 +207,28 @@ export class EmailService {
   }
 
   /**
+   * Grouped activity email for the TreeMapper admin list. The subject and
+   * context come from renderActivity (admin-notifications/admin-digest.ts).
+   * Returns false on failure and never throws, like every send here.
+   */
+  async sendAdminActivityEmail({
+    to,
+    subject,
+    context,
+  }: {
+    to: string;
+    subject: string;
+    context: Record<string, any>;
+  }): Promise<boolean> {
+    return this.sendTemplateEmail({
+      to,
+      subject,
+      templateName: 'adminActivity',
+      context,
+    });
+  }
+
+  /**
    * Generic method to send an email using a template
    */
   private async sendTemplateEmail({
