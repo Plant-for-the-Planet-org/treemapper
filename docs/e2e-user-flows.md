@@ -1147,7 +1147,9 @@ sends a cleaned payload, and the API key life cycle.
 3. Generate an API key: the key shows once with a copy button; revoke sends the
    `DELETE`.
 4. Contributor by URL: fields locked, Save disabled.
-5. Platform project not in review: the read-only notice shows.
+5. Platform project not in review: the read-only notice shows. **Written**
+   with the role checks in `mocked/specs/roles/roles-actions.spec.ts`
+   ("platform workspace settings", see F12).
 
 **Edge cases**
 
@@ -1295,10 +1297,12 @@ known bugs `test.fail()`.
 | Unknown or empty role | No admin items | Should not see Team, Approvals, Forms (`test.fail()`, #1196: it does today) |
 | Contributor with an extra permission | `test.fixme`: Add Site, Approvals shown | Hidden today though the server allows them |
 
-**Prerequisites:** the role variants from Phase A, and answers to questions 1
-and 2 below (question 4 in the strategy doc).
+**Prerequisites:** the role variants from Phase A (**done**). Questions 1
+and 2 below (question 4 in the strategy doc) are still open, so the specs
+hold today's behaviour and mark the open points as `test.fixme` or
+`test.fail()`.
 
-**Written** (`mocked/specs/roles/`, 2026-12-14). Not repeated there,
+**Status** (Layer 1, `mocked/specs/roles/`, 2026-12-14). Not repeated there,
 because other specs cover them: contributor intervention Edit and Delete
 (`interventions.spec.ts`), contributor Add Site (`sites.spec.ts`) and the
 observer's disabled submit (`new-intervention.spec.ts`).
@@ -1312,25 +1316,43 @@ observer's disabled submit (`new-intervention.spec.ts`).
   Intervention submit enabled; unknown species can be picked for Assign, no
   Add Species; "Go to project overview" on the Data Explorer refusal.
 - Contributor, with the server's 403: Settings shows no Delete project and
-  disabled fields and Save; Approvals shows the server's message as a toast
+  disabled fields and Save, and the refused read leaves the form empty with
+  no error message; Approvals shows the server's message as a toast
   (two in dev, where StrictMode loads the board twice, one in a production
-  build); Team's "Invite User" toasts "You do not have permission" and opens
-  nothing.
+  build); Team shows "No members found." and "0 members" with no error
+  message, and "Invite User" toasts "You do not have permission" and opens
+  nothing. The role alone hides Save, Delete and Invite, so the empty form
+  and list are what tie these tests to the 403.
 - Observer: Overview, Species and Forms shown, the admin entries hidden;
   species read only (no checkboxes, Assign or Add Species); the forms list
-  loads.
+  loads. Today's answer to #1199 is held too: Sites, Interventions, Team,
+  Approvals and Leaderboard are in the sidebar, and with the KPIs refused the
+  overview stat cards show 0 with no error.
 - Contributor and observer: the three refusal panels (`/dataexplore`,
   `/device-management`, `/activity`), with no data call.
 - Unknown or empty role (`null` and `"viewer"`): no admin entries, and the
   Data Explorer refusal names the role it saw.
+- Platform workspace settings (`roles-actions.spec.ts`, 2026-12-16; F11
+  scenario 5): owner and admin get the read-only notice, a disabled form and
+  Save while the project is not in review, and an editable form with the "in
+  review" notice while it is; an owner gets no Delete project while locked;
+  the platform workspace owner can save outside review with no notice; a
+  contributor is told only the workspace owner can change settings. The
+  workspace is the session's own (`platform-projects` slug, same uid), so the
+  project layout never switches workspaces.
 
-`test.fixme` (9) and `test.fail()` (5), each with its reason:
+`test.fixme` (9) and `test.fail()` (7), each with its reason:
 
-- Question 1: Settings, Approvals and Team have no page gate (3, #1195); an observer
-  is offered Sites, Interventions, Team, Approvals and Leaderboard, and shown
-  the overview KPIs (6, #1199).
-- Known bug, **#1194** (`test.fail()`, 3): Bulk Upload in the sidebar for a
-  contributor and an observer, and in the top bar for an observer.
+- Question 1: Settings, Approvals and Team have no page gate (3, #1195); an
+  observer is offered Sites, Interventions, Team, Approvals and Leaderboard,
+  and shown the overview KPIs (6, #1199). Each fixme is the proposed answer,
+  and a normal test beside it holds today's, so a change either way goes
+  red: the Settings, Approvals and Team 403 tests each check there is no
+  refusal panel, and the observer has a sidebar test and an overview test.
+- Known bug, **#1194** (`test.fail()`, 5): Bulk Upload in the sidebar for a
+  contributor and an observer, and in the top bar for an observer and for an
+  unknown or empty role (`canBulkUpload` is `role !== 'contributor'` in
+  `DashboardTopBar.tsx`, the same deny list).
 - Known bug, **#1196** (`test.fail()`, 2): an unknown or empty role sees
   Team, Approvals and Forms.
 
@@ -1377,6 +1399,7 @@ normal test for the rest of the page.
 |---|---|---|
 | F11 | Save and location update show success on any server error: the fetcher does not throw, and the code only checks for a throw | `settings/page.tsx`, `handleSubmit` and `handleLocationUpdate` |
 | F11 | Delete project reloads the deleted project's URL, which shows "Project not found" | `settings/page.tsx`, `handleDeleteProject` |
+| F11 | **#1203.** The web calls a workspace "platform" by its slug only; the server also by `type: 'platform'`. For such a workspace with another slug, owners and admins get an editable form the server refuses. Not in a test yet: `roles-actions.spec.ts` covers the slug case only | `settings/page.tsx`, `sites/page.tsx`, `DashboardSidebar.tsx`; server `isPlatformProject` |
 | F8 | Closing an email invite with X shows "Project invite declined successfully" without calling decline. After a failed status call the user sees an error and a "declined" toast | `ProjectInviteModal.tsx`, `handleClose` |
 | F8 | A failed decline never stops the spinner | `ProjectInviteModal.tsx` |
 | F8 | Deleting an invite link made in the same session sends a timestamp as its id | `team/component/BulkInviteModal.tsx` |
@@ -1393,7 +1416,7 @@ normal test for the rest of the page.
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1156. `scientificSpeciesUid` is filled with the numeric species id. Harmless today: the server reads only `scientificSpeciesId` from this body | `new-intervention/utils/payloadBuilder.ts` |
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1157. A multi tree accepts a Point GeoJSON file, though the map and the type config are polygon only | `new-intervention/components/LocationSelector.tsx`, `uploadGeometryTypes` |
 | F4 | Not filed, by choice. The presign file name is `getMilliseconds()`, so only 1000 names exist. The server builds its own unique name and keeps this one only as metadata, so nothing is overwritten | `new-intervention/InterventionUploadModal.tsx` |
-| F12 | **Seen in a test** (`roles/`, `test.fixme`), no issue yet. Team, Approvals and Forms are hidden with `role !== 'contributor'`, so a member whose role is empty or unknown sees them | `component/sidebar/DashboardSidebar.tsx`, `navGroups` |
+| F12 | **Seen in a test** (`roles/roles-unknown.spec.ts`, `test.fail()`), #1196. Team, Approvals and Forms are hidden with `role !== 'contributor'`, so a member whose role is empty or unknown sees them | `component/sidebar/DashboardSidebar.tsx`, `navGroups` |
 | F1 | Notification action button only closes the modal; the per-item X removes it only on the client | `component/header/NotificationIcon.tsx` |
 | F1 | **#1137. Seen in a browser** (Layer 2). The sidebar shows a blank user name, and "U" as the initials when there is no image, for a user with no first or last name: it falls back to `user.name`, but `users/me` sends `displayName`, not `name`. `fullstack/specs/landing.spec.ts` notes it as a "known issue" for now | `component/sidebar/DashboardSidebar.tsx`, `userName` |
 | F2 | **Seen in a test** (`project-links.spec.ts`, `test.fail()`), #1143. `?project-invite=` on a project route leaves the project list empty, so the page spins behind the modal | `DashboardClientLayout.tsx`, `initializeApp` |
@@ -1411,8 +1434,15 @@ normal test for the rest of the page.
    or not see those pages (change the web)? Tracked in #1199. (Bulk Upload is
    not part of this: it is owner and admin only on the server, so hiding it
    from everyone else is a bug, #1194.) Should non-admins see the approval decision buttons? Should Settings,
-   Approvals and Team get a page gate like Data Explorer? This is question 4
+   Approvals and Team get a page gate like Data Explorer (#1195)? This is question 4
    in the strategy doc.
+   Part of #1195: when the server refuses the page's data, Settings shows an
+   empty form and Team an empty member list ("No members found.", "0
+   members"), with no message saying why. A refused call does not throw, so
+   neither page notices the 403. Should they show a permission message
+   instead? A page gate would answer this too, since the data call would not
+   be made. Until it is decided, the F12 tests hold today's behaviour (the
+   empty form and list), so they will need changing with the fix.
 2. **Extra permissions.** All five can be set on the Team page, and the server
    honours them (role **or** permission, for any role), but nothing in the web
    app reads them. Should the web show the actions they grant, or should the
