@@ -19,7 +19,7 @@ build:
     #
     # The API base URL is deliberately absent. Web and server share one dyno,
     # so the client calls the relative path /api/server/*, which next.config.ts
-    # rewrites to the local Nest server. Do not point it at an absolute origin.
+    # rewrites to the local Nest server. Do not point it at an absolute origin..
     NEXT_PUBLIC_AUTH0_CLIENT_ID: "KwNRBZy0MNTmxG9Qdk9w2ZGrrWp6tDlb"
     NEXT_PUBLIC_CDN_BASE: "https://cdn.treemapper.app"
     NEXT_PUBLIC_MODE: "production"
