@@ -1711,7 +1711,9 @@ const ProjectMap: React.FC<{
     token: string;
     /** Optional overlay rendered at the map's top-right (e.g. the live-activity toggle). */
     mapTopRight?: React.ReactNode;
-    /** Owner/admin only: shows the add/edit/move/delete landmark controls. */
+    /** Owner/admin only: shows the edit/move/delete landmark controls. Adding a
+     *  landmark is offered only on the Sites page map (focusSiteUid set), never
+     *  on the project overview. */
     canManageLandmarks?: boolean;
     /** Show only this site's interventions and frame the map on it (Sites page, full screen). */
     focusSiteUid?: string | null;
@@ -2873,7 +2875,8 @@ const ProjectMap: React.FC<{
                         onClear={() => setGridHighlight(null)}
                     />
                     <DateFilter range={dateRange} onChange={setDateRange} />
-                    {canManageLandmarks && !placing && (
+                    {/* Add landmark: Sites page only, not the overview map */}
+                    {canManageLandmarks && !!focusSiteUid && !placing && (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button variant="outline" className={cn(TOOLBAR_BUTTON, 'gap-2 px-3')}>
