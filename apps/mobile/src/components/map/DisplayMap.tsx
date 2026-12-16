@@ -15,7 +15,7 @@ import { updateMapBounds } from 'src/store/slice/mapBoundSlice'
 import bbox from '@turf/bbox'
 import SiteMapSource from './SiteMapSource'
 import SiteGridSource from './SiteGridSource'
-import useSiteGrids, { useCurrentGridCell } from 'src/hooks/useSiteGrids'
+import useSiteGrids, { useUserGridCell } from 'src/hooks/useSiteGrids'
 import PolygonShapeSource from './PolygonShapeSource'
 import { GeoBox } from 'realm'
 import ClusteredShapeSource from './ClusteredShapeSource'
@@ -63,7 +63,9 @@ const DisplayMap = ({ recenterRequest = 0 }: Props) => {
   const initialPosition = useCurrentPosition()
   const gridSites = useSiteGrids()
   const showSiteGrid = useSelector((state: RootState) => state.appState.showSiteGrid !== false)
-  const currentCell = useCurrentGridCell(gridSites, currentUserLocation)
+  // Same source as the "You are in" chip, so the highlighted cell and the chip
+  // always agree.
+  const currentCell = useUserGridCell(gridSites)
   const interventionData = useQuery<InterventionData>(
     RealmSchema.Intervention,
     data => {
@@ -390,7 +392,7 @@ const DisplayMap = ({ recenterRequest = 0 }: Props) => {
       {showSiteGrid && (
         <SiteGridSource
           sites={gridSites}
-          current={currentCell?.inSite ? { siteUid: currentCell.siteUid, label: currentCell.label } : null}
+          current={currentCell ? { siteUid: currentCell.siteUid, label: currentCell.label } : null}
         />
       )}
       {renderMapMarkers()}

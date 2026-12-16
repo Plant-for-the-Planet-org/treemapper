@@ -2,11 +2,10 @@ import React from 'react'
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useDispatch, useSelector } from 'react-redux'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import i18next from 'i18next'
 import { RootState } from 'src/store'
 import { setShowSiteGrid } from 'src/store/slice/appStateSlice'
-import useSiteGrids, { useCurrentGridCell } from 'src/hooks/useSiteGrids'
+import useSiteGrids, { useUserGridCell } from 'src/hooks/useSiteGrids'
 import { Colors, Typography } from 'src/utils/constants'
 import { scaleSize } from 'src/utils/constants/mixins'
 
@@ -15,18 +14,25 @@ import { scaleSize } from 'src/utils/constants/mixins'
 // an admin has turned a grid on for a site this device knows about, so most
 // users never see them. Works offline: the grid is stored on the phone and the
 // cell comes from the GPS fix alone.
+// Under the home header, never on it. HomeHeader is absolutely placed at a
+// fixed top: 80 with height 50, not offset by the safe area, so the chip used
+// to sit inside that row on short phones (iPhone SE) and cover the project and
+// site picker. Keep these in step with HomeHeader's styles.
+const HOME_HEADER_TOP = 80
+const HOME_HEADER_HEIGHT = 50
+const CHIP_TOP = HOME_HEADER_TOP + HOME_HEADER_HEIGHT + 10
+
 const SiteGridOverlay = ({ hideChip = false }: { hideChip?: boolean }) => {
   const dispatch = useDispatch()
-  const insets = useSafeAreaInsets()
   const sites = useSiteGrids()
   const show = useSelector((state: RootState) => state.appState.showSiteGrid !== false)
-  const location = useSelector((state: RootState) => state.gpsState.user_location)
-  const hit = useCurrentGridCell(sites, location)
+  // Live GPS, the site's real outline, and the selected site first when sites
+  // overlap: see useUserGridCell.
+  const hit = useUserGridCell(sites)
 
   if (!sites.length) return null
 
   const label = show ? i18next.t('label.site_grid_hide') : i18next.t('label.site_grid_show')
-  const inCell = hit?.inSite
 
   return (
     <>
@@ -39,15 +45,15 @@ const SiteGridOverlay = ({ hideChip = false }: { hideChip?: boolean }) => {
       >
         <Ionicons name={show ? 'grid' : 'grid-outline'} size={20} color={show ? Colors.PRIMARY_DARK : Colors.TEXT_COLOR} />
       </TouchableOpacity>
-      {show && !hideChip && inCell && (
-        <View pointerEvents="none" style={[styles.chipWrap, { top: insets.top + scaleSize(76) }]}>
+      {show && !hideChip && hit && (
+        <View pointerEvents="none" style={[styles.chipWrap, { top: CHIP_TOP }]}>
           <View style={styles.chip} accessibilityLiveRegion="polite">
             <Ionicons name="grid" size={13} color="#92400e" />
             <Text style={styles.chipText} numberOfLines={1}>
-              {i18next.t('label.site_grid_you_are_in', { cell: hit!.label })}
+              {i18next.t('label.site_grid_you_are_in', { cell: hit.label })}
             </Text>
-            {sites.length > 1 && !!hit!.siteName && (
-              <Text style={styles.chipSite} numberOfLines={1}>{hit!.siteName}</Text>
+            {sites.length > 1 && !!hit.siteName && (
+              <Text style={styles.chipSite} numberOfLines={1}>{hit.siteName}</Text>
             )}
           </View>
         </View>
