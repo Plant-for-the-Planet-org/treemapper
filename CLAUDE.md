@@ -173,6 +173,36 @@ mobile.
 - Someone an admin removed keeps a soft-deleted `project_member` row, and that
   row is what stops the same project being offered again.
 
+## Admin activity emails
+
+A fixed list of TreeMapper admins gets one grouped email about new requests:
+interventions and sites waiting for approval and new projects (platform
+workspace only, personal projects left out), plus species requests and email domains
+waiting for approval (any workspace). Server code is
+`apps/server/src/admin-notifications/`.
+
+- **It scans; nothing calls it.** Approval items are created in several write
+  paths, and a mobile sync or bulk upload makes hundreds at once. So a timer
+  reads what is new every 10 minutes (one query per kind) and sends one email
+  per address. Do not add a send call to a write path: the next scan already
+  covers it.
+- **Config is env only.** `ADMIN_EMAIL_NOTIFICATIONS=true` turns it on,
+  `ADMIN_NOTIFICATION_EMAILS` holds the addresses (comma separated),
+  `ADMIN_EMAIL_INTERVAL_MINUTES` (1-60) changes the window and `DASHBOARD_URL`
+  makes the links. Changing the list needs a restart. Turn it on in one
+  process only: two processes on the same database would each send every
+  email, and there is no lock between them.
+- **Nothing is stored.** Windows are aligned to the clock and scanned 2
+  minutes after they close (a row's `created_at` is its transaction's start,
+  so a slow bulk upload still lands in its own window). A restart resumes at
+  the current window, so nothing is sent twice; only a crash that keeps the
+  process down across a window boundary loses that window.
+- Only rows still waiting are sent: an item approved before the scan is left
+  out. Interventions are timed by `coalesce(submitted_at, created_at)`, so a
+  resubmitted one counts again. "Platform workspace" uses the same rule as
+  `ProjectsService.isPlatformProject` (slug `platform-projects` or type
+  `platform`).
+
 ## Server surface
 
 Global prefix `/api`. Every route is behind a global `JwtAuthGuard` unless
@@ -208,8 +238,17 @@ Access checks, in the order you will meet them:
 Two separate public surfaces, easy to confuse:
 
 - `/api/external/*` -- **no auth at all**, `@Public()`, IP-rate-limited to
-  30/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
-  Returns legacy-shaped intervention data for a project.
+  10/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
+  Returns legacy-shaped intervention data for a project; its consumer is
+  pp.eco, from visitors' browsers, so an API key would only end up in
+  pp.eco's bundle. It serves **public platform projects only** (anything else
+  is the same 404 as a missing one) and strips `metadata.private`, which holds
+  field teams' own form answers. `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
+  or CIDRs, read at startup) answers 403 on every route, for blocking a
+  caller without a WAF. It runs in an `onRequest` hook in `main.ts`, before
+  the request logger, and logs one count every 5 minutes rather than a line
+  per request: a blocked caller keeps retrying, and per-request logging can
+  use up a log plan in a day. The Heroku router still logs each request.
 - `/api/v1/public/*` -- per-project API key in `x-api-key`
   (sha256-hashed in `project_api_key`, one live key per project), additionally
   gated by `project.apiEnabled`. Envelope applies.
