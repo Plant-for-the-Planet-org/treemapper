@@ -8,7 +8,7 @@ import {
   mockNewInterventionPage,
 } from '../../mocks/interventions'
 import { MAIN_PROJECT, WORKSPACE, mockSession } from '../../mocks/session'
-import { mockSettingsPage } from '../../mocks/settings'
+import { mockSettingsPage } from '../../mocks/project-settings'
 import { mockSitesPage } from '../../mocks/sites'
 import { KNOWN_OAK, UNKNOWN_SHRUB, mockSpeciesPage } from '../../mocks/species'
 import {

@@ -4,7 +4,7 @@ import { expect, test } from '../../test'
 import { fail, ok } from '../../helpers/envelope'
 import { mockOverview } from '../../mocks/overview'
 import { MAIN_PROJECT } from '../../mocks/session'
-import { mockSettingsPage } from '../../mocks/settings'
+import { mockSettingsPage } from '../../mocks/project-settings'
 import { TEAM_PATH, mockTeamPage } from '../../mocks/team'
 import {
   OVERVIEW_PAGE,

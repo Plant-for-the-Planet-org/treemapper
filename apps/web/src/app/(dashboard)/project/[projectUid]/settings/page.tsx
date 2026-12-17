@@ -193,7 +193,7 @@ const ProjectImagesSection = ({ projectImages, onUpload, onDelete, uploading, ca
               <img src={cdnUrl('project', img.filename) ?? ''} alt={img.originalName || 'Project image'} className="w-full h-full object-cover" />
               {canEdit && (
                 <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <Button type="button" variant="destructive" size="icon" className="h-8 w-8" onClick={() => onDelete(img.uid)}>
+                  <Button type="button" variant="destructive" size="icon" className="h-8 w-8" aria-label={`Delete ${img.originalName || 'project image'}`} onClick={() => onDelete(img.uid)}>
                     <Trash2 size={14} />
                   </Button>
                 </div>
@@ -368,7 +368,7 @@ const FeatureToggle = ({ icon: Icon, title, description, checked, onToggle, disa
           </div>
         </div>
         <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-          <Switch checked={checked} onCheckedChange={onToggle} disabled={disabled} />
+          <Switch checked={checked} onCheckedChange={onToggle} disabled={disabled} aria-label={title} />
           <span className={cn('text-xs font-medium', checked ? 'text-primary' : 'text-muted-foreground')}>
             {checked ? 'Enabled' : 'Disabled'}
           </span>
@@ -456,7 +456,7 @@ const ApiSettings = ({ projectUid, accessToken, canEdit, apiEnabled, onApiToggle
             </Alert>
             <div className="flex items-center gap-2">
               <code className="flex-1 px-3 py-2 bg-foreground text-background rounded-md text-xs font-mono break-all">{newKey}</code>
-              <Button type="button" size="icon" onClick={handleCopy}>
+              <Button type="button" size="icon" aria-label="Copy API key" onClick={handleCopy}>
                 {copied ? <Check size={14} /> : <Copy size={14} />}
               </Button>
             </div>
@@ -512,7 +512,7 @@ const SubToggleRow = ({ label, description, checked, onToggle, disabled }: any) 
       <p className="text-sm font-medium text-foreground">{label}</p>
       {description && <p className="text-xs text-muted-foreground">{description}</p>}
     </div>
-    <Switch checked={checked} onCheckedChange={onToggle} disabled={disabled} />
+    <Switch checked={checked} onCheckedChange={onToggle} disabled={disabled} aria-label={label} />
   </div>
 )
 
