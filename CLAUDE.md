@@ -244,8 +244,11 @@ Two separate public surfaces, easy to confuse:
   pp.eco's bundle. It serves **public platform projects only** (anything else
   is the same 404 as a missing one) and strips `metadata.private`, which holds
   field teams' own form answers. `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
-  or CIDRs, read at startup) makes `IpRateLimitGuard` answer 403 on every
-  rate-limited public route, for blocking a caller without a WAF.
+  or CIDRs, read at startup) answers 403 on every route, for blocking a
+  caller without a WAF. It runs in an `onRequest` hook in `main.ts`, before
+  the request logger, and logs one count every 5 minutes rather than a line
+  per request: a blocked caller keeps retrying, and per-request logging can
+  use up a log plan in a day. The Heroku router still logs each request.
 - `/api/v1/public/*` -- per-project API key in `x-api-key`
   (sha256-hashed in `project_api_key`, one live key per project), additionally
   gated by `project.apiEnabled`. Envelope applies.

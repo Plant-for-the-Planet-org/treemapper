@@ -1,11 +1,9 @@
 import {
   CanActivate,
   ExecutionContext,
-  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
-  Logger,
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -14,10 +12,12 @@ import { CacheService } from 'src/cache/cache.service';
 import { resolveClientIp } from '../utils/client-ip';
 
 // PUBLIC_API_BLOCKED_IPS: comma-separated IPs or CIDR ranges refused outright
-// (403) on every route this guard covers. It is the lever for a caller that
-// keeps polling at the rate limit's edge, when there is no WAF to block it at.
-// Read once at startup, so changing it needs a restart (a Heroku config change
-// restarts the dyno by itself). Bad entries are skipped and logged, never fatal.
+// (403) on every route. It is the lever for a caller that keeps polling at the
+// rate limit's edge, when there is no WAF to block it at. main.ts applies it in
+// an onRequest hook, before the request logger, so a refused request writes no
+// log line. Read once at startup, so changing it needs a restart (a Heroku
+// config change restarts the dyno by itself). Bad entries are skipped and
+// logged, never fatal.
 export function parseBlockedIps(raw: string | undefined): { list: BlockList; count: number; invalid: string[] } {
   const list = new BlockList();
   const invalid: string[] = [];
@@ -77,18 +77,10 @@ interface RateLimitEntry {
 
 @Injectable()
 export class IpRateLimitGuard implements CanActivate {
-  private readonly logger = new Logger(IpRateLimitGuard.name);
-  private readonly blocked: BlockList;
-
   constructor(
     private reflector: Reflector,
     private cacheService: CacheService,
-  ) {
-    const { list, count, invalid } = parseBlockedIps(process.env.PUBLIC_API_BLOCKED_IPS);
-    this.blocked = list;
-    if (count) this.logger.log(`Blocking ${count} IP entr${count === 1 ? 'y' : 'ies'} on public routes`);
-    if (invalid.length) this.logger.warn(`Ignoring invalid PUBLIC_API_BLOCKED_IPS entries: ${invalid.join(', ')}`);
-  }
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const options = this.reflector.getAllAndOverride<IpRateLimitOptions>(
@@ -103,9 +95,6 @@ export class IpRateLimitGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const ip = this.resolveIp(request);
-    if (isBlockedIp(this.blocked, ip)) {
-      throw new ForbiddenException('Access from this address is blocked.');
-    }
     // routeOptions.url is the route pattern (/api/x/:id). Fastify 5 removed
     // routerPath, so this used to fall back to the raw url, query string and
     // all, and a caller could reset the limit by changing ?anything=.
