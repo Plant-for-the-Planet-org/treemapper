@@ -10,7 +10,7 @@ import {
   SECOND_PROJECT,
   mockSession,
 } from '../mocks/session';
-import { mockSettingsPage } from '../mocks/settings';
+import { mockSettingsPage } from '../mocks/project-settings';
 import { ok } from '../helpers/envelope';
 import type { Page } from '@playwright/test';
 
