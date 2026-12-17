@@ -81,12 +81,12 @@ Check these before writing a new helper. Extend them rather than copying.
 | `mocked/helpers/envelope.ts` | Success or error reply: `ok()`, `fail()` |
 | `mocked/api-mock.ts` | Network drop, HTML error page: `networkError()`, `rawResponse()`. Through the `api` fixture: `api.callsTo(method, path)`, `api.calls` to check calls and bodies |
 | `mocked/mocks/session.ts` | Bootstrap calls on every page load: `mockSession(api, { projects })`. Data: `USER`, `MAIN_PROJECT`, `SECOND_PROJECT`, `WORKSPACE` |
-| `mocked/mocks/overview.ts`, `settings.ts`, `invites.ts` | `mockOverview`, `mockSettingsPage`, `mockInviteStatus`. Invite data: `PENDING_INVITE`, `EXPIRED_INVITE`, `ACCEPTED_INVITE` |
+| `mocked/mocks/overview.ts`, `project-settings.ts`, `invites.ts` | `mockOverview`, `mockSettingsPage`, `mockInviteStatus`. API key data: `NO_API_KEY`, `EXISTING_API_KEY`, `NEW_API_KEY`, `GENERATED_API_KEY`. Settings data: `LISTED_VALUES_PROJECT` (#1206), `UPLOADED_PROJECT_IMAGE`. Invite data: `PENDING_INVITE`, `EXPIRED_INVITE`, `ACCEPTED_INVITE` |
 | `mocked/mocks/team.ts` | The Team page `mockTeamPage`, members `memberRow`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, pending invites `invitationRow`, the members reply `teamReply`, `TEAM_PATH` |
 | `mocked/mocks/interventions.ts` | The new intervention form: `SITES`, `SPECIES`, `mockNewInterventionPage`. The list page: `interventionRow`, `INTERVENTIONS` (`OAK_GROVE`, `HEDGE_ROW`, `LONE_OAK`), `mockInterventionsPage`, `interventionListReply` (filtered, paged), `mockInterventionList` (empty) |
 | `mocked/mocks/sites.ts` | Full site rows `PROJECT_SITES`, site members `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, the sites page `mockSitesPage`, a square polygon `square` |
 | `mocked/mocks/species.ts` | The species page `mockSpeciesPage`, a known species `KNOWN_OAK`, an unknown one `UNKNOWN_SHRUB` |
-| `mocked/mocks/uploads.ts` | Image upload (presign and `PUT /api/upload-image`): `mockPresign`, `mockImageUpload`. A tiny PNG: `TINY_PNG` |
+| `mocked/mocks/uploads.ts` | Image upload (presign and `PUT /api/upload-image`): `mockPresign`, `mockPresignRefused`, `mockImageUpload` (pass `{ status }` for a failed upload). Files: `TINY_PNG`, `TINY_SVG`, `oversizedPngFile()` (over 10MB) |
 | `mocked/helpers/fake-token.ts`, `auth0-stub.ts` | Fake token and Auth0: `fakeJwt`, `E2E_EMAIL`, the `auth0` fixture |
 | `mocked/helpers/fake-clock.ts` | Retries and timers: `advanceClockUntilCallCount`, `expectNoAdditionalCalls`, `RETRY_WAIT_WINDOW_MS` |
 | `fullstack/test.ts` | Real expected values (Layer 2): `backend.get(path)`, `apiCalls` |

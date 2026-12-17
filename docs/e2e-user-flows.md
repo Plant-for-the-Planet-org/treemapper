@@ -14,8 +14,9 @@ Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), F3 in Layer 1
 (`mocked/specs/sites.spec.ts`), F5 in Layer 1
 (`mocked/specs/interventions.spec.ts`, 2026-12-07), and F8 in Layer 1
 except invite links and its bugs (`mocked/specs/team.spec.ts`, 2026-12-09),
-and F12 in Layer 1, with its open questions as `test.fixme`
-(`mocked/specs/roles/`, 2026-12-14).
+F12 in Layer 1, with its open questions as `test.fixme`
+(`mocked/specs/roles/`, 2026-12-14), and F11 in Layer 1
+(`mocked/specs/project-settings.spec.ts`, 2026-12-16).
 
 **How this was made:** by reading the code, not by running the app. Labels,
 endpoints and bugs below come from the source and give a path where it
@@ -100,6 +101,11 @@ filter and sort, and the contributor gate. See
 email, a bad email, the invite role list, changing a role, removing a member,
 the owner row, and accepting, declining or opening an expired email invite
 from `/`. See [F8](#f8-grow-the-team-invite-accept-change-role).
+
+`apps/web/e2e/mocked/specs/project-settings.spec.ts` covers F11 in Layer 1: saving
+general settings, a failed save, adding an image, the location from a file,
+the approval board, the API key life cycle, and deleting the project. See
+[F11](#f11-project-settings-and-the-api-key).
 
 `apps/web/e2e/mocked/specs/roles/` covers F12 in Layer 1: the sidebar
 and top bar per role, the gated URLs, what a contributor gets when Settings,
@@ -190,7 +196,7 @@ Suggested spec files, one per area, in `apps/web/e2e/mocked/specs/`:
 `landing.spec.ts` (F1), `project-links.spec.ts` (F2), `session-errors.spec.ts` (F3),
 `new-intervention.spec.ts` (F4), `interventions.spec.ts` (F5),
 `sites.spec.ts` (F6), `bulk-upload.spec.ts` (F7), `team.spec.ts` (F8),
-`approvals.spec.ts` (F9), `onboarding.spec.ts` (F10), `settings.spec.ts` (F11),
+`approvals.spec.ts` (F9), `onboarding.spec.ts` (F10), `project-settings.spec.ts` (F11),
 `roles/` (F12).
 
 ---
@@ -206,8 +212,9 @@ Build these once, in the order the flows need them.
 | Overview mocks: KPIs, recent additions, map data (**done**: `mockOverview(api)`, any project uid) | `e2e/mocked/mocks/overview.ts` | F1, F2 |
 | A pending, an expired and an accepted invite and their status mock (**done**: `PENDING_INVITE`, `EXPIRED_INVITE`, `ACCEPTED_INVITE`, `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
 | Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members **done**: `memberRow()`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, `invitationRow()`, `teamReply()`, `mockTeamPage()`; the species page **done**: `KNOWN_OAK`, `UNKNOWN_SHRUB`, `mockSpeciesPage()`) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`, `team.ts`, `species.ts`) | F4 to F9, F12 |
-| A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL)`, `mockPresign(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
+| A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL, { status })`, `mockPresign(api)`, `mockPresignRefused(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
 | Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; GeoJSON and KML **done** as `geojsonFile()` and `kmlFile()` in the F4 and F6 specs; CSVs not yet) | A buffer passed to `setInputFiles`, built by a `<thing>File()` helper in the spec (made up, never real coordinates of a real project) | F4, F6, F7 |
+| API key status, none and exists, and a made-up key (**done**: `NO_API_KEY`, `EXISTING_API_KEY`, `NEW_API_KEY`, `GENERATED_API_KEY`) | `e2e/mocked/mocks/project-settings.ts` | F11 |
 | `page.clock` for the 5s retry loop, the 2s post-success timers and the 30s overview poll | in the spec | F3, F8 |
 | A `page.on('dialog')` handler for the few `window.alert` calls | in the spec | F11 (profile) |
 
@@ -1143,7 +1150,9 @@ sends a cleaned payload, and the API key life cycle.
 **Scenarios**
 
 1. Save general: the `PATCH` body; "Project settings updated successfully!".
-2. Save fails with 500: today it still says success (see Bugs). `test.fail()`.
+2. Save fails with 500: the server's message shows, not success. The plan
+   had this as a `test.fail()`; `handleSubmit` now checks the result with
+   `assertOk`, so it is a normal test.
 3. Generate an API key: the key shows once with a copy button; revoke sends the
    `DELETE`.
 4. Contributor by URL: fields locked, Save disabled.
@@ -1153,12 +1162,53 @@ sends a cleaned payload, and the API key life cycle.
 
 **Edge cases**
 
-- Delete project reloads the same URL and lands on "Project not found" (see
-  Bugs).
+- Delete project reloads the same URL and lands on "Project not found"
+  (#1207, see Bugs).
+- A failed API key status read shows "No API key yet" and offers "Generate
+  API key", which replaces a live key without the regenerate warning (#1210,
+  see Bugs).
 - The "Bulk upload" switch is never sent (TODO in the code, keep it).
 
-**Prerequisites:** API key status mocks (none, exists); a platform workspace
-variant.
+**Prerequisites:** API key status mocks (none, exists) (**done**); a platform
+workspace variant (in `roles-actions.spec.ts`).
+
+**Status** (Layer 1, `mocked/specs/project-settings.spec.ts`, 2026-12-17). 36 tests,
+five of them `test.fail()` for known bugs:
+
+- General: a name and target change sends only those two fields, the target
+  as a number; a save with no change says "Nothing to save" and sends
+  nothing; a save keeps a Country and Purpose the selects do not list
+  (`test.fail()`, #1206); a 500 shows the server's message; an empty name, a
+  target of 0 or below, or a website without `http` marks the field invalid
+  and sends nothing; a decimal target is refused the same way (`test.fail()`,
+  #1208).
+- Images: adding one (presign, `PUT /api/upload-image`, `POST .../images`)
+  shows it in the list. Refused without an image record: an SVG at presign
+  (the server answers `{ success: false }` inside a 200), a failed upload to
+  storage, a failed record save, and a file over 10MB before any request.
+  Deleting one removes it; a failed delete keeps it.
+- Location: a Point GeoJSON file and "Update location" sends
+  `{ originalGeometry }`; a 500 shows the server's message; a Polygon file is
+  refused (the page takes a Point only); "Update location" is disabled until a
+  location is chosen (`test.fail()`, #1209).
+- Features: turning on the approval board shows its sources and the save
+  sends only `{ approvalBoardEnabled: true }`; stored approval sources show on
+  load and a change saves only `{ approvalSettings }`; the "Project API" switch sends
+  `{ apiEnabled: true }`, "Generate API key" shows the key once with a working
+  copy button, and after a reload only the prefix shows; "Revoke" sends the
+  `DELETE`, and a new key can be generated after it; a failed generate or
+  revoke shows the server's message and changes nothing; turning access off
+  and on again sends only `{ apiEnabled }` and keeps the key; "Regenerate"
+  needs a confirm, and Cancel sends nothing; a failed key
+  status read does not offer "Generate API key" (`test.fail()`, #1210); a
+  refused switch turns back off with the server's message.
+- Danger zone: Cancel sends nothing; a confirmed delete sends one `DELETE`
+  and reloads; after a delete the owner leaves the deleted project
+  (`test.fail()`, #1207); a failed delete shows the message and stays.
+
+Scenarios 4 and 5 are in F12 (`roles-page-access.spec.ts`,
+`roles-actions.spec.ts`). Not written: the
+"Bulk upload" switch (a TODO in the code, so nothing to assert).
 
 ---
 
@@ -1397,8 +1447,12 @@ normal test for the rest of the page.
 
 | Flow | Bug | Where |
 |---|---|---|
-| F11 | Save and location update show success on any server error: the fetcher does not throw, and the code only checks for a throw | `settings/page.tsx`, `handleSubmit` and `handleLocationUpdate` |
-| F11 | Delete project reloads the deleted project's URL, which shows "Project not found" | `settings/page.tsx`, `handleDeleteProject` |
+| F11 | **Fixed** (`assertOk`), held by `project-settings.spec.ts`. Save and location update showed success on any server error | `settings/page.tsx`, `handleSubmit` and `handleLocationUpdate` |
+| F11 | **#1206**, `test.fail()` in `project-settings.spec.ts`. A loaded Country or Purpose that is not in the select's list (anything but the 11 alpha-3 codes and five purposes, so `DE`, `KEN`, `MDG` or `trees`) is emptied on load, and the next save of any field sends `null` for it, clearing the stored value. The other save tests load listed values | `settings/page.tsx`, `SelectField` and `changedFields` |
+| F11 | **#1207**, `test.fail()` in `project-settings.spec.ts`. Delete project reloads the deleted project's URL, which shows "Project not found" | `settings/page.tsx`, `handleDeleteProject` |
+| F11 | **#1210**, `test.fail()` in `project-settings.spec.ts`. A failed API key status read leaves `status` null, which renders as "No API key yet" with "Generate API key". Generate upserts on the project, so it replaces a live key without the regenerate warning | `settings/page.tsx` `ApiSettings` and `ProjectSettingsModal.tsx`, `loadStatus` |
+| F11 | **#1208**, `test.fail()` in `project-settings.spec.ts`. A decimal Target (`2.5`) passes `validateForm` but `prepareDataForApi` drops it, so `changedFields` sends `target: null` for a project that had one. The server clears `target` on null, so a typo wipes the target and the page says saved | `settings/page.tsx`, `validateForm` and `prepareDataForApi` |
+| F11 | **#1209**, `test.fail()` in `project-settings.spec.ts`. "Update location" with no location chosen sends `{ originalGeometry: null }`; the server ignores it, but the page reports success and empties the map. The test asserts a disabled button, one of the two fixes the issue allows | `settings/page.tsx`, `LocationSettings` and `handleLocationUpdate` |
 | F11 | **#1203.** The web calls a workspace "platform" by its slug only; the server also by `type: 'platform'`. For such a workspace with another slug, owners and admins get an editable form the server refuses. Not in a test yet: `roles-actions.spec.ts` covers the slug case only | `settings/page.tsx`, `sites/page.tsx`, `DashboardSidebar.tsx`; server `isPlatformProject` |
 | F8 | Closing an email invite with X shows "Project invite declined successfully" without calling decline. After a failed status call the user sees an error and a "declined" toast | `ProjectInviteModal.tsx`, `handleClose` |
 | F8 | A failed decline never stops the spinner | `ProjectInviteModal.tsx` |

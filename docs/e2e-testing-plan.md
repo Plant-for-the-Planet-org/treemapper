@@ -407,7 +407,7 @@ apps/web/
       mocks/         # made-up API data, one file per page or area
         session.ts   # made-up user, two projects, workspace; mockSession(api)
         overview.ts  # KPIs, recent additions, map data; mockOverview(api)
-        settings.ts  # the settings page's loads; mockSettingsPage(api)
+        project-settings.ts  # the settings page's loads; mockSettingsPage(api)
         invites.ts   # a pending invite; mockInviteStatus(api)
       helpers/
         fake-token.ts  # fake JWT builder, localStorage seeding
