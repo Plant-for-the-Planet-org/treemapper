@@ -573,6 +573,13 @@ nothing reads it. Copy from
   (`accounts.plant-for-the-planet.org`, `urn:plant-for-the-planet`, hard-coded
   in `apps/web/src/lib/auth/auth0-config.ts`); the server needs them as
   `AUTH0_DOMAIN` / `AUTH0_AUDIENCE`.
+- **A fresh database needs the seed, not just migrations.** Onboarding,
+  "Create project" and mobile sync put a user's project inside a shared
+  system workspace found by slug (`private-projects`, `platform-projects`,
+  `development-projects`). No migration creates those rows, so without
+  `src/database/seed.ts` onboarding fails with a bare 500 and the log says
+  "Server side workspace issue". The seed is safe to re-run and refuses a
+  non-local `DATABASE_URL` unless `ALLOW_REMOTE_SEED=1`.
 - **The database needs PostGIS** and no migration creates the extension, so a
   plain `postgres` image fails on the first geometry column. Compose uses
   `imresamu/postgis`, which enables it on first start. Not the official
@@ -585,6 +592,7 @@ run from your machine, each from its own folder, and so do migrations:
 ```bash
 docker compose up -d
 cd apps/server && npx ts-node src/database/migrate.ts
+cd apps/server && npx ts-node src/database/seed.ts      # system workspaces
 cd apps/server && npx nest start --watch   # :3001
 cd apps/web && npm run dev                 # :3000
 ```

@@ -285,7 +285,13 @@ export class UsersService {
             const workspaceSlug = this.determineWorkspaceId(surveyDetails);
             const workspaceData = await this.drizzleService.db.select({ id: workspace.id, settings: workspace.settings }).from(workspace).where(eq(workspace.slug, workspaceSlug)).limit(1)
             if (!workspaceData || workspaceData.length === 0) {
-                throw 'Server side workspace issue'
+                // A system workspace no migration creates; a fresh database
+                // needs src/database/seed.ts.
+                this.logger.error(`System workspace "${workspaceSlug}" is missing. Run src/database/seed.ts.`);
+                throw new InternalServerErrorException({
+                    message: 'Account setup is not available right now. Please try again later.',
+                    code: 'system_workspace_missing',
+                });
             }
             const workspaceId = workspaceData[0].id;
             const workspaceSettings = workspaceData[0].settings;
