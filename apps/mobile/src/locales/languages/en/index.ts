@@ -25,6 +25,7 @@ import Tour from './user/tour.json'
 import Analytics from './user/analytics.json'
 import SimpleMode from './user/simpleMode.json'
 import OfflineMaps from './user/offlineMaps.json'
+import Overview from './user/overview.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -53,4 +54,5 @@ export default {
   ...Analytics,
   ...SimpleMode,
   ...OfflineMaps,
+  ...Overview,
 };

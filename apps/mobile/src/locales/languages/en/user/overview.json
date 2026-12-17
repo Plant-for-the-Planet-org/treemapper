@@ -1,0 +1,19 @@
+{
+  "overview": "Overview",
+  "overview_hint": "Your project numbers at a glance",
+  "overview_project": "Project",
+  "overview_trees": "Trees registered",
+  "overview_interventions": "Interventions",
+  "overview_sites": "Sites",
+  "overview_last_upload": "Last upload",
+  "overview_never": "Not yet",
+  "overview_today": "Today",
+  "overview_read_only": "Read only",
+  "overview_site_tree": "1 tree",
+  "overview_site_trees": "{{n}} trees",
+  "overview_no_sites": "This project has no sites yet.",
+  "overview_no_project": "You have no project yet. Sync your data or join a project to see its numbers here.",
+  "overview_source": "Counted from the data on this phone. Last sync {{time}}.",
+  "overview_source_never": "Counted from the data on this phone. Not synced yet.",
+  "overview_offline_note": "Work from teammates shows here once the app has downloaded it."
+}

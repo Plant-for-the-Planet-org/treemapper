@@ -16,6 +16,9 @@ export interface AppInitialState {
   userSpecies: boolean,
   refreshToken: string,
   lastSyncDate: number,
+  // When a sync last sent anything to the server. lastSyncDate is stamped
+  // when a sync starts, even one that then uploads nothing.
+  lastUploadDate: number,
   speciesLocalURL: string
   dataMigrated: boolean
   updateAppCount: number,

@@ -60,6 +60,7 @@ const RootNavigator = () => {
       <Stack.Screen name="CreateProject" component={Screens.CreateProject} />
       <Stack.Screen name="Guide" component={Screens.Guide} />
       <Stack.Screen name="GuidedTours" component={Screens.GuidedTours} />
+      <Stack.Screen name="Overview" component={Screens.Overview} />
       <Stack.Screen name="Notification" component={Screens.Notification} />
       <Stack.Screen name="NotificationDetail" component={Screens.NotificationDetail} />
       <Stack.Screen name="Language" component={Screens.Language} />
