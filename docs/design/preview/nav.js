@@ -17,6 +17,15 @@ const pages = [
     ['text-input', 'Text input'],
     ['intervention-card', 'Intervention card'],
     ['map-and-its-controls', 'Map and its controls'],
+    ['select', 'Select'],
+    ['choices', 'Checkbox, radio, switch'],
+    ['tabs-and-segments', 'Tabs and segments'],
+    ['dialog-and-sheet', 'Dialog and sheet'],
+    ['toast', 'Toast'],
+    ['empty-and-offline', 'Empty and offline'],
+    ['species-picker', 'Species picker'],
+    ['photo-tile', 'Photo capture'],
+    ['stat-card', 'Stat card'],
     ['icons', 'Icons']
   ] },
   { href: 'screens.html', title: 'Screens', items: [

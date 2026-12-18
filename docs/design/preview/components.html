@@ -219,6 +219,128 @@
       <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>A green glow under the Add button, a translucent glass bar, controls over the center of the map.</p></div>
     </div>
   </section>
+  <section id="select">
+    <h2>Select</h2>
+    <p class="lede">Tap to open a list. Mobile opens a sheet; web opens a menu under the field.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><div class="field"><label>Site</label><div class="box sel"><span>Plot 4</span><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></div></div>
+ <div class="sheet" style="margin:0 -16px -16px;box-shadow:none;border-top:1px solid var(--border-subtle)"><span class="handle"></span><h3>Choose site</h3>
+ <div class="opt on"><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check"/></svg>Plot 4</div><div class="opt">Plot 2</div><div class="opt">East ridge</div></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="field" style="max-width:320px"><label>Site</label><div class="box sel"><span>Plot 4</span><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></div>
+ <div class="menu"><div class="opt on"><svg width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check"/></svg>Plot 4</div><div class="opt">Plot 2</div><div class="opt">East ridge</div></div></div></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>Show the chosen value in the field. Long lists get a search at the top.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>A native picker wheel on mobile, a select without a label.</p></div>
+    </div>
+  </section>
+  <section id="choices">
+    <h2>Checkbox, radio and switch</h2>
+    <p class="lede">Checkbox for many, radio for one, switch for a setting that applies at once.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><label class="ck on"><svg width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check"/></svg><span>Single trees</span></label><label class="ck"><svg width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check"/></svg><span>Multiple trees</span></label>
+ <label class="rd on"><i></i><span>Point</span></label><label class="rd"><i></i><span>Polygon</span></label>
+ <div class="toggle-row"><span>Upload on mobile data</span><span class="switch on"></span></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="row" style="gap:20px"><label class="ck on"><svg width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check"/></svg><span>Single trees</span></label><label class="ck"><svg width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check"/></svg><span>Multiple trees</span></label></div>
+ <div class="row" style="gap:20px"><label class="rd on"><i></i><span>Point</span></label><label class="rd"><i></i><span>Polygon</span></label></div>
+ <div class="toggle-row" style="max-width:360px"><span>Approval board</span><span class="switch on"></span></div></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>The whole row is the tap target, 48 tall on mobile.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>A switch that needs a Save button. That is a checkbox.</p></div>
+    </div>
+  </section>
+  <section id="tabs-and-segments">
+    <h2>Tabs and segmented control</h2>
+    <p class="lede">Segmented control for two to four views of the same thing. Tabs for sections of a page.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><div class="segc"><span class="on">List</span><span>Map</span></div>
+ <div class="tabline"><span class="on">Details</span><span>Trees</span><span>Photos</span></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="segc" style="max-width:300px"><span class="on">Everyone</span><span>Mine</span></div>
+ <div class="tabline"><span class="on">Details</span><span>Trees</span><span>Species</span><span>History</span></div></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>Sentence case, short labels, one active state in green.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>More than four segments, icons without labels.</p></div>
+    </div>
+  </section>
+  <section id="dialog-and-sheet">
+    <h2>Dialog and bottom sheet</h2>
+    <p class="lede">Mobile uses bottom sheets. Web uses dialogs. Both have one main action.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><div class="sheet" style="margin:-16px;box-shadow:none"><span class="handle"></span><h3>Delete this tree?</h3><p style="margin:0">It is removed from this intervention. This cannot be undone.</p><button class="btn danger block">Delete tree</button><button class="btn text block">Cancel</button></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="dlg"><h3>Delete this tree?</h3><p style="margin:0">It is removed from this intervention. This cannot be undone.</p><div class="row" style="justify-content:flex-end"><button class="btn text">Cancel</button><button class="btn danger">Delete tree</button></div></div></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>Say what happens in plain words. The action button repeats the verb.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>"Are you sure?" with OK and Cancel.</p></div>
+    </div>
+  </section>
+  <section id="toast">
+    <h2>Toast</h2>
+    <p class="lede">A short note after an action. It goes away by itself, or offers one action.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><div class="toast"><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg><span>Tree saved. It uploads when you have signal.</span></div>
+ <div class="toast"><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-undo-2"/></svg><span>Tree deleted</span><b>Undo</b></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="toast" style="max-width:420px"><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check"/></svg><span>12 interventions approved</span><b>Undo</b></div></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>One line, one action at most. Errors that need a fix stay on screen, not in a toast.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>Toasts for errors, stacking several toasts.</p></div>
+    </div>
+  </section>
+  <section id="empty-and-offline">
+    <h2>Empty and offline states</h2>
+    <p class="lede">Say what is missing and the one thing to do next.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><div class="empty"><svg width="32" height="32" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-inbox"/></svg><b>No interventions yet</b><span>Add your first one from the map.</span><button class="btn primary">Add intervention</button></div>
+ <div class="banner"><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-wifi-off"/></svg><span>Offline. Your work is saved on the phone.</span></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="empty"><svg width="32" height="32" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-inbox"/></svg><b>No interventions match</b><span>Try another site or clear the filters.</span><button class="btn secondary">Clear filters</button></div></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>Offline is a normal state: a calm line, no alarm color.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>A sad illustration, red for offline, an empty screen with no next step.</p></div>
+    </div>
+  </section>
+  <section id="species-picker">
+    <h2>Species picker</h2>
+    <p class="lede">Search first. Recent species on top. Scientific name first, common name under it.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><div class="field"><div class="box"><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-search"/></svg><input placeholder="Search species" aria-label="Search species"></div></div>
+ <div class="sp"><b>Pinus hartwegii</b><span>Hartweg's pine</span><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check"/></svg></div><div class="sp"><b>Abies religiosa</b><span>Sacred fir</span></div><div class="sp"><b>Quercus rugosa</b><span>Netleaf oak</span></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="field" style="max-width:360px"><div class="box" style="height:40px"><svg width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-search"/></svg><input placeholder="Search species" aria-label="Search species"></div></div>
+ <table class="list flat"><thead><tr><th>Species</th><th>Common name</th><th>Trees</th></tr></thead><tbody><tr><td><i>Pinus hartwegii</i></td><td>Hartweg's pine</td><td>3,100</td></tr><tr><td><i>Abies religiosa</i></td><td>Sacred fir</td><td>2,400</td></tr></tbody></table></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>Scientific names in italics on web tables. Show count only where it helps.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>A dropdown with 60,000 species, common name only.</p></div>
+    </div>
+  </section>
+  <section id="photo-tile">
+    <h2>Photo capture</h2>
+    <p class="lede">Big tile to take the photo. After capture, the photo with Retake.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><div class="row" style="flex-wrap:nowrap"><button class="ptile"><svg width="28" height="28" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-camera"/></svg><span>Take photo</span></button><div class="ptile done"><img src="../imagery/photos/planting.jpg" alt=""></div></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="row"><div class="ptile done"><img src="../imagery/photos/planting.jpg" alt=""></div><div class="ptile done"><img src="../imagery/photos/worker.jpg" alt=""></div><button class="ptile"><svg width="24" height="24" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-image-plus"/></svg><span>Add photo</span></button></div></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>Show what was captured right away. Photos load last and never block saving.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>A small text link "Add photo".</p></div>
+    </div>
+  </section>
+  <section id="stat-card">
+    <h2>Stat card</h2>
+    <p class="lede">A number people check often. Web dashboards only; mobile shows numbers inline.</p>
+    <div class="comp">
+      <div><div class="frame-label">Mobile</div><div class="phone"><div class="inner"><div class="meta mi" style="font-size:15px"><span><svg width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg><b>1,240</b> trees</span><span><svg width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg><b>12</b> species</span></div></div></div></div>
+      <div><div class="frame-label">Web</div><div class="web"><div class="inner"><div class="stat"><div class="stat-h"><span>Trees planted</span><svg width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></div><b>8.64m</b><span class="trend"><svg width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trending-up"/></svg>12% in 12 months</span></div></div></div></div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>One number, one label, one trend line or none.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>Cards for numbers nobody acts on, decorative charts.</p></div>
+    </div>
+  </section>
+
   <section id="icons">
     <h2>Icons</h2>
     <p class="lede">Today the apps use two sets. Mobile has its own SVG files, filled, with colors inside the file. Web uses lucide outline icons.</p>
