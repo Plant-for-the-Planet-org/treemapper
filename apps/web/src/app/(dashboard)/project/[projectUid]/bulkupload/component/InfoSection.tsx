@@ -158,6 +158,7 @@ const InfoSection = ({ setFileData, updateStep, selectedProject, selectedSite }:
               onDrop={handleDrop}
             >
               <input
+                aria-label="Upload a CSV or Excel file"
                 ref={fileInputRef}
                 type="file"
                 accept={SPREADSHEET_ACCEPT}
@@ -172,6 +173,7 @@ const InfoSection = ({ setFileData, updateStep, selectedProject, selectedSite }:
                     <FileText size={14} className="text-muted-foreground" />
                     <span className="text-sm font-medium text-foreground">{selectedFile.name}</span>
                     <button
+                      aria-label="Remove file"
                       onClick={(e) => { e.stopPropagation(); removeFile() }}
                       className="p-1 hover:bg-muted rounded-full transition-colors"
                     >

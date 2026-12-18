@@ -12,8 +12,8 @@ import {
   navEntry,
   projectPage,
   signInAs,
-  topBarButton,
 } from './roles.shared'
+import { topBarButton } from '../../helpers/top-bar'
 
 // F12, part 2: what a role gets when it opens a page, whether the web refuses
 // it or the server refuses the page's data. See roles.shared.ts for the whole

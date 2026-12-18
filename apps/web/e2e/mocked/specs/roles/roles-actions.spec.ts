@@ -18,8 +18,8 @@ import {
   openInterventions,
   projectPage,
   signInAs,
-  topBarButton,
 } from './roles.shared'
+import { topBarButton } from '../../helpers/top-bar'
 
 // F12, part 3: which buttons and writes each role gets. See roles.shared.ts
 // for the whole set of F12 files.
