@@ -42,6 +42,10 @@ Monorepo managed with **Turborepo** + **Yarn 1 workspaces**.
 > customer data, or anything that would be embarrassing or exploitable if
 > read by a stranger. When in doubt, ask before committing.
 
+## Design
+
+Before any change a user can see (web or mobile), read `docs/design/DESIGN.md`. Use its role tokens (`docs/design/tokens/tokens.json`), not raw hex. If a token or part you need is missing, propose it in `docs/design/` first, in the same PR. To see the guide: `node docs/design/tokens/build.mjs`, then serve `docs/design/` and open `preview/index.html`.
+
 ## Structure
 
 ```

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Color and type · TreeMapper design guide</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="../imagery/tm-logo.png" alt="">TreeMapper design</a>
+</header>
+<div class="layout">
+<aside class="side" aria-label="Guide sections"></aside>
+<div class="content">
+
+<main class="page">
+  <section id="top">
+    <h1 style="font-size:34px;line-height:42px">Color and type</h1>
+    <p class="lede">Read live from <code>tokens/tokens.json</code>. Components use role names, never hex.</p>
+  </section>
+
+  <section id="color">
+    <h2>Color</h2>
+    <p class="lede">One green, for action. Red and yellow only for status.</p>
+    <div class="tabs" role="tablist" aria-label="Color groups" id="color-tabs"></div>
+    <div id="color-panel" role="tabpanel"></div>
+  </section>
+
+  <section id="type">
+    <h2>Type</h2>
+    <p class="lede">Open Sans, two weights, sentence case.</p>
+    <div id="type-list" style="margin-top:24px"></div>
+    <h3 style="margin-top:48px">Other languages</h3>
+    <div class="spec"><div class="meta"><b>Spanish</b>body-lg</div><div style="font-size:15px;line-height:22px">Registra cada árbol plantado, incluso sin conexión.</div></div>
+    <div class="spec"><div class="meta"><b>French</b>body-lg</div><div style="font-size:15px;line-height:22px">Enregistrez chaque arbre planté, même hors connexion.</div></div>
+  </section>
+
+  <section id="space-radius-and-size">
+    <h2>Space, radius and size</h2>
+    <h3 style="margin-top:24px">Space</h3>
+    <div class="scale" id="space"></div>
+    <h3 style="margin-top:40px">Radius</h3>
+    <div class="scale">
+      <div class="step"><div class="radius-demo" style="border-radius:var(--radius-sm)"></div>sm · 8 · mobile cards, inputs</div>
+      <div class="step"><div class="radius-demo" style="border-radius:var(--radius-lg)"></div>lg · 16 · web cards, sheet tops</div>
+      <div class="step"><div class="radius-demo" style="border-radius:var(--radius-pill);height:48px"></div>pill · buttons, status</div>
+    </div>
+    <h3 style="margin-top:40px">Size</h3>
+    <p class="note">Tap target 48, map button 44, Add button 56, reference phone 390 wide. People wear gloves.</p>
+  </section>
+</main>
+
+</div>
+</div>
+<script src="nav.js"></script>
+
+<script type="module">
+const tokens = await (await fetch('../tokens/tokens.json')).json()
+const flat = {}
+const walk = (n, p) => { for (const [k, v] of Object.entries(n)) { if (k.startsWith('$')) continue; const q = [...p, k]; if (v && '$value' in v) flat[q.join('.')] = v; else if (v && typeof v === 'object') walk(v, q) } }
+walk(tokens, [])
+const res = (v) => { const m = typeof v === 'string' && v.match(/^\{(.+)\}$/); return m ? res(flat[m[1]].$value) : v }
+const lum = (hex) => { const c = hex.replace('#', '').match(/../g).map((h) => parseInt(h, 16) / 255).map((x) => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+
+const row = (path, t, showRef) => {
+  const v = res(t.$value)
+  const isHex = /^#[0-9a-f]{6}$/i.test(v)
+  // Measure each color against the background it is used on. Fills get no number.
+  const name = path.replace(/^(color\.)/, '')
+  let on = null, min = 4.5
+  if (/^(text|green|gray|red|yellow)\./.test(name)) on = '#FFFFFF'
+  if (name === 'text.on-action') on = res(flat['color.action.primary'].$value)
+  if (/^status\..*-text$/.test(name)) on = res(flat['color.' + name.replace('-text', '-bg')].$value)
+  if (/^border\./.test(name)) { on = '#FFFFFF'; min = 3 }
+  if (/^icon\./.test(name)) { on = '#FFFFFF'; min = 3 }
+  if (name === 'text.disabled') min = 0 // WCAG exempts disabled controls; the reason says where it may appear
+  if (/^(green|gray|red|yellow)\.(0|50|200)$/.test(name)) on = null
+  const r = isHex && on ? ratio(v, on) : null
+  const onLabel = on === '#FFFFFF' ? 'on white' : on ? 'on its fill' : ''
+  const ref = showRef && typeof t.$value === 'string' && t.$value.startsWith('{') ? t.$value.slice(1, -1).replace('base.', '') : ''
+  return `<div class="sw"><span class="swatch" style="background:${v}"></span><span class="name">${esc(path)}</span><span class="val">${esc(isHex ? v : 'rgba')}${ref ? '<br>' + esc(ref) : ''}</span><span class="desc">${esc(t.$description || '')}</span><span class="ratio ${r !== null && r < min ? 'fail' : ''}">${r ? r.toFixed(1) + ':1<br>' + onLabel : ''}</span></div>`
+}
+
+const tabs = [
+  ['Surfaces', (p) => p.startsWith('color.surface.')],
+  ['Text and icons', (p) => p.startsWith('color.text.') || p.startsWith('color.icon.')],
+  ['Borders', (p) => p.startsWith('color.border.')],
+  ['Action', (p) => p.startsWith('color.action.')],
+  ['Status', (p) => p.startsWith('color.status.')],
+  ['Base palette', (p) => p.startsWith('base.')]
+]
+const tabBar = document.getElementById('color-tabs')
+const panel = document.getElementById('color-panel')
+const show = (i) => {
+  const [, test] = tabs[i]
+  let html = '<div class="swatches">'
+  for (const [p, t] of Object.entries(flat)) if (test(p)) html += row(p.replace(/^(color|base)\./, ''), t, p.startsWith('color.'))
+  panel.innerHTML = html + '</div>'
+  ;[...tabBar.children].forEach((b, j) => { b.setAttribute('aria-selected', j === i); b.tabIndex = j === i ? 0 : -1 })
+}
+tabBar.innerHTML = tabs.map(([label]) => `<button role="tab" type="button">${label}</button>`).join('')
+;[...tabBar.children].forEach((b, i) => {
+  b.addEventListener('click', () => show(i))
+  b.addEventListener('keydown', (e) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (d) { const n = (i + d + tabs.length) % tabs.length; show(n); tabBar.children[n].focus() }
+  })
+})
+show(0)
+
+const samples = { display: 'Every tree, on the map.', heading: 'Interventions', section: 'Species planted', 'card-heading': '8 trees planted', 'body-lg': 'Walk the edge of the plot to draw its shape. You can do this offline.', body: 'Point · 4 species · 18 Feb 2026', label: 'Synced', button: 'Save tree' }
+let type = ''
+for (const [p, t] of Object.entries(flat)) {
+  if (t.$type !== 'typography') continue
+  const n = p.replace('type.', ''); const v = t.$value
+  type += `<div class="spec"><div class="meta"><b>${esc(n)}</b>${v.fontSize}/${v.lineHeight} · ${v.fontWeight}<br>${esc(t.$description)}</div><div style="font-size:${v.fontSize}px;line-height:${v.lineHeight}px;font-weight:${v.fontWeight};color:var(--text-primary)">${esc(samples[n] || n)}</div></div>`
+}
+document.getElementById('type-list').innerHTML = type
+
+let sp = ''
+for (const [p, t] of Object.entries(flat)) if (p.startsWith('space.')) sp += `<div class="step"><div class="block" style="width:${t.$value}px;height:${t.$value}px"></div>${t.$value}<span style="max-width:110px">${esc(t.$description)}</span></div>`
+document.getElementById('space').innerHTML = sp
+// Content above was drawn after load, so jump to the linked section again.
+if (location.hash) document.querySelector(location.hash)?.scrollIntoView()
+</script>
+</body>
+</html>

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Components · TreeMapper design guide</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M12 2 6.5 10H9l-4 6h6v6h2v-6h6l-4-6h2.5z" fill="currentColor"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M15 5.1 9 3 3 5v16l6-2.1 6 2.1 6-2V3zM15 19l-6-2.1V5l6 2.1z" fill="currentColor"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h18v2H3zm0 6h18v2H3zm0 6h12v2H3z" fill="currentColor"/></symbol>
+  <symbol id="i-plot" viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z" fill="currentColor"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 6-10 6L2 8zm-7.7 9.4L12 16l7.7-4.6L22 13l-10 6-10-6z" fill="currentColor"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" fill="currentColor"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z" fill="currentColor"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M19 10.2A7 7 0 0 0 5.3 9 5 5 0 0 0 6 19h12.5a4.5 4.5 0 0 0 .5-8.8zM10.5 16 7 12.5l1.4-1.4 2.1 2.1 5.1-5.1L17 9.5z" fill="currentColor"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.2V21h3.8L17.8 10l-3.8-3.8zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z" fill="currentColor"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.2-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4z" fill="currentColor"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.2 12.8-1.4 1.4L12 13.4l-2.8 2.8-1.4-1.4 2.8-2.8-2.8-2.8 1.4-1.4 2.8 2.8 2.8-2.8 1.4 1.4-2.8 2.8z" fill="currentColor"/></symbol>
+</svg>
+
+<header class="bar">
+  <a class="brand" href="index.html"><img src="../imagery/tm-logo.png" alt="">TreeMapper design</a>
+</header>
+<div class="layout">
+<aside class="side" aria-label="Guide sections"></aside>
+<div class="content">
+
+<main class="page">
+  <section id="top">
+    <h1 style="font-size:34px;line-height:42px">Components</h1>
+    <p class="lede">Each part on a 390-wide phone and on web, in the same state. Same colors, type and shapes; only the layout grows. Specs live in <code>components/*.md</code>. On web these are the shadcn parts in <code>apps/web/src/components/ui</code>, themed with the tokens.</p>
+  </section>
+
+  <!-- Buttons -->
+  <section id="button">
+    <h2>Button</h2>
+    <p class="lede">Pills. One filled button per screen. 48 tall on mobile.</p>
+    <div class="comp">
+      <div>
+        <div class="frame-label">Mobile</div>
+        <div class="phone"><div class="inner">
+          <button class="btn primary block">Save tree</button>
+          <button class="btn secondary block">Add another tree</button>
+          <button class="btn primary block" disabled>Save tree</button>
+          <button class="btn text block">Skip for now</button>
+        </div></div>
+      </div>
+      <div>
+        <div class="frame-label">Web</div>
+        <div class="web"><div class="inner">
+          <div class="row"><button class="btn primary"><svg width="20" height="20"><use href="#i-plus"/></svg>New intervention</button><button class="btn secondary">Export</button><button class="btn text">Cancel</button></div>
+          <div class="row"><button class="btn danger">Delete site</button><button class="btn primary" disabled>Approve</button></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>A verb on the label: "Save tree". One filled button, the rest outline or text.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>Two green buttons side by side, gradient fills, shadows, arrows on every button, uppercase labels.</p></div>
+    </div>
+  </section>
+
+  <!-- Status -->
+  <section id="status-pill">
+    <h2>Status pill</h2>
+    <p class="lede">The word pill is for detail views and headers. In lists and cards use the status icon below.</p>
+    <div class="comp">
+      <div>
+        <div class="frame-label">Mobile</div>
+        <div class="phone"><div class="inner"><div class="row">
+          <span class="pill synced">Synced</span><span class="pill pending">Pending</span><span class="st draft" role="img" aria-label="Incomplete" title="Incomplete"><svg width="20" height="20"><use href="../icons/lucide-sprite.svg#lu-circle-dashed"/></svg></span><span class="pill failed">Not synced</span>
+        </div></div></div>
+      </div>
+      <div>
+        <div class="frame-label">Web</div>
+        <div class="web"><div class="inner"><div class="row">
+          <span class="pill synced">Approved</span><span class="pill pending">In review</span><span class="pill incomplete">Draft</span><span class="pill failed">Rejected</span>
+        </div></div></div>
+      </div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>Words for review states: Approved, In review, Draft, Incomplete. Sentence case, on the title line.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>An uppercase tab hanging off the card edge, a pulsing dot, a new color per status, a word pill for sync.</p></div>
+    </div>
+    <h3 style="margin-top:40px">Status as icons</h3>
+    <p class="lede">In cards and lists, review status is an icon with a distinct shape. The word shows on hover, to screen readers, and in the detail view.</p>
+    <div class="sync-states"><div><span class="st ok" role="img" aria-label="Approved" title="Approved"><svg width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-circle-check"/></svg></span><b>Approved</b></div><div><span class="st wait" role="img" aria-label="In review" title="In review"><svg width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-clock"/></svg></span><b>In review</b></div><div><span class="st draft" role="img" aria-label="Draft" title="Draft"><svg width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-circle-dashed"/></svg></span><b>Draft</b></div><div><span class="st bad" role="img" aria-label="Rejected" title="Rejected"><svg width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-circle-x"/></svg></span><b>Rejected</b></div></div>
+    <h3 style="margin-top:40px">Sync</h3>
+    <p class="lede">Sync is one cloud icon, like Google Photos. The shape tells the state, so it works without color. Tap it for details.</p>
+    <div class="sync-states">
+      <div><svg class="sync-ic ok" width="24" height="24" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg><b>Synced</b><span>Everything is uploaded.</span></div>
+      <div><span class="ring-wrap"><svg class="ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="done" cx="22" cy="22" r="19" stroke-dasharray="119.4" stroke-dashoffset="74.6"/></svg><svg class="sync-ic up" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-upload"/></svg></span><b>Uploading</b><span>Ring shows progress.</span></div>
+      <div><svg class="sync-ic off" width="24" height="24" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-off"/></svg><b>Offline</b><span>Saved on the phone, uploads later.</span></div>
+      <div><svg class="sync-ic bad" width="24" height="24" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-alert"/></svg><b>Failed</b><span>Tap to see why and retry.</span></div>
+    </div>
+    <div class="phone" style="margin-top:20px"><div class="sheet">
+      <span class="handle"></span>
+      <h3>Uploading</h3>
+      <div class="sync-prog"><span style="width:37%"></span></div>
+      <div class="toggle-row"><span>3 of 8 interventions</span><span>2 photos left</span></div>
+      <div class="toggle-row"><span>Last synced</span><span>Today, 10:42</span></div>
+      <button class="btn secondary block">Pause upload</button>
+    </div></div>
+  </section>
+
+  <!-- Input -->
+  <section id="text-input">
+    <h2>Text input</h2>
+    <p class="lede">Label above, example as placeholder, unit inside, error that says how to fix it.</p>
+    <div class="comp">
+      <div>
+        <div class="frame-label">Mobile</div>
+        <div class="phone"><div class="inner">
+          <div class="field"><label for="h1">Height</label><div class="box"><input id="h1" placeholder="e.g. 1.2" inputmode="decimal"><span class="unit">m</span></div></div>
+          <div class="field error"><label for="d1">Diameter</label><div class="box"><input id="d1" value="abc"><span class="unit">cm</span></div><span class="msg">Enter the diameter in centimeters, for example 4.</span></div>
+        </div></div>
+      </div>
+      <div>
+        <div class="frame-label">Web</div>
+        <div class="web"><div class="inner" style="max-width:420px">
+          <div class="field"><label for="n2">Site name</label><div class="box"><input id="n2" placeholder="e.g. North slope"></div><span class="msg">Shown to everyone in the project.</span></div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Intervention card -->
+  <section id="intervention-card">
+    <h2>Intervention card</h2>
+    <p class="lede">The field photo first, a plain title, meta in smaller text, status on the title line.</p>
+    <div class="comp">
+      <div>
+        <div class="frame-label">Mobile</div>
+        <div class="phone"><div class="inner">
+          <div class="icard"><img class="thumb" src="../imagery/photos/planting.jpg" alt=""><div class="body"><div class="top"><span class="title">8 trees planted</span><svg class="sync-ic ok" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg><span class="sr">Synced</span></div><div class="meta mi"><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Point</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg>4</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>18 Feb 2026</span></div></div></div>
+          <div class="icard selected"><img class="thumb" src="../imagery/photos/worker.jpg" alt=""><div class="body"><div class="top"><span class="title">136 m fire break</span><svg class="sync-ic up" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-upload"/></svg><span class="sr">Waiting to upload</span></div><div class="meta mi"><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-route"/></svg>Line</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>12 Feb 2026</span></div></div></div>
+          <div class="icard"><span class="thumb"><svg width="24" height="24"><use href="#i-tree"/></svg></span><div class="body"><div class="top"><span class="title">2 invasive species removed</span><span class="st draft" role="img" aria-label="Incomplete" title="Incomplete"><svg width="20" height="20"><use href="../icons/lucide-sprite.svg#lu-circle-dashed"/></svg></span></div><div class="meta mi"><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Point</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-camera"/></svg>no photo yet</span></div></div><button class="btn text" aria-label="Edit" style="width:48px;padding:0;color:var(--icon-inactive)"><svg width="20" height="20"><use href="#i-edit"/></svg></button></div>
+        </div></div>
+      </div>
+      <div>
+        <div class="frame-label">Web</div>
+        <div class="web"><div class="inner">
+          <table class="list">
+            <thead><tr><th></th><th>Intervention</th><th>Type</th><th>Date</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td><img class="thumb" src="../imagery/photos/planting.jpg" alt=""></td><td>8 trees planted</td><td class="meta">Point · 4 species</td><td class="meta">18 Feb 2026</td><td><span class="pill synced">Approved</span></td></tr>
+              <tr><td><img class="thumb" src="../imagery/photos/worker.jpg" alt=""></td><td>136 m fire break</td><td class="meta">Line</td><td class="meta">12 Feb 2026</td><td><span class="pill pending">In review</span></td></tr>
+              <tr><td><span class="thumb" style="display:flex;align-items:center;justify-content:center;background:var(--surface-sunken);color:var(--icon-inactive)"><svg width="20" height="20"><use href="#i-tree"/></svg></span></td><td>2 invasive species removed</td><td class="meta">Point</td><td class="meta">9 Feb 2026</td><td><span class="pill incomplete">Draft</span></td></tr>
+            </tbody>
+          </table>
+        </div></div>
+      </div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>The photo the field worker took. Without one, a plain gray square with the type icon.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>A colored icon tile per type, a card inside a card, more than one action icon.</p></div>
+    </div>
+  </section>
+
+  <!-- Map -->
+  <section id="map-and-its-controls">
+    <h2>Map and its controls</h2>
+    <p class="lede">The map fills the screen. Round green buttons and a white bar float over it. </p>
+    <div class="comp">
+      <div>
+        <div class="frame-label">Mobile</div>
+        <div class="phone">
+          <div class="map" data-map="satellite" data-plot="1" data-zoom="14.7">
+            <div class="chip" style="padding:0;width:44px;justify-content:center"><svg class="sync-ic ok" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+            <div class="fabs">
+              <button class="fab" aria-label="Map layers"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-layers"/></svg></button>
+              <button class="fab" aria-label="My location"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-locate-fixed"/></svg></button>
+              <button class="fab" aria-label="Filters"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-list-filter"/></svg></button>
+            </div>
+            <div class="tabbar">
+              <span class="tab active"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/MapTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Map</span>
+              <span class="tab"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/InterventionTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Interventions</span>
+              <span class="tab"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/PlotTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Plots</span>
+              <span class="tab" style="color:var(--action-primary)"><span class="add"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/AddTabIcon.svg);width:22px;height:22px" aria-hidden="true"></i></span>Add</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="frame-label">Web</div>
+        <div class="web">
+          <div class="webmap" data-map="satellite" data-plot="1">
+            <div class="panel">
+              <h3>Filters</h3>
+              <div class="toggle-row"><span>All interventions</span><span class="switch on"></span></div>
+              <div class="toggle-row"><span>Monitoring plots</span><span class="switch"></span></div>
+              <div class="toggle-row"><span>Needs remeasurement</span><span class="switch"></span></div>
+              <div style="margin-top:auto"><button class="btn primary block">Apply</button></div>
+            </div>
+            <div class="fabs">
+              <button class="fab" aria-label="Map layers"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-layers"/></svg></button>
+              <button class="fab" aria-label="My location"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-locate-fixed"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <div class="frame-label" style="margin-top:24px">Bottom sheet (mobile)</div>
+        <div class="phone" style="width:100%;max-width:390px">
+          <div class="sheet">
+            <span class="handle"></span>
+            <h3>Filters</h3>
+            <div class="toggle-row"><span>All interventions</span><span class="switch on"></span></div>
+            <div class="toggle-row"><span>Monitoring plots</span><span class="switch"></span></div>
+            <button class="btn primary block">Apply</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="dodont">
+      <div><div class="verdict do"><svg><use href="#i-check"/></svg>Do</div><p>At most four map buttons, stacked on the right. Keep the center of the map clear.</p></div>
+      <div><div class="verdict dont"><svg><use href="#i-x"/></svg>Don't</div><p>A green glow under the Add button, a translucent glass bar, controls over the center of the map.</p></div>
+    </div>
+  </section>
+  <section id="icons">
+    <h2>Icons</h2>
+    <p class="lede">Today the apps use two sets. Mobile has its own SVG files, filled, with colors inside the file. Web uses lucide outline icons.</p>
+    <div class="tabs icon-tabs" role="tablist"><button role="tab" type="button" aria-selected="true">Suggested</button><button role="tab" type="button">Mobile today</button><button role="tab" type="button">Web today</button></div>
+    <div class="icon-panel">
+      <ul class="plain">
+        <li>One set for both apps: lucide. Web uses it already; mobile can use <code>lucide-react-native</code>.</li>
+        <li>24 grid, 2px stroke, color from the text or action token, never inside the file.</li>
+        <li>Active state: green icon on soft green, not a second filled icon.</li>
+        <li>Intervention types (single tree, fire break, grass removal and so on) stay our own, drawn on the same grid and stroke.</li>
+      </ul>
+      <div class="icon-demo">
+        <span class="on"><svg width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-map"/></svg>Map</span>
+        <span><svg width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-activity"/></svg>Interventions</span>
+        <span><svg width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-grid-2x2"/></svg>Plots</span>
+      </div>
+      <h3 style="margin-top:32px">Mobile today, lucide suggested</h3>
+      <div class="map-rows"><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/HamburgerIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-menu"/></svg><span><b>Menu</b><code>menu</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/HomeMapIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-folder-open"/></svg><span><b>Project picker</b><code>folder-open</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/FilterMapIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-list-filter"/></svg><span><b>Filter</b><code>list-filter</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/SatelliteIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-layers"/></svg><span><b>Map type</b><code>layers</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/GPSIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-locate-fixed"/></svg><span><b>My location</b><code>locate-fixed</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/SearchIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-search"/></svg><span><b>Search</b><code>search</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/BackIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-arrow-left"/></svg><span><b>Back</b><code>arrow-left</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/CloseIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-x"/></svg><span><b>Close</b><code>x</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/EditPenIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-pencil"/></svg><span><b>Edit</b><code>pencil</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/BinIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-trash-2"/></svg><span><b>Delete</b><code>trash-2</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/CopyIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-copy"/></svg><span><b>Copy</b><code>copy</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/ShareIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-share-2"/></svg><span><b>Share</b><code>share-2</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/ExternalLinkIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-external-link"/></svg><span><b>Open link</b><code>external-link</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/EyeIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-eye"/></svg><span><b>View</b><code>eye</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/InfoIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-info"/></svg><span><b>Info</b><code>info</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/MoreOptionIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-ellipsis-vertical"/></svg><span><b>More</b><code>ellipsis-vertical</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/RefreshIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-refresh-cw"/></svg><span><b>Refresh</b><code>refresh-cw</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/UndoIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-undo-2"/></svg><span><b>Undo</b><code>undo-2</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/DragIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-grip-vertical"/></svg><span><b>Drag</b><code>grip-vertical</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/SpeciesIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg><span><b>Species</b><code>leaf</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/MapPin.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg><span><b>Site</b><code>map-pin</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/ZoomSiteIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-scan"/></svg><span><b>Zoom to site</b><code>scan</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/HeightIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-ruler"/></svg><span><b>Height</b><code>ruler</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/WidthIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-move-horizontal"/></svg><span><b>Width</b><code>move-horizontal</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/DataExplorerIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-bar-chart-2"/></svg><span><b>Data explorer</b><code>bar-chart-2</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/ImportIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-upload"/></svg><span><b>Import</b><code>upload</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/ExportArrow.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-download"/></svg><span><b>Export</b><code>download</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/OfflineMapIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-download"/></svg><span><b>Offline map</b><code>download</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/GarminDeviceIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-watch"/></svg><span><b>Garmin device</b><code>watch</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/translate.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-languages"/></svg><span><b>Language</b><code>languages</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/CardIdIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-id-card"/></svg><span><b>ID card</b><code>id-card</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/LogoutIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-log-out"/></svg><span><b>Sign out</b><code>log-out</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/SyncSuccess.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg><span><b>Synced</b><code>cloud-check</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/CloudSyncIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-cloud-upload"/></svg><span><b>Uploading</b><code>cloud-upload</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/UnSyncIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-cloud-off"/></svg><span><b>Offline</b><code>cloud-off</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/SyncFail.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-cloud-alert"/></svg><span><b>Upload failed</b><code>cloud-alert</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/MapTabIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-map"/></svg><span><b>Map tab</b><code>map</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/InterventionTabIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-list"/></svg><span><b>Interventions tab</b><code>list</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/PlotTabIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-grid-2x2"/></svg><span><b>Plots tab</b><code>grid-2x2</code></span></div><div class="map-row"><span class="cur"><img src="../../../apps/mobile/assets/images/svg/AddTabIcon.svg" alt=""></span><svg class="arrow" width="16" height="16"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg><svg class="new" width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-plus"/></svg><span><b>Add</b><code>plus</code></span></div></div>
+      <h3 style="margin-top:32px">Keep our own, redraw on the lucide grid</h3>
+      <p class="note">Intervention and measurement types have no good lucide match. Keep them, redrawn at 24 with a 2px stroke so they sit with lucide.</p>
+      <div class="icon-grid" style="margin-top:12px"><figure><img src="../../../apps/mobile/assets/images/svg/SingleTreeIcon.svg" alt=""><figcaption>SingleTree</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/MultiTreeIcon.svg" alt=""><figcaption>MultiTree</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/FireBreakIcon.svg" alt=""><figcaption>FireBreak</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/GrassRemovalIcon.svg" alt=""><figcaption>GrassRemoval</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/SoilRemovalIcon.svg" alt=""><figcaption>SoilRemoval</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/SpeciesRemovalIcon.svg" alt=""><figcaption>SpeciesRemoval</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/RecruitTreeIcon.svg" alt=""><figcaption>RecruitTree</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/DeceasedTreeIcon.svg" alt=""><figcaption>DeceasedTree</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/PlantedIcon.svg" alt=""><figcaption>Planted</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/BioacousticsIcon.svg" alt=""><figcaption>Bioacoustics</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/CanopyCoverIcon.svg" alt=""><figcaption>CanopyCover</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/SoilMoistureIcon.svg" alt=""><figcaption>SoilMoisture</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/RemeasurementIcon.svg" alt=""><figcaption>Remeasurement</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/CircularPlotIcon.svg" alt=""><figcaption>CircularPlot</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/RectangularIcon.svg" alt=""><figcaption>Rectangular</figcaption></figure><figure><img src="../../../apps/mobile/assets/images/svg/TallyIcon.svg" alt=""><figcaption>Tally</figcaption></figure></div>
+    </div>
+    <div class="icon-panel" hidden><div class="icon-grid dark" id="mobile-icons"></div></div>
+    <div class="icon-panel" hidden><div class="icon-grid" id="web-icons"></div></div>
+  </section>
+</main>
+
+</div>
+</div>
+<script src="nav.js"></script>
+<script src="maps.js"></script>
+<script>
+// Icon tabs
+{ const bar = document.querySelector('.icon-tabs'); const btns = [...bar.children]; const panels = [...document.querySelectorAll('.icon-panel')]
+  btns.forEach((b, i) => b.addEventListener('click', () => { btns.forEach((x, j) => x.setAttribute('aria-selected', i === j)); panels.forEach((p, j) => { p.hidden = i !== j }) })) }
+// Mobile: every SVG in the app's folder, read live from the repo
+fetch('../../../apps/mobile/assets/images/svg/').then((r) => r.text()).then((html) => {
+  const names = [...html.matchAll(/href="([^"]+\.svg)"/g)].map((m) => decodeURIComponent(m[1]))
+  document.getElementById('mobile-icons').innerHTML = names.map((n) => `<figure><img src="../../../apps/mobile/assets/images/svg/${n}" alt=""><figcaption>${n.replace('.svg', '')}</figcaption></figure>`).join('')
+})
+// Web: the lucide icons the dashboard imports
+fetch('../icons/lucide-sprite.svg').then((r) => r.text()).then((svg) => {
+  const ids = [...svg.matchAll(/id="lu-([^"]+)"/g)].map((m) => m[1])
+  document.getElementById('web-icons').innerHTML = ids.map((n) => `<figure><svg width="24" height="24"><use href="../icons/lucide-sprite.svg#lu-${n}"/></svg><figcaption>${n}</figcaption></figure>`).join('')
+})
+</script>
+</body>
+</html>

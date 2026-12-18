@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screens · TreeMapper design guide</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M12 2 6.5 10H9l-4 6h6v6h2v-6h6l-4-6h2.5z" fill="currentColor"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M15 5.1 9 3 3 5v16l6-2.1 6 2.1 6-2V3zM15 19l-6-2.1V5l6 2.1z" fill="currentColor"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h18v2H3zm0 6h18v2H3zm0 6h12v2H3z" fill="currentColor"/></symbol>
+  <symbol id="i-plot" viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z" fill="currentColor"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 6-10 6L2 8zm-7.7 9.4L12 16l7.7-4.6L22 13l-10 6-10-6z" fill="currentColor"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" fill="currentColor"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z" fill="currentColor"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M19 10.2A7 7 0 0 0 5.3 9 5 5 0 0 0 6 19h12.5a4.5 4.5 0 0 0 .5-8.8zM10.5 16 7 12.5l1.4-1.4 2.1 2.1 5.1-5.1L17 9.5z" fill="currentColor"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.2V21h3.8L17.8 10l-3.8-3.8zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8z" fill="currentColor"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.2-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4z" fill="currentColor"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.2 12.8-1.4 1.4L12 13.4l-2.8 2.8-1.4-1.4 2.8-2.8-2.8-2.8 1.4-1.4 2.8 2.8 2.8-2.8 1.4 1.4-2.8 2.8z" fill="currentColor"/></symbol>
+</svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-updown" viewBox="0 0 24 24"><path d="m12 4 5 5H7zm0 16-5-5h10z" fill="currentColor"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z" fill="currentColor"/></symbol>
+  <symbol id="i-project" viewBox="0 0 24 24"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 3.5 3.5-3.5 3.5 3.5-3.5 3.5z" fill="currentColor"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z" fill="currentColor"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z" fill="currentColor"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 3h8v10H3zm10 0h8v6h-8zM3 15h8v6H3zm10-4h8v10h-8z" fill="currentColor"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 3C9 3 4 8 4 15c0 2 .5 3.5 1.2 4.8L3 22l1.4 1.4 2.2-2.2C7.9 21.7 9.4 22 11 22c7 0 11-6 9-19z" fill="currentColor"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM1 20c0-3.3 3.6-6 8-6s8 2.7 8 6v1H1zm17 1v-1c0-1.8-.7-3.4-1.9-4.7C20 15.6 23 17.5 23 20v1z" fill="currentColor"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M11 16V7.8L7.4 11.4 6 10l6-6 6 6-1.4 1.4L13 7.8V16zM4 18h16v2H4z" fill="currentColor"/></symbol>
+  <symbol id="i-approve" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm5 13.4 7.7-7.7-1.4-1.4-6.3 6.3-2.6-2.6-1.4 1.4z" fill="currentColor"/></symbol>
+</svg>
+
+<header class="bar">
+  <a class="brand" href="index.html"><img src="../imagery/tm-logo.png" alt="">TreeMapper design</a>
+</header>
+<div class="layout">
+<aside class="side" aria-label="Guide sections"></aside>
+<div class="content">
+
+<main class="page">
+  <section id="top">
+    <h1 style="font-size:34px;line-height:42px">Screens</h1>
+    <p class="lede">Parts put together into whole screens. Switch between mobile and web.</p>
+  </section>
+
+  <!-- Map home -->
+  <section id="map-home">
+    <h2>Map home</h2>
+    <p class="lede">Mobile: the map is the screen, one way to add. Web: the project overview, with stats, the list and the map together.</p>
+    <div class="tabs screen-tabs" role="tablist"><button role="tab" type="button" aria-selected="true">Mobile</button><button role="tab" type="button">Web</button></div>
+    <div class="screen-panels">
+      <div class="screen-panel" data-view="mobile">
+        <div class="phone">
+          <div class="map" data-map="satellite" data-plot="1" data-zoom="14.7" style="height:720px">
+            <div class="map-top">
+              <button class="round" aria-label="Menu"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-menu"/></svg></button>
+              <button class="where" aria-label="Change project or site"><span><b>North Slope Restoration</b><small>Plot 4</small></span><svg width="18" height="18"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></button>
+              <button class="round sync-btn" aria-label="Uploading, 3 of 8"><svg class="ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="done" cx="22" cy="22" r="19" stroke-dasharray="119.4" stroke-dashoffset="74.6"/></svg><svg class="sync-ic up" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-upload"/></svg></button>
+            </div>
+            <div class="fabs low">
+              <button class="fab" aria-label="Filters"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-list-filter"/></svg></button>
+              <button class="fab" aria-label="Satellite or map"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-layers"/></svg></button>
+              <button class="fab on" aria-label="My location, following"><svg width="22" height="22"><use href="../icons/lucide-sprite.svg#lu-locate-fixed"/></svg></button>
+            </div>
+            <div class="peek">
+              <img src="../imagery/photos/planting.jpg" alt="">
+              <div><div class="title">8 trees planted</div><div class="meta mi"><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Point</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg>4</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>18 Feb 2026</span></div></div>
+              <svg class="sync-ic ok" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg><span class="sr">Synced</span>
+            </div>
+            <div class="tabbar">
+              <span class="tab active"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/MapTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Map</span>
+              <span class="tab"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/InterventionTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Interventions</span>
+              <span class="tab"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/PlotTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Plots</span>
+              <span class="tab" style="color:var(--action-primary)"><span class="add"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/AddTabIcon.svg);width:22px;height:22px" aria-hidden="true"></i></span>Add</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="screen-panel" data-view="web" hidden>
+        <div class="sh">
+          <aside class="sh-side">
+            <div class="sh-brand"><img src="../imagery/tm-logo.png" alt=""><div><b>TreeMapper</b><span>by Plant-for-the-Planet</span></div></div>
+            <div class="sh-project"><div><b>North Slope Restoration</b><span>Platform Projects</span></div><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></div>
+            <div class="sh-groups"><div class="sh-group">Planning</div><a class="on"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-layout-dashboard"/></svg>Overview</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Sites</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg>Species</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-users"/></svg>Team</a><div class="sh-group">Field Data</div><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-activity"/></svg>Interventions</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-grid-2x2"/></svg>Plots</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-upload"/></svg>Bulk Upload</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check-square"/></svg>Approvals</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-file-text"/></svg>Forms</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-smartphone"/></svg>Devices</a><div class="sh-group">Analyse</div><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-bar-chart-2"/></svg>Data Explorer</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trophy"/></svg>Leaderboard</a></div>
+            <div class="sh-user"><span class="sh-av">PM</span><div><b>Project Manager</b><span>Admin</span></div><span class="sh-bell"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-bell"/></svg><i>2</i></span><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-settings"/></svg></div>
+          </aside>
+          <div class="sh-main">
+            <div class="sh-top"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-panel-left-close"/></svg><span class="sh-crumb"><b>North Slope Restoration</b><svg class="lu " width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg>Overview</span><span class="sh-sp"></span><button class="sh-btn sh-outline-p"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-bar-chart-2"/></svg>Data Explorer</button></div>
+            <div class="sh-body">
+              <div class="sh-stats">
+                <div class="sh-card sh-stat"><div class="sh-stat-h"><span>Trees Planted</span><span class="sh-ic"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg></span></div><b>8.64m</b><svg class="sh-spark" viewBox="0 0 200 40" preserveAspectRatio="none"><path d="M0 36 L120 36 C140 36 145 12 160 12 L200 14" fill="none" stroke="var(--sh-primary)" stroke-width="1.5"/></svg><small>12-month trend</small></div>
+                <div class="sh-card sh-stat"><div class="sh-stat-h"><span>Species Planted</span><span class="sh-ic"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-sprout"/></svg></span></div><b>84</b><svg class="sh-spark" viewBox="0 0 200 40" preserveAspectRatio="none"><path d="M0 34 L100 34 C130 34 140 14 165 14 C180 14 185 22 200 24" fill="none" stroke="var(--sh-primary)" stroke-width="1.5"/></svg><small>12-month trend</small></div>
+                <div class="sh-card sh-stat"><div class="sh-stat-h"><span>Restoration Area</span><span class="sh-ic"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map"/></svg></span></div><b>29.5k ha</b><svg class="sh-spark" viewBox="0 0 200 40" preserveAspectRatio="none"><path d="M0 36 L40 36 C50 36 52 8 62 8 C72 8 74 36 84 36 L200 36" fill="none" stroke="var(--sh-primary)" stroke-width="1.5"/></svg><small>12-month trend</small></div>
+                <div class="sh-card sh-stat"><div class="sh-stat-h"><span>Active Contributors</span><span class="sh-ic"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-activity"/></svg></span></div><b>2</b><svg class="sh-spark" viewBox="0 0 200 40" preserveAspectRatio="none"><path d="M0 36 L140 36 C150 36 152 14 165 14 L200 14" fill="none" stroke="var(--sh-primary)" stroke-width="1.5"/></svg><small>12-month trend</small></div>
+              </div>
+              <div class="sh-split">
+                <div class="sh-card sh-list">
+                  <div class="sh-list-h"><div class="sh-input"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-search"/></svg><span>Search by HID…</span></div><button class="sh-icon-btn"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-panel-left-close"/></svg></button></div>
+                  <div class="sh-count">1,829 interventions</div>
+                  <div class="sh-ocard"><span class="sh-tile"><svg class="lu " width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></span><div class="sh-ib"><code>RFDJ4V</code><div><i class="sh-sq" style="--c:#bbf451"></i>Multi tree registration</div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg><b>6,900</b> trees</div><div>8,151 m²</div></div><svg class="lu sh-sync" width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+                  <div class="sh-ocard"><span class="sh-tile"><svg class="lu " width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></span><div class="sh-ib"><code>PY5M99</code><div><i class="sh-sq" style="--c:#bbf451"></i>Multi tree registration</div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg><b>13,000</b> trees</div><div>2.15 ha</div></div><svg class="lu sh-sync" width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+                  <div class="sh-ocard"><span class="sh-tile"><svg class="lu " width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></span><div class="sh-ib"><code>SPMAYZ</code><div><i class="sh-sq" style="--c:#bbf451"></i>Multi tree registration</div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg><b>20,550</b> trees</div><div>2.53 ha</div></div><svg class="lu sh-sync" width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+                  <div class="sh-ocard"><span class="sh-tile"><svg class="lu " width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></span><div class="sh-ib"><code>ZPGXN9</code><div><i class="sh-sq" style="--c:#86efac"></i>Single tree registration</div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg><b>1</b> trees</div><div>—</div></div><svg class="lu sh-sync" width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+                </div>
+                <div class="sh-map" data-map="satellite" data-plot="1" data-zoom="14.6">
+                  <div class="sh-map-top"><div class="sh-select"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>All sites (18)<svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></div><div class="sh-select"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>All time<svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></div><span class="sh-sp"></span><div class="sh-select"><i class="sh-live"></i>Live activity<svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-left"/></svg></div></div>
+                  <div class="sh-legend"><div class="sh-legend-h"><b>Interventions</b><svg class="lu " width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-panel-left-close"/></svg></div><div><i class="sh-sq" style="--c:#bbf451"></i>Multi tree registration<span>1,800</span></div><div><i class="sh-sq round" style="--c:#86efac"></i>Single tree registration<span>29</span></div></div>
+                  <div class="sh-mapctl"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-layers"/></svg><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-scan"/></svg><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-maximize-2"/></svg></div>
+                  <div class="sh-mapctl low"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-plus"/></svg><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-minus"/></svg></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interventions list -->
+  <section id="interventions">
+    <h2>Interventions</h2>
+    <p class="lede">Mobile: one list, one tap to open. Web: list, map and full details side by side.</p>
+    <div class="tabs screen-tabs" role="tablist"><button role="tab" type="button" aria-selected="true">Mobile</button><button role="tab" type="button">Web</button></div>
+    <div class="screen-panels">
+      <div class="screen-panel" data-view="mobile">
+        <div class="phone" style="position:relative">
+          <div class="screen-head"><h2 style="font-size:26px">Interventions</h2></div>
+          <div class="inner" style="padding-top:0;padding-bottom:110px">
+            <div class="field"><div class="box"><svg width="20" height="20"><use href="#i-search"/></svg><input placeholder="Search interventions" aria-label="Search interventions"></div></div>
+            <div class="row" style="gap:8px"><span class="filter on">All</span><span class="filter">Not synced</span><span class="filter">Incomplete</span></div>
+            <div class="icard"><img class="thumb" src="../imagery/photos/planting.jpg" alt=""><div class="body"><div class="top"><span class="title">8 trees planted</span><svg class="sync-ic ok" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg><span class="sr">Synced</span></div><div class="meta mi"><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Point</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg>4</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>18 Feb 2026</span></div></div></div>
+            <div class="icard"><img class="thumb" src="../imagery/photos/worker.jpg" alt=""><div class="body"><div class="top"><span class="title">136 m fire break</span><svg class="sync-ic up" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-upload"/></svg><span class="sr">Waiting to upload</span></div><div class="meta mi"><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-route"/></svg>Line</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>12 Feb 2026</span></div></div></div>
+            <div class="icard"><img class="thumb" src="../imagery/photos/pines.jpg" alt=""><div class="body"><div class="top"><span class="title">40 trees planted</span><svg class="sync-ic bad" width="20" height="20" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-alert"/></svg><span class="sr">Upload failed</span></div><div class="meta mi"><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-pentagon"/></svg>Polygon</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg>2</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>10 Feb 2026</span></div></div></div>
+            <div class="icard"><span class="thumb"><svg width="24" height="24"><use href="#i-tree"/></svg></span><div class="body"><div class="top"><span class="title">2 invasive species removed</span><span class="st draft" role="img" aria-label="Incomplete" title="Incomplete"><svg width="20" height="20"><use href="../icons/lucide-sprite.svg#lu-circle-dashed"/></svg></span></div><div class="meta mi"><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Point</span><span><svg width="14" height="14"><use href="../icons/lucide-sprite.svg#lu-camera"/></svg>no photo yet</span></div></div></div>
+          </div>
+          <div class="tabbar" style="position:absolute">
+            <span class="tab"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/MapTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Map</span>
+            <span class="tab active"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/InterventionTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Interventions</span>
+            <span class="tab"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/PlotTabIcon.svg);width:24px;height:24px" aria-hidden="true"></i>Plots</span>
+            <span class="tab" style="color:var(--action-primary)"><span class="add"><i class="app-ic" style="--src:url(../../../apps/mobile/assets/images/svg/AddTabIcon.svg);width:22px;height:22px" aria-hidden="true"></i></span>Add</span>
+          </div>
+        </div>
+      </div>
+      <div class="screen-panel" data-view="web" hidden>
+        <div class="sh">
+          <aside class="sh-side">
+            <div class="sh-brand"><img src="../imagery/tm-logo.png" alt=""><div><b>TreeMapper</b><span>by Plant-for-the-Planet</span></div></div>
+            <div class="sh-project"><div><b>North Slope Restoration</b><span>Platform Projects</span></div><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></div>
+            <div class="sh-groups"><div class="sh-group">Planning</div><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-layout-dashboard"/></svg>Overview</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Sites</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg>Species</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-users"/></svg>Team</a><div class="sh-group">Field Data</div><a class="on"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-activity"/></svg>Interventions</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-grid-2x2"/></svg>Plots</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-upload"/></svg>Bulk Upload</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check-square"/></svg>Approvals</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-file-text"/></svg>Forms</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-smartphone"/></svg>Devices</a><div class="sh-group">Analyse</div><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-bar-chart-2"/></svg>Data Explorer</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trophy"/></svg>Leaderboard</a></div>
+            <div class="sh-user"><span class="sh-av">PM</span><div><b>Project Manager</b><span>Admin</span></div><span class="sh-bell"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-bell"/></svg><i>2</i></span><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-settings"/></svg></div>
+          </aside>
+          <div class="sh-main">
+            <div class="sh-top"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-panel-left-close"/></svg><span class="sh-crumb"><b>North Slope Restoration</b><svg class="lu " width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg>Interventions</span><span class="sh-sp"></span><button class="sh-btn sh-outline"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>All Time</button><button class="sh-btn sh-outline"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-upload"/></svg>Bulk Upload</button><button class="sh-btn sh-primary"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-plus"/></svg>New Intervention</button></div>
+            <div class="sh-body sh-split2">
+              <div class="sh-col">
+                <div class="sh-list-h"><div class="sh-input"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-search"/></svg><span>Search by HID…</span></div><button class="sh-btn sh-outline"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-list-filter"/></svg>Filter</button><button class="sh-icon-btn b"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-flag"/></svg></button><button class="sh-icon-btn b"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-arrow-down"/></svg></button></div>
+                <div class="sh-count"><span>1,888 interventions</span><span><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check-square"/></svg>Select</span></div>
+                <div class="sh-icard sel"><span class="sh-tile"><svg class="lu " width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></span><div class="sh-ib"><div><b>6,900 Trees</b><code>RFDJ4V</code></div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Las Lomas 7a</div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>Dec 16, 2026<span class="sh-dotsep"></span><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg><b>12</b> species</div></div><svg class="lu sh-sync" width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+                <div class="sh-icard"><span class="sh-tile"><svg class="lu " width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></span><div class="sh-ib"><div><b>13,000 Trees</b><code>PY5M99</code></div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Las Lomas 5</div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>Dec 16, 2026<span class="sh-dotsep"></span><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg><b>12</b> species</div></div><svg class="lu sh-sync" width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+                <div class="sh-icard"><span class="sh-tile"><svg class="lu " width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></span><div class="sh-ib"><div><b>20,550 Trees</b><code>SPMAYZ</code></div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Las Lomas 5</div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>Dec 15, 2026<span class="sh-dotsep"></span><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg><b>10</b> species</div></div><svg class="lu sh-sync" width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+                <div class="sh-icard"><span class="sh-tile"><svg class="lu " width="18" height="18" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg></span><div class="sh-ib"><div><b>16,100 Trees</b><code>ZPGXN9</code></div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Las Lomas 5</div><div><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>Dec 15, 2026<span class="sh-dotsep"></span><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg><b>8</b> species</div></div><svg class="lu sh-sync" width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg></div>
+              </div>
+              <div class="sh-col">
+                <div class="sh-card sh-polymap" data-map="satellite" data-plot="1" data-zoom="15.6"><div class="sh-zoom"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-plus"/></svg><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-minus"/></svg></div><span class="sh-chip">Satellite</span></div>
+                <div class="sh-card sh-detail">
+                  <div class="sh-detail-h"><h3>Multi Tree Registration</h3><span class="sh-badge solid">Completed</span><span class="sh-badge out"><svg class="lu " width="13" height="13" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-cloud-check"/></svg>Synced</span><span class="sh-sp"></span><button class="sh-btn sh-ghost"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-pencil"/></svg>Edit</button><button class="sh-btn sh-ghost danger"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trash-2"/></svg>Delete</button></div>
+                  <div class="sh-muted">HID: RFDJ4V · Created December 16, 2026</div>
+                  <div class="sh-facts"><span><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trees"/></svg><b>6,900</b> Trees</span><span><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg><b>12</b> Species</span><span><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-tree-pine"/></svg><b>4</b> Sample Trees</span></div>
+                  <div class="sh-kv"><div><small>Dates</small><span><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-calendar"/></svg>December 16, 2026 – December 16, 2026</span></div><div><small>Site</small><span><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Las Lomas 7a</span></div></div>
+                  <div><small class="sh-lbl">Description</small><div class="sh-muted">Add description…</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Add tree -->
+  <section id="add-tree">
+    <h2>Add a tree</h2>
+    <p class="lede">Mobile: one step at a time, one action. Web: edit in a dialog over the list.</p>
+    <div class="tabs screen-tabs" role="tablist"><button role="tab" type="button" aria-selected="true">Mobile</button><button role="tab" type="button">Web</button></div>
+    <div class="screen-panels">
+      <div class="screen-panel" data-view="mobile">
+        <div class="phone">
+          <div class="screen-head"><button class="icon-btn" aria-label="Back"><svg width="24" height="24"><use href="#i-back"/></svg></button><div><div class="step">Step 2 of 3</div><h3>Tree details</h3></div></div>
+          <div class="progress"><span style="width:66%"></span></div>
+          <div class="inner">
+            <div class="photo-slot"><img src="../imagery/photos/planting.jpg" alt="Photo of the tree"><button class="btn secondary" style="height:40px;font-size:15px"><svg width="18" height="18"><use href="#i-camera"/></svg>Retake</button></div>
+            <div class="field"><label for="sp">Species</label><div class="box"><input id="sp" value="Pinus hartwegii"></div></div>
+            <div class="row" style="flex-wrap:nowrap">
+              <div class="field" style="flex:1"><label for="ht">Height</label><div class="box"><input id="ht" value="0.4" inputmode="decimal"><span class="unit">m</span></div></div>
+              <div class="field" style="flex:1"><label for="dm">Diameter</label><div class="box"><input id="dm" placeholder="e.g. 2" inputmode="decimal"><span class="unit">cm</span></div></div>
+            </div>
+            <div class="field"><label for="tag">Tag number</label><div class="box"><input id="tag" placeholder="Optional"></div><span class="msg">Only if the tree has a tag.</span></div>
+            <button class="btn primary block" style="margin-top:8px">Save tree</button>
+            <button class="btn text block">Skip for now</button>
+          </div>
+        </div>
+      </div>
+      <div class="screen-panel" data-view="web" hidden>
+        <div class="sh">
+          <aside class="sh-side">
+            <div class="sh-brand"><img src="../imagery/tm-logo.png" alt=""><div><b>TreeMapper</b><span>by Plant-for-the-Planet</span></div></div>
+            <div class="sh-project"><div><b>North Slope Restoration</b><span>Platform Projects</span></div><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></div>
+            <div class="sh-groups"><div class="sh-group">Planning</div><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-layout-dashboard"/></svg>Overview</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-map-pin"/></svg>Sites</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-leaf"/></svg>Species</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-users"/></svg>Team</a><div class="sh-group">Field Data</div><a class="on"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-activity"/></svg>Interventions</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-grid-2x2"/></svg>Plots</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-upload"/></svg>Bulk Upload</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-check-square"/></svg>Approvals</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-file-text"/></svg>Forms</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-smartphone"/></svg>Devices</a><div class="sh-group">Analyse</div><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-bar-chart-2"/></svg>Data Explorer</a><a class=""><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-trophy"/></svg>Leaderboard</a></div>
+            <div class="sh-user"><span class="sh-av">PM</span><div><b>Project Manager</b><span>Admin</span></div><span class="sh-bell"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-bell"/></svg><i>2</i></span><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-settings"/></svg></div>
+          </aside>
+          <div class="sh-main sh-dim">
+            <div class="sh-top"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-panel-left-close"/></svg><span class="sh-crumb"><b>North Slope Restoration</b><svg class="lu " width="14" height="14" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-right"/></svg>Interventions</span><span class="sh-sp"></span><button class="sh-btn sh-primary"><svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-plus"/></svg>New Intervention</button></div>
+            <div class="sh-dialog">
+              <div class="sh-dialog-h"><h3>Edit tree</h3><span class="sh-muted">RFDJ4V · Tree 12</span></div>
+              <div class="sh-form">
+                <label>Species<div class="sh-field">Pinus hartwegii<svg class="lu " width="16" height="16" aria-hidden="true"><use href="../icons/lucide-sprite.svg#lu-chevron-down"/></svg></div></label>
+                <label>Tag number<div class="sh-field ph">Optional</div></label>
+                <label>Height<div class="sh-field">0.4<span>m</span></div></label>
+                <label>Diameter<div class="sh-field ph">e.g. 2<span>cm</span></div></label>
+              </div>
+              <div class="sh-photo"><img src="../imagery/photos/planting.jpg" alt=""></div>
+              <div class="sh-dialog-f"><button class="sh-btn sh-outline">Cancel</button><button class="sh-btn sh-primary">Save changes</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+</div>
+</div>
+<script src="nav.js"></script>
+<script src="maps.js"></script>
+<script>
+// Mobile / Web switch per screen
+document.querySelectorAll('section').forEach((sec) => {
+  const bar = sec.querySelector('.screen-tabs'); if (!bar) return
+  const btns = [...bar.children]; const panels = [...sec.querySelectorAll('.screen-panel')]
+  const show = (i) => { btns.forEach((b, j) => b.setAttribute('aria-selected', i === j)); panels.forEach((p, j) => { p.hidden = i !== j }) }
+  btns.forEach((b, i) => b.addEventListener('click', () => { show(i); fit(); (window.__maps || []).forEach((m) => m.resize()) }))
+})
+// Show web screens at true desktop width (1280), scaled to fit the column.
+const fit = () => document.querySelectorAll('.sh').forEach((el) => {
+  const box = el.parentElement; box.classList.add('sh-fit')
+  const w = box.clientWidth || box.parentElement.clientWidth; if (!w) return
+  const z = Math.min(1, w / 1280); el.style.zoom = z
+})
+addEventListener('resize', fit); fit()
+</script>
+</body>
+</html>

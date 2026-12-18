@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TreeMapper design guide</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="../imagery/tm-logo.png" alt="">TreeMapper design</a>
+</header>
+<div class="layout">
+<aside class="side" aria-label="Guide sections"></aside>
+<div class="content">
+
+<div class="hero">
+  <img src="../imagery/photos/drone.jpg" alt="Drone view of a restoration plot with each tree marked as a point">
+  <div class="scrim">
+    <div class="scrim-inner">
+      <h1>The field comes first.</h1>
+      <p>How TreeMapper looks and behaves on web and mobile, for the people who record restoration in the field and the people who follow it from a desk.</p>
+    </div>
+  </div>
+</div>
+
+<main class="page">
+  <section id="who-we-design-for">
+    <h2>Who we design for</h2>
+    <p class="lede">A planter on a slope at noon, gloves on, an old phone, no signal. A project manager at a laptop checking what came in. When their needs pull apart, the person in the field wins.</p>
+  </section>
+
+  <section id="principles">
+    <h2>Principles</h2>
+    <div class="principles">
+      <div><h3>The field is the hero</h3><p>Photos of actual sites carry the feeling. The interface steps back so the land can speak.</p></div>
+      <div><h3>Show the actual place</h3><p>Use the project's own photos and its own map. An honest, imperfect photo beats a perfect generic one.</p></div>
+      <div><h3>Map first</h3><p>Data lives on the map. Controls float over it and cover no more than they must.</p></div>
+      <div><h3>One green, for action</h3><p>Planet Green marks what you can do. It is never decoration and never a background wash.</p></div>
+      <div><h3>One main action per screen</h3><p>The next step is always obvious. Everything else is lighter.</p></div>
+      <div><h3>Status is a color and a word</h3><p>Never color alone, so it reads in sunlight and for color-blind users.</p></div>
+      <div><h3>Built for sun, gloves and no signal</h3><p>Large targets, strong contrast, and offline is a normal state, not an error.</p></div>
+      <div><h3>Web for admins, mobile for the field</h3><p>Web can show a lot on one screen. Mobile shows only what the field needs right now.</p></div>
+      <div><h3>Always show where you are</h3><p>Project and site are visible on every map screen, one tap to change.</p></div>
+    </div>
+  </section>
+
+  <section id="photos">
+    <h2>Photos</h2>
+    <p class="lede">Photos do the work other products give to illustration. Work, not posing. Natural light, no filters. The green in a photo is the land's green, not ours.</p>
+    <div class="photos">
+      <figure class="wide"><img src="../imagery/photos/planting.jpg" alt="A planter puts a seedling into burned ground"><figcaption>Hands in the soil: the moment TreeMapper exists to record.</figcaption></figure>
+      <figure><img src="../imagery/photos/worker.jpg" alt="A field worker walks across a site with a tool"><figcaption>People at work, seen from behind or busy, not smiling at the camera.</figcaption></figure>
+      <figure><img src="../imagery/photos/pines.jpg" alt="Young pines on a grassy slope"><figcaption>The result, years later.</figcaption></figure>
+    </div>
+
+    <h3 style="margin-top:56px">Text on a photo</h3>
+    <div class="pair">
+      <div>
+        <div class="verdict do"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.2-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4z"/></svg>Do: flat scrim, white text</div>
+        <div class="photo-text"><img src="../imagery/photos/road.jpg" alt=""><div class="label on-scrim"><strong>Example site</strong>Site name and one line, no more</div></div>
+      </div>
+      <div>
+        <div class="verdict dont"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.2 12.8-1.4 1.4L12 13.4l-2.8 2.8-1.4-1.4 2.8-2.8-2.8-2.8 1.4-1.4 2.8 2.8 2.8-2.8 1.4 1.4-2.8 2.8z"/></svg>Don't: text straight on the photo</div>
+        <div class="photo-text"><img src="../imagery/photos/mountain.jpg" alt=""><div class="label" style="inset:0 0 auto 0"><strong>Example site</strong>Site name and one line, no more</div></div>
+      </div>
+    </div>
+
+    <h3 style="margin-top:56px">When the photo cannot load</h3>
+    <div class="pair">
+      <div>
+        <div class="verdict do"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.2-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4z"/></svg>Do: a plain surface with the site name</div>
+        <div class="offline">Example site, plot 4</div>
+      </div>
+      <div>
+        <p class="note" style="margin-top:28px">No shimmer, no placeholder drawing, no stock photo. The task never waits for a photo: it loads last and only when there is signal.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="for-agents-and-developers">
+    <h2>For agents and developers</h2>
+    <p class="lede">The rules behind these pages live in <code>docs/design/DESIGN.md</code>, and every value in <code>tokens/tokens.json</code>, each with its reason. Read them before changing anything a user sees. Missing a token or a part? Propose it there first.</p>
+  </section>
+</main>
+
+</div>
+</div>
+<script src="nav.js"></script>
+</body>
+</html>
