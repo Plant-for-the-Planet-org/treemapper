@@ -88,6 +88,7 @@ Check these before writing a new helper. Extend them rather than copying.
 | `mocked/mocks/species.ts` | The species page `mockSpeciesPage`, a known species `KNOWN_OAK`, an unknown one `UNKNOWN_SHRUB` |
 | `mocked/mocks/uploads.ts` | Image upload (presign and `PUT /api/upload-image`): `mockPresign`, `mockPresignRefused`, `mockImageUpload` (pass `{ status }` for a failed upload). Files: `TINY_PNG`, `TINY_SVG`, `oversizedPngFile()` (over 10MB) |
 | `mocked/helpers/fake-token.ts`, `auth0-stub.ts` | Fake token and Auth0: `fakeJwt`, `E2E_EMAIL`, the `auth0` fixture |
+| `mocked/helpers/top-bar.ts` | A button in the page's top bar, not the sidebar entry of the same name: `topBarButton(page, name)` |
 | `mocked/helpers/fake-clock.ts` | Retries and timers: `advanceClockUntilCallCount`, `expectNoAdditionalCalls`, `RETRY_WAIT_WINDOW_MS` |
 | `fullstack/test.ts` | Real expected values (Layer 2): `backend.get(path)`, `apiCalls` |
 

@@ -15,8 +15,9 @@ Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), F3 in Layer 1
 (`mocked/specs/interventions.spec.ts`, 2026-12-07), and F8 in Layer 1
 except invite links and its bugs (`mocked/specs/team.spec.ts`, 2026-12-09),
 F12 in Layer 1, with its open questions as `test.fixme`
-(`mocked/specs/roles/`, 2026-12-14), and F11 in Layer 1
-(`mocked/specs/project-settings.spec.ts`, 2026-12-16).
+(`mocked/specs/roles/`, 2026-12-14), F11 in Layer 1
+(`mocked/specs/project-settings.spec.ts`, 2026-12-16), and F7 in Layer 1
+(`mocked/specs/bulk-upload.spec.ts`, 2026-12-18).
 
 **How this was made:** by reading the code, not by running the app. Labels,
 endpoints and bugs below come from the source and give a path where it
@@ -898,10 +899,35 @@ it.
 **Edge cases**
 
 - "Go to interventions" after success goes to `/project/undefined/intervention`
-  (known issue in the strategy doc). Write as `test.fail()` with a ticket.
+  (known issue in the strategy doc). **Done** as `test.fail()`, #1213.
 
 **Prerequisites:** a valid and an invalid CSV, built in the spec as buffers
-(a `csvFile()` helper) from the "Download template" columns.
+(a `csvFile()` helper) from the "Download template" columns (**done**). An
+`.xlsx` built the same way with `write-excel-file/node` (an `xlsxFile()`
+helper, already a dependency) (**done**).
+
+**Status** (Layer 1, `mocked/specs/bulk-upload.spec.ts`, 2026-12-18). 18 tests,
+four of them `test.fail()` for known bugs:
+
+| Scenario | Layer 1 (mocked) |
+|---|---|
+| 1. Happy path | **Done**, from the top bar's "Bulk Upload". Checks the type, project, site, dates (UTC), `[lng, lat]` geometry, tree count, species and a unique `clientId` per row. Also: with no site picked, rows are sent without `plantProjectSite`. A Multi row with one species is **done** as `test.fail()` (#1218) |
+| 2. One bad row | **Done**. "Fix 1 errors to continue" is disabled, the errors dialog names the rule, the "Errors" tab shows only that row, and nothing is posted |
+| 3. Fix the row inline | **Done**. Also: deleting the bad row uploads the rest |
+| 4. A `.xls` file | **Done**, but the message is "The old .xls format is not supported. Save the file as .xlsx or .csv and try again." "Please upload an Excel (.xlsx) or CSV file." is for a file that is not a spreadsheet, also **done** |
+| 5. Only headers | **Done**. Stays on the upload step |
+| 6. Server failure and retry | **Done** three ways: a refused upload shows the server's reason and the retry sends the same `clientId`s; a network failure, then a retry where one row is `already_uploaded`, counts both as saved; a partial save lists the failed row by its sheet ID, and "Retry failed rows" sends only that row |
+| Extra: a file over 10MB | **Done**. The error shows and there is no Continue button. The plan listed this as a bug, but the flow does not go on |
+| Extra: a valid `.xlsx` | **Done**. Real date and number cells, headers padded with spaces. One POST whose dates, geometry and cells match the CSV test. Fails if date cells stop being read as `DD/MM/YYYY` (checked by switching the reader to `iso`), if padded headers stop being trimmed, or if a `read-excel-file` upgrade changes what is read |
+| Extra: sites fail to load | **Done**. "Try again" loads them |
+| Edge: "Go to interventions" | **Done** as `test.fail()`, #1213 |
+| Extra: the summary names the project | **Done** as `test.fail()`, #1213 |
+| Extra: plant diameter sent as width | **Done** as `test.fail()`, #1216 |
+
+Not covered: `.tsv` files, the custom format path
+(`bulkupload/custom-format/`), and the full set of validation rules (those
+belong in unit tests). Site cards are picked by their heading inside the card
+until #1219 gives them a role.
 
 ---
 
@@ -1463,8 +1489,11 @@ normal test for the rest of the page.
 | F6 | Site delete makes no API call; the delete dialog is never opened | `sites/page.tsx` |
 | F6 | `maxAreaHa` is declared but never read, so no area limit is enforced | `component/GeoJSONfileupload.tsx` |
 | F6 | **Seen in a test** (`sites.spec.ts`, `test.fail()`), #1159. Editing a site sends back the description the list cut to its first two sentences, so saving a name change can overwrite a longer description. A two-sentence one also gains a double space | `sites/page.tsx`, `truncateDescription` and `handleSave` |
-| F7 | A file over 10MB shows an error but still continues | `bulkupload/component/InfoSection.tsx` |
-| F7 | `AVERAGE PLANT WIDTH` is read for width, but validation checks `AVERAGE PLANT DIAMETER` | `bulkupload/component/UploadSuccess.tsx`, `DataValidation.tsx` |
+| F7 | **#1218**, `test.fail()` in `bulk-upload.spec.ts`. A Multi row with one species sends `treesPlanted: "010"` and a species `count: "10"`, both strings: `parseSpeciesData` keeps the raw CSV value, and the total sums it onto `0`. Two or more species are fine | `bulkupload/component/DataValidation.tsx`, `parseSpeciesData` and `calculatedTreesPlanted` |
+| F7 | **#1219**, not in a test yet. Site cards on step 1 are plain `div`s with `onClick`: no role, no `tabIndex`, no keyboard handler, no selected state, so a keyboard or screen reader user cannot pick a site. `bulk-upload.spec.ts` picks a card by its heading inside `[data-slot="card"]` for now. Once fixed, pick by `getByRole('radio', { name })` and assert `aria-checked="true"` | `bulkupload/component/SelectProjectSite.tsx` |
+| F7 | **#1213**, two `test.fail()` in `bulk-upload.spec.ts`. The Project row is blank on the summary, success and error screens: the page reads `projectName`, but the store project has `name`. "Go to interventions" opens `/project/undefined/intervention`, because the link is built from `selectedProject.uid`, which the page state (`{ name, id }`) never sets | `bulkupload/component/SelectProjectSite.tsx`, `UploadSuccess.tsx` |
+| F7 | **#1216**, `test.fail()` in `bulk-upload.spec.ts`. Plant width is never sent: the template and validation use `AVERAGE PLANT DIAMETER`, but the upload reads `AVERAGE PLANT WIDTH`, so `width` and `metadata.averageWidth` are always empty | `bulkupload/component/UploadSuccess.tsx`, `transformDataForUpload` |
+| F7 | **Not a bug.** The plan said a file over 10MB shows an error but still continues. `bulk-upload.spec.ts` shows the error hides the Continue button, so the user cannot go on | `bulkupload/component/InfoSection.tsx` |
 | F5 | **Seen in a test** (`interventions.spec.ts`, `test.fail()`), #1166. `?id=` for an intervention on page 1 always shows the first one, in dev and in the production build. Both load effects run on mount; the one with no target sees no selection in its closure and selects row 0 | `intervention/page.tsx`, the two load effects and `fetchInterventionData` |
 | F5 | Dead UI: ownership transfer is never opened (and its fetcher URL has a stray `}`), "Update Location" and "Add Image" fake an upload with a timer | `InterventionDetails.tsx`, `api.fetch.ts` |
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1156. `scientificSpeciesUid` is filled with the numeric species id. Harmless today: the server reads only `scientificSpeciesId` from this body | `new-intervention/utils/payloadBuilder.ts` |
