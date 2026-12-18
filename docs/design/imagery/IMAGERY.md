@@ -48,14 +48,13 @@ Inside working screens (forms, tables, the map) photos stay out of the way. The 
 
 ## Photos in this folder
 
-Draft set taken from the team design canvas. Credits and consent are not yet confirmed:
-**fill this table before merging.**
+Plant-for-the-Planet's own photos (Planet CI), confirmed 18 Dec 2026. Fill in place and year where known.
 
 | File | What | Where | Credit | Consent |
 |---|---|---|---|---|
-| `drone.jpg` | Drone view of a plot with tree points over it | to confirm | to confirm | no people |
-| `planting.jpg` | Planter putting a seedling in burned ground | to confirm | to confirm | to confirm |
-| `worker.jpg` | Field worker walking a site, from behind | to confirm | to confirm | not recognizable |
-| `mountain.jpg` | Person walking toward a mountain, from behind | to confirm | to confirm | not recognizable |
-| `pines.jpg` | Young pine forest on a slope | to confirm | to confirm | no people |
-| `road.jpg` | Forest road through pines | to confirm | to confirm | no people |
+| `drone.jpg` | Drone view of a plot with tree points over it | to confirm | Plant-for-the-Planet | no people |
+| `planting.jpg` | Planter putting a seedling in burned ground | to confirm | Plant-for-the-Planet | to confirm |
+| `worker.jpg` | Field worker walking a site, from behind | to confirm | Plant-for-the-Planet | not recognizable |
+| `mountain.jpg` | Person walking toward a mountain, from behind | to confirm | Plant-for-the-Planet | not recognizable |
+| `pines.jpg` | Young pine forest on a slope | to confirm | Plant-for-the-Planet | no people |
+| `road.jpg` | Forest road through pines | to confirm | Plant-for-the-Planet | no people |
