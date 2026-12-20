@@ -200,6 +200,7 @@ export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy 
     const [interventions, sites] = await Promise.all([
       this.drizzle.db
         .select({
+          workspaceUid: workspace.uid,
           workspaceName: workspace.name,
           projectUid: project.uid,
           projectName: project.name,
@@ -218,10 +219,11 @@ export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy 
             this.inWindow(submitted, from, to),
           ),
         )
-        .groupBy(workspace.name, project.uid, project.name)
+        .groupBy(workspace.uid, workspace.name, project.uid, project.name)
         .limit(ROW_LIMIT),
       this.drizzle.db
         .select({
+          workspaceUid: workspace.uid,
           workspaceName: workspace.name,
           projectUid: project.uid,
           projectName: project.name,
@@ -240,17 +242,24 @@ export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy 
             this.inWindow(sql`${site.createdAt}`, from, to),
           ),
         )
-        .groupBy(workspace.name, project.uid, project.name)
+        .groupBy(workspace.uid, workspace.name, project.uid, project.name)
         .limit(ROW_LIMIT),
     ]);
     this.warnIfCut('projects with pending interventions', interventions);
     this.warnIfCut('projects with pending sites', sites);
 
     const byProject = new Map<string, PendingApprovals>();
-    const entry = (r: { workspaceName: string; projectUid: string; projectName: string }) => {
+    const entry = (r: { workspaceUid: string; workspaceName: string; projectUid: string; projectName: string }) => {
       let e = byProject.get(r.projectUid);
       if (!e) {
-        e = { workspaceName: r.workspaceName, projectUid: r.projectUid, projectName: r.projectName, interventions: 0, sites: 0 };
+        e = {
+          workspaceUid: r.workspaceUid,
+          workspaceName: r.workspaceName,
+          projectUid: r.projectUid,
+          projectName: r.projectName,
+          interventions: 0,
+          sites: 0,
+        };
         byProject.set(r.projectUid, e);
       }
       return e;

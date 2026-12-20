@@ -49,6 +49,7 @@ export function parseRecipients(raw: string | undefined | null): { valid: string
 
 /** What waits on one project's approval board. */
 export interface PendingApprovals {
+  workspaceUid: string;
   workspaceName: string;
   projectUid: string;
   projectName: string;
@@ -203,7 +204,9 @@ export function renderActivity(a: Activity, dashboardUrl: string): RenderedEmail
           return {
             title: p.projectName,
             detail: `${parts.join(' and ')} on the approval board`,
-            url: projectLink(p.projectUid, 'approvals'),
+            // The workspace board, not the project page: the project link
+            // landed admins on the overview instead of the approvals.
+            url: workspaceLink(p.workspaceUid, 'approvals'),
           };
         }),
       ),

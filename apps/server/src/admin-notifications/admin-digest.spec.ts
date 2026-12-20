@@ -51,21 +51,21 @@ describe('subject', () => {
     expect(
       activitySubject({
         ...empty(),
-        approvals: [{ workspaceName: 'Platform', projectUid: 'p1', projectName: 'A', interventions: 3, sites: 0 }],
+        approvals: [{ workspaceUid: 'w1', workspaceName: 'Platform', projectUid: 'p1', projectName: 'A', interventions: 3, sites: 0 }],
       }),
     ).toBe('3 interventions waiting for approval');
     expect(
       activitySubject({
         ...empty(),
-        approvals: [{ workspaceName: 'Platform', projectUid: 'p1', projectName: 'A', interventions: 0, sites: 1 }],
+        approvals: [{ workspaceUid: 'w1', workspaceName: 'Platform', projectUid: 'p1', projectName: 'A', interventions: 0, sites: 1 }],
       }),
     ).toBe('1 site waiting for approval');
     expect(
       activitySubject({
         ...empty(),
         approvals: [
-          { workspaceName: 'Platform', projectUid: 'p1', projectName: 'A', interventions: 2, sites: 0 },
-          { workspaceName: 'Platform', projectUid: 'p2', projectName: 'B', interventions: 0, sites: 2 },
+          { workspaceUid: 'w1', workspaceName: 'Platform', projectUid: 'p1', projectName: 'A', interventions: 2, sites: 0 },
+          { workspaceUid: 'w1', workspaceName: 'Platform', projectUid: 'p2', projectName: 'B', interventions: 0, sites: 2 },
         ],
       }),
     ).toBe('New interventions and sites waiting for approval');
@@ -99,8 +99,8 @@ describe('subject', () => {
 describe('renderActivity', () => {
   const activity: Activity = {
     approvals: [
-      { workspaceName: 'Platform', projectUid: 'small', projectName: 'Small', interventions: 0, sites: 1 },
-      { workspaceName: 'Platform', projectUid: 'big', projectName: 'Big', interventions: 40, sites: 2 },
+      { workspaceUid: 'w1', workspaceName: 'Platform', projectUid: 'small', projectName: 'Small', interventions: 0, sites: 1 },
+      { workspaceUid: 'w1', workspaceName: 'Platform', projectUid: 'big', projectName: 'Big', interventions: 40, sites: 2 },
     ],
     species: [
       { workspaceUid: null, workspaceName: null, projectName: null, actorName: null, scientificName: 'Quercus robur', commonName: 'Oak' },
@@ -121,7 +121,7 @@ describe('renderActivity', () => {
     expect(approvals.items[0]).toEqual({
       title: 'Big',
       detail: '40 interventions and 2 sites on the approval board',
-      url: 'https://app.example.org/project/big/approvals',
+      url: 'https://app.example.org/workspace/w1/approvals',
     });
     expect(approvals.items[1].detail).toBe('1 site on the approval board');
     expect(species.items[0]).toEqual({ title: 'Quercus robur (Oak)', detail: 'Someone asked for it', url: null });
@@ -131,7 +131,7 @@ describe('renderActivity', () => {
 
   it('links from the site root even when DASHBOARD_URL has a path', () => {
     const { context } = renderActivity(activity, 'https://app.example.org/dashboard/');
-    expect(context.sections[0].items[0].url).toBe('https://app.example.org/project/big/approvals');
+    expect(context.sections[0].items[0].url).toBe('https://app.example.org/workspace/w1/approvals');
     expect(context.sections[2].items[0].url).toBe('https://app.example.org/workspace/ws%201/domains');
   });
 
