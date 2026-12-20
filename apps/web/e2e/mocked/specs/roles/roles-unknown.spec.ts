@@ -6,8 +6,8 @@ import {
   openInterventions,
   projectPage,
   signInAs,
-  topBarButton,
 } from './roles.shared'
+import { topBarButton } from '../../helpers/top-bar'
 
 // F12, part 4: a role the web does not know. See roles.shared.ts for the
 // whole set of F12 files.

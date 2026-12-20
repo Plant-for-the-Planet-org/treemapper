@@ -71,11 +71,6 @@ export async function expectNavEntries(
   for (const name of hidden) await expect(navEntry(page, name)).toHaveCount(0)
 }
 
-// The top bar has no landmark of its own. Scoped to `main` because the
-// sidebar has entries with the same names (Bulk Upload, Data Explorer).
-export const topBarButton = (page: Page, name: string) =>
-  page.getByRole('main').getByRole('button', { name, exact: true })
-
 /**
  * Opens the interventions list (`mockInterventionsPage`) and waits for the
  * first one's detail. Until then the empty detail panel has a "New

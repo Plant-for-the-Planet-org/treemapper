@@ -773,7 +773,8 @@ All issues below are confirmed in the code. #1124 (the first) and #1137
   `/create-project?name=...` (`(standalone)/onboard/page.tsx`).
 - **The bulk upload success link goes to `/project/undefined/intervention`.**
   `UploadSuccess.tsx` reads `selectedProject.uid`, but that object only has
-  `name` and `id`.
+  `name` and `id`. The same issue leaves the Project row blank on every
+  upload screen. #1213, held by `test.fail()` in `bulk-upload.spec.ts`.
 - **`returnTo` drops `/workspace/...` and `/create-project` deep links.** After
   login these fall back to `/`, because `ALLOWED_REDIRECT_ROOTS` in
   `lib/types/auth.ts` does not include them.

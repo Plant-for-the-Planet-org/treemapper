@@ -659,6 +659,7 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
                       )}
                       <div className="flex space-x-1">
                         <button
+                          aria-label={`Edit record ${result.index + 1}`}
                           onClick={() => setEditingCard(editingCard === result.index ? null : result.index)}
                           className={`p-2 rounded-lg transition-all duration-200 ${
                             editingCard === result.index 
@@ -669,6 +670,7 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
                           <Edit3 className="h-4 w-4" />
                         </button>
                         <button
+                          aria-label={`Delete record ${result.index + 1}`}
                           onClick={() => handleDelete(result.index)}
                           className="p-2 text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 rounded-lg transition-all duration-200"
                         >
@@ -725,6 +727,7 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
                               />
                               {data[result.index]['TYPE'] === 'multi' && data[result.index]['SPECIES_DATA']?.length > 1 && (
                                 <button
+                                  aria-label="Remove species"
                                   onClick={() => removeSpecies(result.index, speciesIndex)}
                                   className="p-2 text-destructive hover:text-destructive hover:bg-destructive/10 rounded-lg transition-all duration-200"
                                 >

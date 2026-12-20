@@ -11,8 +11,8 @@ import {
   navEntry,
   signInAs,
   sidebarNav,
-  topBarButton,
 } from './roles.shared'
+import { topBarButton } from '../../helpers/top-bar'
 
 // F12, part 1: which sidebar entries each role sees. See roles.shared.ts for
 // the whole set of F12 files.
