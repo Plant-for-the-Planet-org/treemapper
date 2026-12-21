@@ -133,6 +133,14 @@ tree_record**:
   must filter `deleted_at IS NULL` (`database/soft-delete.ts` has
   `notDeleted()`). Uids are prefixed random ids from `util/uidGenerator.ts`;
   `hid` is a short human id from `util/hidGenerator.ts`.
+- **Species rows get retired, so every species read must skip them.** Web
+  edits soft-delete `intervention_species` rows: merging a species into one
+  the intervention already lists (single and bulk species edit), and moving
+  the only tree of a count-1 species in tree edit. The surviving row takes
+  the count, so a read that sums `species_count` without
+  `deleted_at IS NULL` counts the same trees twice. Trees are always moved
+  off a row before it is retired. `syncTotalTreeCount` keeps
+  `total_tree_count` equal to the live species sum.
 - Capability rules per intervention type (allows species, requires tree
   registration, expected GeoJSON type) live in **code**, not a table:
   `database/schema/interventionConfig.ts`.
@@ -224,6 +232,16 @@ Access checks, in the order you will meet them:
   query, and **falls back to the workspace**: a workspace owner/admin with no
   `project_member` row is handed a synthesized `role: 'admin'` membership
   stamped `viaWorkspaceAdmin: true`.
+- `@AllowWorkspaceAdminEdit()` (opt-in per route) extends that fallback to a
+  workspace owner/admin whose `project_member` row holds a *lower* role: on
+  marked routes they are upgraded to the same synthesized admin. It is on the
+  intervention edit, species, bulk, tree edit and delete routes only.
+  Services must trust the guard's membership rather than re-reading
+  `project_member`, or they refuse exactly these users. The web half is
+  `useCanEditProjectData`. `GET /projects/:id/access` returns one project
+  with the caller's effective role, which is how the web opens a project a
+  workspace admin is not a member of: `GET /projects` lists memberships only,
+  and listing every project of the shared workspaces would be thousands.
 - `TreeMatchAccessGuard` rejects exactly that synthesized case (see TreeMatch
   below). Guard order in `@UseGuards` is load-bearing.
 - `WorkspaceMemberGuard` / `WorkspacePermissionsGuard`, `SuperAdminGuard`
@@ -664,6 +682,13 @@ deployed app live under `production/`, while a local `.env` usually says
 Check by requesting the same file under both folders. Switching the local mode
 fixes those photos but breaks anything uploaded locally, which lands under
 `development/`.
+
+**An intervention image can be in either of two folders.** Edit intervention
+uploads to `intervention`, but the mobile app and the web "new intervention"
+upload use `tree`, and only the bare filename is stored. Show one through
+`FallbackImage` + `interventionImageSources` (intervention page,
+`component/InterventionImage.tsx`), which tries `intervention` then `tree`;
+a plain `cdnUrl('intervention', ...)` shows a blank for about a third of them.
 
 The TreeMatch screens load real data through the local server
 (`/api/treematch/projects/:uid/...`), so previewing them needs `apps/server`

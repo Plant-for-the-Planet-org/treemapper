@@ -41,7 +41,12 @@ interface EditSpeciesModalProps {
   accessToken: string;
   interventionId: string;
   selectedProject: string;
-  onSaveComplete?: (updated: InterventionSpecies) => void;
+  /**
+   * `merge` is set when the intervention already listed the chosen species:
+   * the server folded this row into that one, so `removedUid` is gone and
+   * `updated` is the surviving row.
+   */
+  onSaveComplete?: (updated: InterventionSpecies, merge?: { removedUid: string }) => void;
 }
 
 interface ValidationError {
@@ -223,6 +228,24 @@ const EditSpeciesModal: React.FC<EditSpeciesModalProps> = ({
         } else {
           setGeneralError(err?.message || 'Failed to update species. Please try again.');
         }
+        return;
+      }
+
+      const result = resp?.data?.data ?? resp?.data;
+      if (result?.merged && result?.mergedIntoUid) {
+        onSaveComplete?.(
+          {
+            ...species!,
+            uid: result.mergedIntoUid,
+            speciesName: result.interventionSpecies?.speciesName ?? selectedSpecies?.scientificName ?? species?.speciesName,
+            commonName: result.interventionSpecies?.commonName ?? selectedSpecies?.commonName ?? species?.commonName,
+            scientificSpeciesId: effectiveSpeciesId,
+            isUnknown: false,
+            count: result.interventionSpecies?.speciesCount ?? count,
+          },
+          { removedUid: species!.uid },
+        );
+        onClose();
         return;
       }
 

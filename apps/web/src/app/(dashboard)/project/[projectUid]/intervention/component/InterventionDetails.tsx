@@ -32,6 +32,8 @@ import { EditableField } from './EditableField';
 import { FileUploadDialog, FileUploadMapDialog } from './FileUploadDialog';
 import { FlagTooltip } from './FlagTooltip';
 import { TreeCard } from './TreeCard';
+import { useCanEditProjectData } from '@/hooks/useCanEditProjectData';
+import { FallbackImage, interventionImageSources } from './InterventionImage';
 import { SpeciesCard } from './SpeciesCard';
 import MapDisplayComponent from './InterventionDisplayMap';
 import EditSpeciesModal from './SpeciesEditModal';
@@ -234,11 +236,20 @@ export const InterventionDetails = ({
   const satelliteReady = satellite.status?.status === 'succeeded' && !!satellite.pending;
   const satelliteRunning = !!satellite.pending && !satellite.status?.status?.match(/succeeded|failed/);
 
-  const canManage =
-    selectedProjectDetails.userRole === 'owner' || selectedProjectDetails.userRole === 'admin';
+  // Project owner/admin, or owner/admin of the project's workspace.
+  const canManage = useCanEditProjectData();
 
-  const handleSpeciesSaveComplete = (updated: Species) => {
-    setLocalSpecies((prev) => prev.map((s) => (s.uid === updated.uid ? updated : s)));
+  const handleSpeciesSaveComplete = (updated: Species, merge?: { removedUid: string }) => {
+    setLocalSpecies((prev) =>
+      prev
+        // Merged into an entry the intervention already had: the edited row is gone.
+        .filter((s) => !merge || s.uid !== merge.removedUid)
+        .map((s) => (s.uid === updated.uid ? { ...s, ...updated } : s)),
+    );
+    // A species change also renames its trees (and a merge moves them), so
+    // reload the intervention: the tree cards and the counts in the header
+    // come from it, not from the species list above.
+    void onUpdate?.(intervention.uid, {});
     setEditSpecies(null);
   };
 
@@ -468,6 +479,18 @@ export const InterventionDetails = ({
               placeholder="Add description..."
               onSave={(value) => handleFieldUpdate('description', value)}
             />
+
+            {intervention.image && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Image</label>
+                <FallbackImage
+                  key={intervention.image}
+                  sources={interventionImageSources(intervention.image)}
+                  alt="Intervention"
+                  className="w-full max-w-md h-52 object-cover rounded-xl border"
+                />
+              </div>
+            )}
           </CardContent>
       </Card>
 
