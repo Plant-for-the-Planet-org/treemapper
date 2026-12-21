@@ -11,14 +11,14 @@ import { formatNumber } from '@shared-core/utils/numberFormatingHelper';
 import { Card, CardContent } from '@/components/ui/card';
 
 const ShimmerCard = () => (
-  <Card className="flex-shrink-0 min-w-[160px] w-full animate-pulse py-0">
+  <Card className="w-full animate-pulse py-0">
     <CardContent className="px-3 py-2.5">
       <div className="flex justify-between items-start mb-2">
         <div className="h-3 bg-gray-200 rounded w-20"></div>
         <div className="h-4 w-4 bg-gray-200 rounded-xl"></div>
       </div>
       <div className="h-6 bg-gray-200 rounded w-16 mb-2"></div>
-      <div className="h-7 bg-gray-200 rounded w-full"></div>
+      <div className="hidden md:block h-7 bg-gray-200 rounded w-full"></div>
     </CardContent>
   </Card>
 );
@@ -56,7 +56,7 @@ const StatCard = ({ title, value, icon: Icon, vf, sparkData, loading = false }: 
   const sparkColor = isPositive ? '#007A49' : '#dc2626';
 
   return (
-    <Card className="flex-shrink-0 min-w-[160px] w-full hover:shadow-md transition-shadow duration-200 py-0">
+    <Card className="w-full hover:shadow-md transition-shadow duration-200 py-0">
       <CardContent className="px-3 py-2.5">
         <div className="flex justify-between items-start mb-2">
           <h3 className="text-xs font-medium text-gray-500 leading-tight">{title}</h3>
@@ -65,9 +65,11 @@ const StatCard = ({ title, value, icon: Icon, vf, sparkData, loading = false }: 
           </div>
         </div>
 
-        <p className="text-xl font-bold text-gray-900 mb-2 tracking-tight">{value}</p>
+        <p className="text-lg md:text-xl font-bold text-gray-900 md:mb-2 tracking-tight">{value}</p>
 
-        <div className="space-y-0.5">
+        {/* The trend line is hidden on phones so all four numbers fit
+            in a 2 x 2 grid without scrolling sideways. */}
+        <div className="hidden md:block space-y-0.5">
           <div className="w-full">
             {/* Height is passed as a number, not "100%": recharts only learns a
                 percentage height after its ResizeObserver fires, so the first
@@ -106,7 +108,18 @@ interface StatItem {
 
 const emptySpark = Array.from({ length: 12 }, () => ({ v: 0 }));
 
-const StatCardsContainer = ({ setTotalTrees }: { setTotalTrees: (n: number) => void }) => {
+export interface OverviewKpiSummary {
+  totalInterventions: number;
+  lastUploadAt: string | null;
+  /** When this client last got fresh numbers (ms). */
+  fetchedAt: number;
+}
+
+const StatCardsContainer = ({ setTotalTrees, onSummary }: {
+  setTotalTrees: (n: number) => void;
+  /** Extra numbers for the phone view, from the same KPI call. */
+  onSummary?: (summary: OverviewKpiSummary) => void;
+}) => {
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<StatItem[]>([
     { title: 'Trees Planted', value: '0', changePercent: 0, vf: '', icon: Leaf, sparkData: emptySpark },
@@ -154,7 +167,11 @@ const StatCardsContainer = ({ setTotalTrees }: { setTotalTrees: (n: number) => v
           totalTreesPlanted, totalAreaCovered, totalSpeciesPlanted, totalContributors,
           totalTreesPlantedChange, totalAreaCoveredChange, totalSpeciesPlantedChange, totalContributorsChange,
           monthlyHistory = [],
+          totalInterventions = 0,
+          lastUploadAt = null,
         } = response.data.kpis;
+
+        onSummary?.({ totalInterventions: Number(totalInterventions) || 0, lastUploadAt, fetchedAt: Date.now() });
 
         if (totalTreesPlanted) setTotalTrees(totalTreesPlanted);
 
@@ -193,12 +210,12 @@ const StatCardsContainer = ({ setTotalTrees }: { setTotalTrees: (n: number) => v
   usePolling(() => fetchData(true), 30_000, !!selectedProject?.uid);
 
   return (
-    <div className="w-full md:px-4 md:pt-3 md:pb-2">
-      <div className="flex gap-3 px-4 py-3 overflow-x-auto md:p-0 md:overflow-visible md:grid md:grid-cols-2 lg:grid-cols-4 md:gap-3">
+    <div className="w-full px-3 pt-3 pb-2 md:px-4">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 md:gap-3">
         {loading
           ? Array.from({ length: 4 }).map((_, i) => <ShimmerCard key={i} />)
           : overview.map((stat, i) => (
-            <div key={i} className="flex-shrink-0 md:flex-1">
+            <div key={i} className="min-w-0">
               <StatCard
                 title={stat.title}
                 value={stat.value}
