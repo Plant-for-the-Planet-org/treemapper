@@ -530,11 +530,6 @@ auto-upgrades anything.
   prompt cannot be answered without a TTY. To replace a table cleanly, generate
   two migrations: remove it from the schema and generate the drop, then add the
   new definition and generate the create.
-- **`query-check.note` at the repo root is a named pipe, not a file.** `cat`,
-  `head` or `grep` on it blocks forever. It is untracked and absent from
-  `.gitignore`, and `git status` stays silent because git skips non-regular
-  files, so nothing warns you. `ls -la` or `file` an unfamiliar root file
-  before reading it.
 - **`--radius` is `0` in `apps/web`.** `globals.css` sets `:root { --radius: 0 }`
   and the shadcn scale derives from it, so `rounded-lg` renders 0px,
   `rounded-md`/`-sm` clamp to 0, and `rounded-xl` is only 4px. Every shadcn
@@ -653,7 +648,7 @@ it is genuinely closed.
 
 Already written up elsewhere in this file, listed here so the set is in one
 place: `yarn type-check` runs nothing, the prettier `semi: false` mismatch,
-the `query-check.note` FIFO, `--radius: 0`, Open Sans never applied, the two
+`--radius: 0`, Open Sans never applied, the two
 sidebar entries switched off, and the web app being English-only.
 
 ## Running the web app for preview
