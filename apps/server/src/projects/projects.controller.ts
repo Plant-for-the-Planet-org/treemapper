@@ -236,6 +236,20 @@ export class ProjectsController {
   }
 
 
+  /**
+   * One project in the shape of the `GET /projects` list, with the caller's
+   * effective role. The list holds only projects the caller is a member of;
+   * a workspace owner/admin can open any project in their workspace (the
+   * guard treats them as a project admin), and the web loads such a project
+   * through this route instead of listing every project of the workspace.
+   */
+  @Get(':id/access')
+  @ProjectRoles('owner', 'admin', 'contributor', 'observer')
+  @UseGuards(ProjectPermissionsGuard)
+  getProjectAccess(@Membership() membership: ProjectGuardResponse) {
+    return this.projectsService.getProjectAccessSummary(membership);
+  }
+
   @Get(':id')
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)

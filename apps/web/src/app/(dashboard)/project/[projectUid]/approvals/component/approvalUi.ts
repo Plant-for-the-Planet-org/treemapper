@@ -1,6 +1,8 @@
 // Shared presentational helpers for the approval board UI.
 // Pure styling/formatting only -- no business logic lives here.
 
+import { format, isSameDay } from 'date-fns'
+
 import type { ApprovalStatus, ReviewStatus } from '@shared-core/types/approval.types';
 
 // Per-column accent palette, keyed by the legacy column status.
@@ -87,4 +89,16 @@ export function titleCase(value: string): string {
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
+}
+
+// The day the field work happened, e.g. "12 Mar 2026" or "12 Mar - 14 Mar 2026".
+// Returns '' when there is no usable date.
+export function formatInterventionDate(start?: string | null, end?: string | null): string {
+  if (!start) return ''
+  const s = new Date(start)
+  if (isNaN(s.getTime())) return ''
+  const e = end ? new Date(end) : null
+  if (!e || isNaN(e.getTime()) || isSameDay(s, e)) return format(s, 'd MMM yyyy')
+  const sameYear = s.getFullYear() === e.getFullYear()
+  return `${format(s, sameYear ? 'd MMM' : 'd MMM yyyy')} - ${format(e, 'd MMM yyyy')}`
 }

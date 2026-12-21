@@ -133,6 +133,14 @@ tree_record**:
   must filter `deleted_at IS NULL` (`database/soft-delete.ts` has
   `notDeleted()`). Uids are prefixed random ids from `util/uidGenerator.ts`;
   `hid` is a short human id from `util/hidGenerator.ts`.
+- **Species rows get retired, so every species read must skip them.** Web
+  edits soft-delete `intervention_species` rows: merging a species into one
+  the intervention already lists (single and bulk species edit), and moving
+  the only tree of a count-1 species in tree edit. The surviving row takes
+  the count, so a read that sums `species_count` without
+  `deleted_at IS NULL` counts the same trees twice. Trees are always moved
+  off a row before it is retired. `syncTotalTreeCount` keeps
+  `total_tree_count` equal to the live species sum.
 - Capability rules per intervention type (allows species, requires tree
   registration, expected GeoJSON type) live in **code**, not a table:
   `database/schema/interventionConfig.ts`.
@@ -173,6 +181,36 @@ mobile.
 - Someone an admin removed keeps a soft-deleted `project_member` row, and that
   row is what stops the same project being offered again.
 
+## Admin activity emails
+
+A fixed list of TreeMapper admins gets one grouped email about new requests:
+interventions and sites waiting for approval and new projects (platform
+workspace only, personal projects left out), plus species requests and email domains
+waiting for approval (any workspace). Server code is
+`apps/server/src/admin-notifications/`.
+
+- **It scans; nothing calls it.** Approval items are created in several write
+  paths, and a mobile sync or bulk upload makes hundreds at once. So a timer
+  reads what is new every 10 minutes (one query per kind) and sends one email
+  per address. Do not add a send call to a write path: the next scan already
+  covers it.
+- **Config is env only.** `ADMIN_EMAIL_NOTIFICATIONS=true` turns it on,
+  `ADMIN_NOTIFICATION_EMAILS` holds the addresses (comma separated),
+  `ADMIN_EMAIL_INTERVAL_MINUTES` (1-60) changes the window and `DASHBOARD_URL`
+  makes the links. Changing the list needs a restart. Turn it on in one
+  process only: two processes on the same database would each send every
+  email, and there is no lock between them.
+- **Nothing is stored.** Windows are aligned to the clock and scanned 2
+  minutes after they close (a row's `created_at` is its transaction's start,
+  so a slow bulk upload still lands in its own window). A restart resumes at
+  the current window, so nothing is sent twice; only a crash that keeps the
+  process down across a window boundary loses that window.
+- Only rows still waiting are sent: an item approved before the scan is left
+  out. Interventions are timed by `coalesce(submitted_at, created_at)`, so a
+  resubmitted one counts again. "Platform workspace" uses the same rule as
+  `ProjectsService.isPlatformProject` (slug `platform-projects` or type
+  `platform`).
+
 ## Server surface
 
 Global prefix `/api`. Every route is behind a global `JwtAuthGuard` unless
@@ -194,6 +232,16 @@ Access checks, in the order you will meet them:
   query, and **falls back to the workspace**: a workspace owner/admin with no
   `project_member` row is handed a synthesized `role: 'admin'` membership
   stamped `viaWorkspaceAdmin: true`.
+- `@AllowWorkspaceAdminEdit()` (opt-in per route) extends that fallback to a
+  workspace owner/admin whose `project_member` row holds a *lower* role: on
+  marked routes they are upgraded to the same synthesized admin. It is on the
+  intervention edit, species, bulk, tree edit and delete routes only.
+  Services must trust the guard's membership rather than re-reading
+  `project_member`, or they refuse exactly these users. The web half is
+  `useCanEditProjectData`. `GET /projects/:id/access` returns one project
+  with the caller's effective role, which is how the web opens a project a
+  workspace admin is not a member of: `GET /projects` lists memberships only,
+  and listing every project of the shared workspaces would be thousands.
 - `TreeMatchAccessGuard` rejects exactly that synthesized case (see TreeMatch
   below). Guard order in `@UseGuards` is load-bearing.
 - `WorkspaceMemberGuard` / `WorkspacePermissionsGuard`, `SuperAdminGuard`
@@ -208,8 +256,17 @@ Access checks, in the order you will meet them:
 Two separate public surfaces, easy to confuse:
 
 - `/api/external/*` -- **no auth at all**, `@Public()`, IP-rate-limited to
-  30/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
-  Returns legacy-shaped intervention data for a project.
+  10/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
+  Returns legacy-shaped intervention data for a project; its consumer is
+  pp.eco, from visitors' browsers, so an API key would only end up in
+  pp.eco's bundle. It serves **public platform projects only** (anything else
+  is the same 404 as a missing one) and strips `metadata.private`, which holds
+  field teams' own form answers. `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
+  or CIDRs, read at startup) answers 403 on every route, for blocking a
+  caller without a WAF. It runs in an `onRequest` hook in `main.ts`, before
+  the request logger, and logs one count every 5 minutes rather than a line
+  per request: a blocked caller keeps retrying, and per-request logging can
+  use up a log plan in a day. The Heroku router still logs each request.
 - `/api/v1/public/*` -- per-project API key in `x-api-key`
   (sha256-hashed in `project_api_key`, one live key per project), additionally
   gated by `project.apiEnabled`. Envelope applies.
@@ -473,11 +530,6 @@ auto-upgrades anything.
   prompt cannot be answered without a TTY. To replace a table cleanly, generate
   two migrations: remove it from the schema and generate the drop, then add the
   new definition and generate the create.
-- **`query-check.note` at the repo root is a named pipe, not a file.** `cat`,
-  `head` or `grep` on it blocks forever. It is untracked and absent from
-  `.gitignore`, and `git status` stays silent because git skips non-regular
-  files, so nothing warns you. `ls -la` or `file` an unfamiliar root file
-  before reading it.
 - **`--radius` is `0` in `apps/web`.** `globals.css` sets `:root { --radius: 0 }`
   and the shadcn scale derives from it, so `rounded-lg` renders 0px,
   `rounded-md`/`-sm` clamp to 0, and `rounded-xl` is only 4px. Every shadcn
@@ -596,7 +648,7 @@ it is genuinely closed.
 
 Already written up elsewhere in this file, listed here so the set is in one
 place: `yarn type-check` runs nothing, the prettier `semi: false` mismatch,
-the `query-check.note` FIFO, `--radius: 0`, Open Sans never applied, the two
+`--radius: 0`, Open Sans never applied, the two
 sidebar entries switched off, and the web app being English-only.
 
 ## Running the web app for preview
@@ -625,6 +677,13 @@ deployed app live under `production/`, while a local `.env` usually says
 Check by requesting the same file under both folders. Switching the local mode
 fixes those photos but breaks anything uploaded locally, which lands under
 `development/`.
+
+**An intervention image can be in either of two folders.** Edit intervention
+uploads to `intervention`, but the mobile app and the web "new intervention"
+upload use `tree`, and only the bare filename is stored. Show one through
+`FallbackImage` + `interventionImageSources` (intervention page,
+`component/InterventionImage.tsx`), which tries `intervention` then `tree`;
+a plain `cdnUrl('intervention', ...)` shows a blank for about a third of them.
 
 The TreeMatch screens load real data through the local server
 (`/api/treematch/projects/:uid/...`), so previewing them needs `apps/server`

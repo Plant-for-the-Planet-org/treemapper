@@ -158,8 +158,20 @@ const TreeMapperUI = () => {
 
   const debouncedSearchTerm = useDebounce(searchTerm, 500);
 
-  const fetchInterventionData = async (page = 1, append = false, targetUid?: string) => {
+  // A deep link (?id=, e.g. "Open intervention" on the overview map) stays
+  // pending until a list load has resolved it. Two loads start on mount (the
+  // initial one and the filter effect, twice more under StrictMode), so it
+  // cannot ride on one call's argument: whichever load lands last would then
+  // drop it and select the first row instead.
+  const pendingDeeplinkRef = useRef<string | null>(deeplinkUid);
+  // Only the newest list load may replace the list and the selection.
+  const listRequestRef = useRef(0);
+
+  const fetchInterventionData = async (page = 1, append = false, explicitTargetUid?: string) => {
     if (!selectedProject?.uid) return;
+    const requestId = append ? listRequestRef.current : ++listRequestRef.current;
+    const isStale = () => requestId !== listRequestRef.current;
+    const targetUid = append ? undefined : explicitTargetUid ?? pendingDeeplinkRef.current ?? undefined;
 
     setLoading(true);
     setError(null);
@@ -188,6 +200,7 @@ const TreeMapperUI = () => {
       });
 
       const response = await getProjectIntervention(accessToken || '', selectedProject.uid, queryParams);
+      if (isStale()) return;
 
       if (response && response.statusCode === 200) {
         const newInterventions = response.data.intervention || [];
@@ -202,24 +215,36 @@ const TreeMapperUI = () => {
         } else {
           setInterventions(newInterventions);
 
+          let target: Intervention | null = null;
           if (targetUid) {
-            const target = newInterventions.find((i: Intervention) => i.uid === targetUid);
-            if (target) {
-              setSelectedIntervention(target);
-            } else {
+            target = newInterventions.find((i: Intervention) => i.uid === targetUid) ?? null;
+            if (!target) {
+              // Not on the first page (or filtered out): fetch it on its own.
               const deepResponse = await getProjectIntervention(accessToken || '', selectedProject.uid, { uid: targetUid, limit: 1 });
+              if (isStale()) return;
               if (deepResponse?.statusCode === 200 && deepResponse.data.intervention?.length > 0) {
-                setSelectedIntervention(deepResponse.data.intervention[0]);
+                target = deepResponse.data.intervention[0];
               }
             }
-          } else if (selectedIntervention) {
-            const updated = newInterventions.find(
-              (i: Intervention) => i.uid === selectedIntervention.uid || i.id === selectedIntervention.id
-            );
-            if (updated) setSelectedIntervention(updated);
-            else if (newInterventions.length === 0) setSelectedIntervention(null);
-          } else if (newInterventions.length > 0) {
-            setSelectedIntervention(newInterventions[0]);
+            if (targetUid === pendingDeeplinkRef.current) pendingDeeplinkRef.current = null;
+          }
+
+          if (target) {
+            setSelectedIntervention(target);
+            setMobileView('detail');
+          } else {
+            // Functional update: this closure's selectedIntervention can be a
+            // render old, and reading it picked the first row over a newer pick.
+            setSelectedIntervention(prev => {
+              if (prev) {
+                const updated = newInterventions.find(
+                  (i: Intervention) => i.uid === prev.uid || i.id === prev.id
+                );
+                if (updated) return updated;
+                return newInterventions.length === 0 ? null : prev;
+              }
+              return newInterventions[0] ?? null;
+            });
           }
         }
 
@@ -230,6 +255,7 @@ const TreeMapperUI = () => {
         throw new Error(response?.message || 'Failed to fetch interventions');
       }
     } catch (err) {
+      if (isStale()) return;
       console.error('Error fetching interventions:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch interventions');
       if (!append) {
@@ -237,7 +263,7 @@ const TreeMapperUI = () => {
         setSelectedIntervention(null);
       }
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   };
 

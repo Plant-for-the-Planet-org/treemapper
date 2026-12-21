@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { ProjectsService } from '../projects.service';
 import { ProjectCacheService } from 'src/cache/project-cache.service';
 import { PROJECT_PERMISSIONS_KEY } from '../decorators/project-permissions.decorator';
+import { WORKSPACE_ADMIN_EDIT_KEY } from '../decorators/workspace-admin-edit.decorator';
 
 const PROJECT_PARAM_ALIASES = ['id', 'projectId', 'projectUid', 'uid'] as const;
 
@@ -100,10 +101,35 @@ export class ProjectPermissionsGuard implements CanActivate {
       source = 'workspaceAdmin';
     }
     this.logger.debug(`[ProjectGuard] membership source=${source} projectId=${membership.projectId} role=${membership.role} extraPerms=${JSON.stringify(membership.extraPermissions ?? [])}`);
-    const hasRole = roles ? roles.includes(membership.role) : false;
+    let hasRole = roles ? roles.includes(membership.role) : false;
+    const extraPermissions = membership.extraPermissions ?? [];
     const hasPerm = requiredPerms
-      ? requiredPerms.some(p => (membership.extraPermissions ?? []).includes(p))
+      ? requiredPerms.some(p => extraPermissions.includes(p))
       : false;
+    // Routes marked @AllowWorkspaceAdminEdit(): a workspace owner/admin whose
+    // project row holds a lower role acts as a project admin here, the same
+    // as one with no project row at all. Checked even when the lower role
+    // already passes (tree edit admits contributors), because the service
+    // gives an admin more than a contributor: any tree, not only their own.
+    if (
+      !['owner', 'admin'].includes(membership.role) && !membership.viaWorkspaceAdmin &&
+      roles?.includes('admin') &&
+      this.reflector.get<boolean>(WORKSPACE_ADMIN_EDIT_KEY, context.getHandler())
+    ) {
+      const wsInfo = await this.projectsService.getWorkspaceAdminRoleForProject(projectUid, userId);
+      if (wsInfo) {
+        membership = {
+          ...membership,
+          projectId: wsInfo.projectId,
+          role: 'admin',
+          siteAccess: 'all',
+          restrictedSites: null,
+          viaWorkspaceAdmin: true,
+        };
+        source = 'workspaceAdminEdit';
+        hasRole = true;
+      }
+    }
     if (!hasRole && !hasPerm) {
       this.logger.warn(`[ProjectGuard] DENY: role=${membership.role} not in ${JSON.stringify(roles)} and no matching perm`);
       throw new ForbiddenException(`You need one of these roles: ${(roles ?? []).join(', ')} or a matching extra permission to access this resource`);
