@@ -33,7 +33,7 @@ import { FileUploadDialog, FileUploadMapDialog } from './FileUploadDialog';
 import { FlagTooltip } from './FlagTooltip';
 import { TreeCard } from './TreeCard';
 import { useCanEditProjectData } from '@/hooks/useCanEditProjectData';
-import { FallbackImage, interventionImageSources } from './InterventionImage';
+import { ExpandableImage, interventionImageSources } from './InterventionImage';
 import { SpeciesCard } from './SpeciesCard';
 import MapDisplayComponent from './InterventionDisplayMap';
 import EditSpeciesModal from './SpeciesEditModal';
@@ -483,7 +483,7 @@ export const InterventionDetails = ({
             {intervention.image && (
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">Image</label>
-                <FallbackImage
+                <ExpandableImage
                   key={intervention.image}
                   sources={interventionImageSources(intervention.image)}
                   alt="Intervention"
