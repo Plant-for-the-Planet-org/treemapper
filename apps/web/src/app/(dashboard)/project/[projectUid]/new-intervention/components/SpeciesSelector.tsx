@@ -179,7 +179,7 @@ export const SpeciesSelector: React.FC<SpeciesSelectorProps> = ({
   if (!currentConfig.allowsSpecies) return null;
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-slate-200/60 shadow-lg p-8" style={{ paddingBottom: speciesResults.length > 0 || showUnknownSpecies ? 240 : 0 }}>
+    <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-slate-200/60 shadow-lg p-8 max-md:p-4" style={{ paddingBottom: speciesResults.length > 0 || showUnknownSpecies ? 240 : 0 }}>
       <h2 className="text-xl font-semibold text-slate-900 mb-6 flex items-center gap-2">
         <div className="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center">
           <Leaf className="w-4 h-4 text-emerald-600" />
@@ -189,8 +189,8 @@ export const SpeciesSelector: React.FC<SpeciesSelectorProps> = ({
 
       {/* Species Search */}
       <div className="relative mb-6">
-        <div className="flex gap-3">
-          <div className="flex-1 relative">
+        <div className="flex gap-3 max-md:flex-col">
+          <div className="flex-1 max-md:flex-none relative">
             <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400 w-5 h-5" />
             <input
               type="text"
@@ -216,7 +216,7 @@ export const SpeciesSelector: React.FC<SpeciesSelectorProps> = ({
 
         {/* Search Results */}
         {speciesResults.length > 0 && (
-          <div className="absolute z-20 w-full mt-2 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-y-auto">
+          <div className="absolute max-md:top-[52px] z-20 w-full mt-2 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-y-auto">
             {speciesResults.map(species => (
               <button
                 key={species.uid}
@@ -237,7 +237,7 @@ export const SpeciesSelector: React.FC<SpeciesSelectorProps> = ({
         )}
 
         {speciesSearch.length > 0 && speciesResults.length === 0 && !isSearching && (
-          <div className="absolute z-20 w-full mt-2 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-xl p-4">
+          <div className="absolute max-md:static z-20 w-full mt-2 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-xl p-4">
             <p className="text-slate-500 text-sm">No species found. Try using the "Unknown Species" option.</p>
           </div>
         )}
@@ -354,7 +354,7 @@ export const SpeciesSelector: React.FC<SpeciesSelectorProps> = ({
       {/* Unknown Species Modal */}
       {showUnknownSpecies && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50" style={{ borderRadius: 16 }}>
-          <div className="bg-white rounded-2xl p-8 w-96 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-2xl p-8 w-96 max-md:p-5 max-md:w-[calc(100%-2rem)] shadow-2xl border border-slate-200">
             <h3 className="text-xl font-semibold mb-6 text-slate-900">Add Unknown Species</h3>
             <input
               type="text"

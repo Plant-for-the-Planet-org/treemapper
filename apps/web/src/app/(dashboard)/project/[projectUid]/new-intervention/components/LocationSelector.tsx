@@ -91,7 +91,7 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
     : ['Point', 'Polygon', 'MultiPolygon'];
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-slate-200/60 shadow-lg p-8">
+    <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-slate-200/60 shadow-lg p-8 max-md:p-4">
       <h2 className="text-xl font-semibold text-slate-900 mb-6 flex items-center gap-2">
         <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
           <MapPin className="w-4 h-4 text-blue-600" />
@@ -145,8 +145,8 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
         )}
 
         {/* Map Component Placeholder */}
-        <div className="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center bg-gradient-to-br from-slate-50 to-slate-100">
-          <div className="bg-gradient-to-br from-blue-50 to-indigo-100 h-80 rounded-xl flex items-center justify-center border border-blue-200">
+        <div className="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center bg-gradient-to-br from-slate-50 to-slate-100 max-md:border-0 max-md:p-0 max-md:bg-none">
+          <div className="bg-gradient-to-br from-blue-50 to-indigo-100 h-80 rounded-xl flex items-center justify-center border border-blue-200 max-md:h-auto max-md:border-0 max-md:bg-none">
             <ProjectMap
               updateGeoJSON={handleGeoJSONChange}
               uploadedGeoJSON={formData.geoJSON}
@@ -193,7 +193,7 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
 
         {/* File Upload */}
         {!isMultiSingleTree && (
-          <div className="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center bg-gradient-to-br from-slate-50 to-slate-100">
+          <div className="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center bg-gradient-to-br from-slate-50 to-slate-100 max-md:border-0 max-md:p-0 max-md:bg-none">
             <InterventionFileUpload
               onGeoJSONChange={handleGeoJSONChange}
               allowedGeometryTypes={uploadGeometryTypes}

@@ -14,7 +14,7 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({
   fileInputRef
 }) => {
   return (
-    <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-slate-200/60 shadow-lg p-8">
+    <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-slate-200/60 shadow-lg p-8 max-md:p-4">
       <h2 className="text-xl font-semibold text-slate-900 mb-6 flex items-center gap-2">
         <div className="w-8 h-8 bg-pink-100 rounded-lg flex items-center justify-center">
           <Camera className="w-4 h-4 text-pink-600" />
