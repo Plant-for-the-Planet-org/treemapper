@@ -19,7 +19,7 @@ import { RootState } from 'src/store';
 import { updateSyncDetails } from 'src/store/slice/syncStateSlice';
 import { getPostBody, getRemeasurementBody, postDataConvertor } from 'src/utils/helpers/syncHelper';
 import { getMobileHealth, getPersonalProject, mobileInterventionImageUplaod, presingedUrl, recordPlannedIntervention, remeasuremenMobile, uploadAllIntervention } from 'src/api/api.fetch';
-import { updateLastSyncData, updateLastUploadDate, updateNewIntervention } from 'src/store/slice/appStateSlice';
+import { updateLastSyncData, updateNewIntervention } from 'src/store/slice/appStateSlice';
 import { useNetInfo } from "@react-native-community/netinfo";
 import { File } from 'expo-file-system';
 import { FIX_REQUIRED } from 'src/types/type/app.type';
@@ -242,9 +242,6 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             // changing local state must not keep this loop running forever.
             for (let pass = 0; pass < MAX_SYNC_PASSES; pass++) {
                 const { uploaded, failed, quarantined, remaining } = await runSyncPass()
-                // Stamped per pass, before the early break below, so the pass
-                // that empties the queue still counts as an upload.
-                if (uploaded > 0) dispatch(updateLastUploadDate(Date.now()))
                 if (remaining === 0) break          // nothing left to upload
                 totalUploaded += uploaded
                 totalFailed += failed

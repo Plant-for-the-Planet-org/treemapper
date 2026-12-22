@@ -17,7 +17,6 @@ const initialState: AppInitialState = {
   intervention_updated: 0,
   userSpecies: false,
   lastSyncDate: 0,
-  lastUploadDate: 0,
   dataMigrated: false,
   updateAppCount: 10,
   imageSize: 0,
@@ -75,9 +74,6 @@ const appStateSlice = createSlice({
     },
     updateLastSyncData(state, action: PayloadAction<number>) {
       state.lastSyncDate = action.payload
-    },
-    updateLastUploadDate(state, action: PayloadAction<number>) {
-      state.lastUploadDate = action.payload
     },
     updateSpeciesDownloaded(state, action: PayloadAction<string>) {
       state.speciesLocalURL = action.payload
@@ -146,6 +142,6 @@ const appStateSlice = createSlice({
   },
 })
 
-export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateLastUploadDate, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride } = appStateSlice.actions
+export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride } = appStateSlice.actions
 
 export default appStateSlice.reducer
