@@ -16,8 +16,9 @@ Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), F3 in Layer 1
 except invite links and its bugs (`mocked/specs/team.spec.ts`, 2026-12-09),
 F12 in Layer 1, with its open questions as `test.fixme`
 (`mocked/specs/roles/`, 2026-12-14), F11 in Layer 1
-(`mocked/specs/project-settings.spec.ts`, 2026-12-16), and F7 in Layer 1
-(`mocked/specs/bulk-upload.spec.ts`, 2026-12-18).
+(`mocked/specs/project-settings.spec.ts`, 2026-12-16), F7 in Layer 1
+(`mocked/specs/bulk-upload.spec.ts`, 2026-12-18), and F9 in Layer 1
+(`mocked/specs/approvals.spec.ts`, 2026-12-20).
 
 **How this was made:** by reading the code, not by running the app. Labels,
 endpoints and bugs below come from the source and give a path where it
@@ -102,6 +103,18 @@ filter and sort, and the contributor gate. See
 email, a bad email, the invite role list, changing a role, removing a member,
 the owner row, and accepting, declining or opening an expired email invite
 from `/`. See [F8](#f8-grow-the-team-invite-accept-change-role).
+
+`apps/web/e2e/mocked/specs/approvals.spec.ts` covers F9 in Layer 1: the
+columns, "Mine" and search (part of a HID or type in any case, no match, both
+kept on the Sites tab), "Start review", "Approve", "Reject" with a reason, a
+refused approval and a refused rejection (the reason is kept), a double click
+that sends one decision, decided cards, comments as owner and as contributor
+(an empty comment cannot be sent, a refused one keeps its text), the Sites tab
+(review, approve, reject, a refused decision, comments as owner and as
+contributor), an empty board, and drag and drop (a valid move, a drop back on
+New Requests, Escape mid-drag). Drops the modal does not allow are not covered
+yet (see Bugs).
+See [F9](#f9-review-a-submission-on-the-approval-board).
 
 `apps/web/e2e/mocked/specs/project-settings.spec.ts` covers F11 in Layer 1: saving
 general settings, a failed save, adding an image, the location from a file,
@@ -215,6 +228,7 @@ Build these once, in the order the flows need them.
 | Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members **done**: `memberRow()`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, `invitationRow()`, `teamReply()`, `mockTeamPage()`; the species page **done**: `KNOWN_OAK`, `UNKNOWN_SHRUB`, `mockSpeciesPage()`) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`, `team.ts`, `species.ts`) | F4 to F9, F12 |
 | A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL, { status })`, `mockPresign(api)`, `mockPresignRefused(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
 | Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; GeoJSON and KML **done** as `geojsonFile()` and `kmlFile()` in the F4 and F6 specs; CSVs not yet) | A buffer passed to `setInputFiles`, built by a `<thing>File()` helper in the spec (made up, never real coordinates of a real project) | F4, F6, F7 |
+| Approval queues and threads, one card per column (**done**: `queueRow()`, `NEW_PLANTING`, `IN_REVIEW_PLANTING`, `APPROVED_PLANTING`, `REJECTED_PLANTING`, `siteQueueRow()`, `NEW_SITE`, `IN_REVIEW_SITE`, `commentRow()`, `FIELD_WORKER_COMMENT`, and a stateful `mockApprovalsPage()` so a decision moves the card and a comment joins the thread) | `e2e/mocked/mocks/approvals.ts` | F9 |
 | API key status, none and exists, and a made-up key (**done**: `NO_API_KEY`, `EXISTING_API_KEY`, `NEW_API_KEY`, `GENERATED_API_KEY`) | `e2e/mocked/mocks/project-settings.ts` | F11 |
 | `page.clock` for the 5s retry loop, the 2s post-success timers and the 30s overview poll | in the spec | F3, F8 |
 | A `page.on('dialog')` handler for the few `window.alert` calls | in the spec | F11 (profile) |
@@ -1056,13 +1070,14 @@ threads, and the difference between project and workspace scope.
 
 | Call | Notes |
 |---|---|
-| `GET approval-board/projects/<uid>/requires-approval` | Read, but the "not enabled" screen is commented out |
+| `GET approval-board/projects/<uid>/requires-approval` | Read, but the "not enabled" screen is commented out. The page reads `requiresInterventionApproval`; the server sends `requiresApproval` |
 | `GET approval-board/projects/<uid>/queue?limit=100&page=1` | Interventions, reads `data.data[]` |
 | `GET approval-board/projects/<uid>/sites/queue?...` | Sites |
-| `GET approval-board/interventions/<iUid>`, `GET .../threads/current` | When the modal opens |
+| `GET approval-board/interventions/<iUid>`, `GET .../threads/current` | When the modal opens. For a site, only `GET approval-board/sites/<siteUid>/threads/current` |
 | `POST approval-board/projects/<uid>/interventions/<iUid>/review` | `{ decision }`, or `{ decision: 'rejected', note }` |
 | `POST approval-board/projects/<uid>/sites/<siteUid>/review` | Same for sites |
 | `POST approval-board/projects/<uid>/threads/<threadUid>/comments` | Admin comment; field workers use `approval-board/threads/<threadUid>/comments` |
+| `POST approval-board/projects/<uid>/sites/<siteUid>/comment` | Admin comment on a site, by site uid, not thread. Field workers use `approval-board/sites/<siteUid>/comment` |
 
 **Logic and state**
 
@@ -1091,7 +1106,14 @@ threads, and the difference between project and workspace scope.
 **Edge cases**
 
 - A contributor or observer still sees "Start review", "Approve" and "Reject"
-  (see Bugs). Record today's behaviour in F12 once the rule is agreed.
+  (see Bugs). Record today's behaviour in F12 once the rule is agreed. Found
+  while writing the tests: the server serves the queue (and takes decisions)
+  from owners and admins, **or** from any member holding the
+  `approve_intervention` / `approve_site` extra permission. Everyone else gets
+  a 403 on the queue and never sees a card, so in practice only a permitted
+  member sees these buttons, and for them the server accepts the decision.
+  The web still treats that member as a field worker for comments (the field
+  worker route, no internal note checkbox); `approvals.spec.ts` holds that.
 - The internal note flag is never sent (see Bugs).
 - Drag and drop: one optional test, using `page.mouse` with steps, since the
   sensor needs an 8px move. Not worth more.
@@ -1485,7 +1507,10 @@ normal test for the rest of the page.
 | F8 | Deleting an invite link made in the same session sends a timestamp as its id | `team/component/BulkInviteModal.tsx` |
 | F8 | Role select, "Remove user" and "Save changes" in the member modal are not gated on owner or admin | `team/component/UserDetailsModal.tsx` |
 | F9 | "Start review", "Approve" and "Reject" show for every role; `isAdmin` only hides the internal note checkbox | `approvals/component/ApprovalModal.tsx` |
-| F9 | The "Internal note" flag is never sent to the API | `approvals/component/ApprovalBoard.tsx` |
+| F9 | The "Internal note" flag is never sent to the API. The server has nowhere to keep it either: `AddCommentDto` has no such field and `review_comment` no column, so every comment is shown to everyone, including the field worker, despite the "visible to reviewers only" label. Not in a test yet (no issue) | `approvals/component/ApprovalBoard.tsx`, `ApprovalModal.tsx` |
+| F9 | Found while writing `approvals.spec.ts`. Every comment by an admin is labelled "Internal note" in the discussion: the label shows when `c.type !== 'general'`, and the thread reply carries no `type`. Not in a test yet (no issue) | `approvals/component/ApprovalModal.tsx`, the discussion list |
+| F9 | Found while writing `approvals.spec.ts`. Drag and drop skips the modal's rules: `handleDragEnd` sends any column's decision. A pending card dropped on Approved or Rejected, or a decided card dragged anywhere but New Requests, sends a decision the server always refuses (it decides only from `in_review`), so the user sees an error for a move the board offered. An in-review card dropped on Rejected is accepted with no reason, though the modal requires one. Not in a test yet (no issue) | `approvals/component/ApprovalBoard.tsx`, `handleDragEnd`; `ApprovalCard.tsx`, `SiteApprovalCard.tsx` (every card is draggable) |
+| F9 | Found while writing `approvals.spec.ts`. The search box's clear (X) button has no accessible name, so a screen reader announces an unnamed button and a test cannot find it by role. Not in a test yet (no issue) | `approvals/component/ApprovalBoard.tsx`, the toolbar |
 | F6 | Site delete makes no API call; the delete dialog is never opened | `sites/page.tsx` |
 | F6 | `maxAreaHa` is declared but never read, so no area limit is enforced | `component/GeoJSONfileupload.tsx` |
 | F6 | **Seen in a test** (`sites.spec.ts`, `test.fail()`), #1159. Editing a site sends back the description the list cut to its first two sentences, so saving a name change can overwrite a longer description. A two-sentence one also gains a double space | `sites/page.tsx`, `truncateDescription` and `handleSave` |
