@@ -824,6 +824,11 @@ All issues below are confirmed in the code. #1124 (the first) and #1137
   components carry useful roles and `data-slot` attributes. Add a `data-testid`
   only when those are unclear.
 - **Waiting:** wait for elements or URLs, never for `networkidle`.
+- **Typed text:** `getByText(message)` also matches a controlled
+  `<textarea>` that still holds `message`, because React keeps its text in
+  step with its value. After sending a comment, wait for the box to clear
+  (`toHaveValue('')`) before looking for the text, or the check passes before
+  anything is sent (`expectCommentShown` in `approvals.spec.ts`).
 - **Mocks:** build responses with `ok()` and `fail()` from
   `mocked/helpers/envelope.ts`. They set `statusCode` in the body, and the mock sends
   the same value as the HTTP status. The newest handler wins, so a test can
