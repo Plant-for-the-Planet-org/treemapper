@@ -908,6 +908,9 @@ test.describe('F9. Review a submission on the approval board', () => {
       )
       await page.keyboard.press('Escape')
       await page.mouse.up()
+      // The drag overlay is a second copy of the card while it animates back,
+      // so wait for one card before clicking it.
+      await expect(card(page, hid)).toHaveCount(1)
 
       // A cancelled drag shows nothing, so the card is opened to prove the
       // board settled: a move sent on release would have been recorded by
