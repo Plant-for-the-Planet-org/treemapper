@@ -1,6 +1,6 @@
 'use client'
 
-import React from 'react'
+import React, { useId } from 'react'
 import { ApprovalBoardColumn, ApprovalEntityType } from '@shared-core/types/approval.types'
 import { ApprovalCard } from './ApprovalCard'
 import { SiteApprovalCard } from './SiteApprovalCard'
@@ -16,6 +16,7 @@ interface ApprovalColumnProps {
 }
 
 export const ApprovalColumn: React.FC<ApprovalColumnProps> = ({ column, onCardClick, entityType }) => {
+  const titleId = useId()
   const { setNodeRef, isOver } = useDroppable({ id: column.status })
   const accent = STATUS_STYLES[column.status]
 
@@ -27,12 +28,12 @@ export const ApprovalColumn: React.FC<ApprovalColumnProps> = ({ column, onCardCl
   const emptyMessage = entityType === 'intervention' ? 'No interventions' : 'No sites'
 
   return (
-    <div className="flex flex-col min-w-[300px] max-w-[300px] flex-1">
+    <div role="group" aria-labelledby={titleId} className="flex flex-col min-w-[300px] max-w-[300px] flex-1">
       {/* Column header */}
       <div className={cn('flex items-center justify-between rounded-xl px-3 py-2.5', accent.tint)}>
         <div className="flex items-center gap-2">
           <span className={cn('size-2 rounded-full', accent.dot)} />
-          <h3 className="text-[13px] font-semibold text-foreground">{column.title}</h3>
+          <h3 id={titleId} className="text-[13px] font-semibold text-foreground">{column.title}</h3>
         </div>
         <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-white/70 px-1.5 text-[11px] font-semibold text-foreground/70">
           {itemCount}
