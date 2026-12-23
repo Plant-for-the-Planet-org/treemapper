@@ -9,43 +9,32 @@ import { useAnalyticsStore } from '@shared-core/store/useAnalyticsStore'
 import usePolling from '@/hooks/usePolling'
 import { formatNumber } from '@shared-core/utils/numberFormatingHelper';
 import { Card, CardContent } from '@/components/ui/card';
+import MonthlyTreesChart, { MonthTooltip, type MonthPoint } from './MonthlyTreesChart';
 
 const ShimmerCard = () => (
   <Card className="w-full animate-pulse py-0">
     <CardContent className="px-3 py-2.5">
-      <div className="flex justify-between items-start mb-2">
+      <div className="hidden md:flex justify-between items-start mb-2">
         <div className="h-3 bg-gray-200 rounded w-20"></div>
         <div className="h-4 w-4 bg-gray-200 rounded-xl"></div>
       </div>
+      <div className="flex md:hidden items-center gap-2 mb-2">
+        <div className="h-7 w-7 flex-shrink-0 bg-gray-200 rounded-xl"></div>
+        <div className="h-5 bg-gray-200 rounded w-full"></div>
+      </div>
       <div className="h-6 bg-gray-200 rounded w-16 mb-2"></div>
+      <div className="md:hidden h-3 bg-gray-200 rounded w-20"></div>
       <div className="hidden md:block h-7 bg-gray-200 rounded w-full"></div>
     </CardContent>
   </Card>
 );
-
-const formatMonth = (yyyyMM: string) => {
-  const [year, month] = yyyyMM.split('-');
-  const d = new Date(Number(year), Number(month) - 1, 1);
-  return d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
-};
-
-const SparkTooltip = ({ active, payload }: any) => {
-  if (!active || !payload?.length) return null;
-  const { v, month } = payload[0].payload;
-  return (
-    <div className="bg-white border border-gray-200 rounded px-2 py-1 text-xs shadow-sm pointer-events-none">
-      {month && <p className="text-gray-400">{formatMonth(month)}</p>}
-      <p className="font-semibold text-gray-900">{formatNumber(v)}</p>
-    </div>
-  );
-};
 
 interface StatCardProps {
   title: string;
   value: string | number;
   icon: React.ElementType;
   vf: string;
-  sparkData: { v: number; month?: string }[];
+  sparkData: MonthPoint[];
   loading?: boolean;
 }
 
@@ -57,38 +46,34 @@ const StatCard = ({ title, value, icon: Icon, vf, sparkData, loading = false }: 
 
   return (
     <Card className="w-full hover:shadow-md transition-shadow duration-200 py-0">
-      <CardContent className="px-3 py-2.5">
-        <div className="flex justify-between items-start mb-2">
-          <h3 className="text-xs font-medium text-gray-500 leading-tight">{title}</h3>
-          <div className="bg-green-50 p-1.5 rounded-xl">
-            <Icon size={16} className="text-[#007A49]" />
-          </div>
+      {/* One set of elements, two arrangements. Desktop: title and icon, number,
+          trend line, note. Phone: icon and trend line, number, title. */}
+      <CardContent className="grid grid-cols-[auto_minmax(0,1fr)] px-3 py-2.5 md:grid-cols-[minmax(0,1fr)_auto]">
+        <h3 className="text-xs font-medium text-gray-500 leading-tight max-md:col-span-2 max-md:row-start-3 md:mb-2">{title}</h3>
+        <div className="self-start bg-green-50 p-1.5 rounded-xl max-md:row-start-1 mb-2">
+          <Icon size={16} className="text-[#007A49]" />
         </div>
 
-        <p className="text-lg md:text-xl font-bold text-gray-900 md:mb-2 tracking-tight">{value}</p>
+        <p className="col-span-2 row-start-2 text-lg md:text-xl font-bold text-gray-900 md:mb-2 tracking-tight">{value}</p>
 
-        {/* The trend line is hidden on phones so all four numbers fit
-            in a 2 x 2 grid without scrolling sideways. */}
-        <div className="hidden md:block space-y-0.5">
-          <div className="w-full">
-            {/* Height is passed as a number, not "100%": recharts only learns a
-                percentage height after its ResizeObserver fires, so the first
-                render would warn about a -1 height. */}
-            <ResponsiveContainer width="100%" height={28}>
-              <LineChart data={sparkData}>
-                <Tooltip content={<SparkTooltip />} cursor={false} />
-                <Line
-                  type="monotone"
-                  dataKey="v"
-                  stroke={sparkColor}
-                  strokeWidth={1.5}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="flex justify-end">
+        <div className="min-w-0 max-md:col-start-2 max-md:row-start-1 max-md:pl-2 md:col-span-2 md:row-start-3">
+          {/* Height is passed as a number, not "100%": recharts only learns a
+              percentage height after its ResizeObserver fires, so the first
+              render would warn about a -1 height. */}
+          <ResponsiveContainer width="100%" height={28}>
+            <LineChart data={sparkData}>
+              <Tooltip content={<MonthTooltip />} cursor={false} />
+              <Line
+                type="monotone"
+                dataKey="v"
+                stroke={sparkColor}
+                strokeWidth={1.5}
+                dot={false}
+                isAnimationActive={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+          <div className="hidden md:flex justify-end mt-0.5">
             <span className="text-[10px] text-gray-400">12-month trend</span>
           </div>
         </div>
@@ -103,7 +88,7 @@ interface StatItem {
   changePercent: number;
   vf: string;
   icon: React.ElementType;
-  sparkData: { v: number; month?: string }[];
+  sparkData: MonthPoint[];
 }
 
 const emptySpark = Array.from({ length: 12 }, () => ({ v: 0 }));
@@ -121,6 +106,8 @@ const StatCardsContainer = ({ setTotalTrees, onSummary }: {
   onSummary?: (summary: OverviewKpiSummary) => void;
 }) => {
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [monthlyTrees, setMonthlyTrees] = useState<MonthPoint[]>([]);
   const [overview, setOverview] = useState<StatItem[]>([
     { title: 'Trees Planted', value: '0', changePercent: 0, vf: '', icon: Leaf, sparkData: emptySpark },
     { title: 'Species Planted', value: '0', changePercent: 0, vf: '', icon: Sprout, sparkData: emptySpark },
@@ -191,14 +178,20 @@ const StatCardsContainer = ({ setTotalTrees, onSummary }: {
             ? monthlyHistory.map((m: any) => ({ v: Number(m[key] ?? 0), month: m.month }))
             : emptySpark;
 
+        setMonthlyTrees(toSpark('trees'));
+        setFailed(false);
         setOverview([
           { title: 'Trees Planted', value: formatNumber(Number(totalTreesPlanted)), ...parseChange(totalTreesPlantedChange), icon: Leaf, sparkData: toSpark('trees') },
           { title: 'Species Planted', value: totalSpeciesPlanted, ...parseChange(totalSpeciesPlantedChange), icon: Sprout, sparkData: toSpark('species') },
           { title: 'Restoration Area', value: `${formatNumber(Number(totalAreaCovered))} ha`, ...parseChange(totalAreaCoveredChange), icon: Map, sparkData: toSpark('area') },
           { title: 'Active Contributors', value: totalContributors, ...parseChange(totalContributorsChange), icon: Activity, sparkData: toSpark('contributors') },
         ]);
+      } else if (!silent) {
+        setFailed(true);
       }
     } catch (error) {
+      // A missed background refresh keeps the last good chart on screen.
+      if (!silent) setFailed(true);
       console.error('Error fetching dashboard KPIs:', error);
     } finally {
       if (!silent) setLoading(false);
@@ -226,6 +219,9 @@ const StatCardsContainer = ({ setTotalTrees, onSummary }: {
             </div>
           ))
         }
+      </div>
+      <div className="mt-2 md:mt-3">
+        <MonthlyTreesChart data={monthlyTrees} loading={loading} failed={failed} />
       </div>
     </div>
   );

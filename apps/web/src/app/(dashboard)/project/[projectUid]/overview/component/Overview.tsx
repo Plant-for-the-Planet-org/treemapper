@@ -38,9 +38,10 @@ const Overview = () => {
 
     return (
         // min-h: on a short screen the map would otherwise shrink to a thin
-        // strip under the stat cards; past this height the page scrolls instead.
+        // strip under the stat cards and monthly chart; past this height the page
+        // scrolls instead.
         // Phones get no map at all, so there the page simply scrolls.
-        <div className="w-full h-full flex flex-col overflow-y-auto md:overflow-hidden md:min-h-[520px]">
+        <div className="w-full h-full flex flex-col overflow-y-auto md:overflow-hidden md:min-h-[711px]">
             {/* Phone only: switch project */}
             <div className="flex-shrink-0 md:hidden">
                 <MobileProjectPicker />
