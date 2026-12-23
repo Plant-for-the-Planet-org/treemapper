@@ -39,6 +39,7 @@ import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { useGuideSignal } from 'src/guide/guideStore'
 import GarminGpsButton from './GarminGpsButton'
 import { scaleSize } from 'src/utils/constants/mixins'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 import PinAccuracyBar, { PinSource } from './PinAccuracyBar'
 import AveragePositionModal from './AveragePositionModal'
 import { AveragedPosition } from 'src/gps/averaging'
@@ -76,6 +77,10 @@ interface Pin {
 // arrive. GNSS accuracy wobbles from second to second, and a 25 m reading that
 // lands after a 4 m one is not a better idea of where the tree is.
 const PIN_HOLD_MS = 5000
+
+// A following pin re-checks for water only after moving this far. The check can
+// raise a modal, and the pin moves with every reading.
+const WATER_RECHECK_M = 10
 
 const shouldFollow = (prev: Pin, coords: [number, number], accuracy: number) => {
   if (prev.accuracy === null) return true
@@ -120,6 +125,8 @@ const PointMarkerMap = (props: Props) => {
   const [showAverage, setShowAverage] = useState(false)
   // Mirrors outOfBoundary, so a following pin can tell a change from a repeat.
   const outOfBoundaryRef = useRef(false)
+  // Where the water check last ran for a following pin.
+  const lastWaterCheckRef = useRef<[number, number] | null>(null)
   // "Tap the map" until a pin is down, then "confirm the spot". Lifting the
   // pin brings the first instruction back.
   useGuideSignal(
@@ -145,6 +152,7 @@ const PointMarkerMap = (props: Props) => {
 
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
 
   const { species_required, is_multi_species, has_sample_trees } = setUpIntervention(interventionKey)
   const [mapRender, setMapRender] = useState(false)
@@ -225,6 +233,7 @@ const PointMarkerMap = (props: Props) => {
       updatePin(null)
       setOutOfBoundary(false)
       outOfBoundaryRef.current = false
+      water.checkPin(null)
       // Let the next tree in the loop get its own auto-centre and pin from the
       // next fix, which is at most a second away while this screen is mounted.
       hasAutoPlacedRef.current = false
@@ -427,11 +436,17 @@ const PointMarkerMap = (props: Props) => {
   // Shared by every way a pin can land.
   //
   // `quiet` is for a pin following the GPS, which moves about once a second:
-  // it only speaks up when the pin crosses from valid to invalid, so a person
-  // standing near a sample tree is not buzzed and toasted every second.
+  // it only speaks up when the pin crosses from valid to invalid, and only
+  // re-checks for water once it has moved WATER_RECHECK_M, so a person standing
+  // near a sample tree is not buzzed and toasted every second.
   const placePin = (next: Pin, quiet = false) => {
     const coords = next.coords
     updatePin(next)
+    const lastWater = lastWaterCheckRef.current
+    if (!quiet || !lastWater || distanceMeters(lastWater[1], lastWater[0], coords[1], coords[0]) >= WATER_RECHECK_M) {
+      lastWaterCheckRef.current = coords
+      water.checkPin(coords)
+    }
     if (has_sample_trees && geoJSON) {
       const validMarker = isPointInPolygon(coords, geoJSON)
       const validSampleTree = handleMarkerValidation(coords)
@@ -508,6 +523,8 @@ const PointMarkerMap = (props: Props) => {
           attribution={false}
           onPress={handleMapPress}
           onDidFinishLoadingMap={!mapRender ? handleCameraViewChange : null}
+          onRegionDidChange={water.retry}
+          onDidFinishRenderingMapFully={water.retry}
           mapStyle={mainMapView === 'SATELLITE' ? SatelliteLayer : MapStyle}>
           <Camera ref={cameraRef} maxZoom={18} />
           <AccurateUserLocation minDisplacement={1} />
@@ -529,7 +546,7 @@ const PointMarkerMap = (props: Props) => {
             sampleTreeData={tree_details} />}
           {selectedCoordinate && (
             <Marker lngLat={selectedCoordinate} anchor="bottom">
-              <MapPin fill={outOfBoundary ? Colors.LIGHT_RED : Colors.NEW_PRIMARY} />
+              <MapPin fill={outOfBoundary || water.isWater ? Colors.LIGHT_RED : Colors.NEW_PRIMARY} />
             </Marker>
           )}
         </Map>
@@ -557,7 +574,7 @@ const PointMarkerMap = (props: Props) => {
       <GuideTarget id={GUIDE_TARGETS.POINT_CONFIRM} style={styles.btnContainer}>
         <CustomButton
           label={i18next.t('label.tree_map_marking_btn')}
-          pressHandler={checkForAccuracy}
+          pressHandler={() => water.confirmPin(checkForAccuracy)}
           loading={submitting}
           disable={submitting || outOfBoundary || !selectedCoordinate}
         />
@@ -572,6 +589,7 @@ const PointMarkerMap = (props: Props) => {
         onPressSecondaryBtn={handleRejectAccuracyAlert}
         showSecondaryButton={true}
       />
+      {water.modal}
       <AveragePositionModal
         visible={showAverage}
         onCancel={() => setShowAverage(false)}

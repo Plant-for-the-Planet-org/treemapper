@@ -26,6 +26,7 @@ import i18next from 'src/locales/index'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { useGuideSignal } from 'src/guide/guideStore'
+import useWaterCheck from 'src/hooks/useWaterCheck'
 import useFollowUser from 'src/hooks/useFollowUser'
 import AlertModal from '../common/AlertModal'
 import getUserLocation from 'src/utils/helpers/getUserLocation'
@@ -63,6 +64,7 @@ const CreatePlotMapDetail = (props: Props) => {
   const { showNewDimensionModal, isEdit, plot_shape, radius, length, width, plotId, initialPolygon, isMarking, plantId, plantedTrees, recenterRequest = 0, onFollowingChange } = props
   const cameraRef = useRef<CameraRef>(null)
   const mapRef = useRef<MapRef>(null)
+  const water = useWaterCheck(mapRef)
   // Follows the user while the centre (or a plant) is being placed, so they
   // can walk to the spot and mark it. A pan ends it; the locate button
   // resumes it. Placing the centre ends it too, so the drawn plot can be
@@ -221,7 +223,7 @@ const CreatePlotMapDetail = (props: Props) => {
   const handleContinuePress = async (coordinate?: [number, number], garminDevice?: string | null) => {
     if (coordinate) {
       const fix: CornerFix = { source: 'garmin', accuracy: null, mocked: false, garminDevice: garminDevice ?? null }
-      await drawPlotAt(coordinate, fix)
+      await water.guard(coordinate, () => drawPlotAt(coordinate, fix))
       return
     }
     // While following, the centre is the latest live reading; otherwise the
@@ -232,7 +234,7 @@ const CreatePlotMapDetail = (props: Props) => {
       setPoorCentre({ coords: point.coords, fix: point.fix })
       return
     }
-    await drawPlotAt(point.coords, point.fix)
+    await water.guard(point.coords, () => drawPlotAt(point.coords, point.fix))
   }
 
   const drawPlotAt = (centerCoordinates: number[], fix: CornerFix | null) => {
@@ -278,7 +280,7 @@ const CreatePlotMapDetail = (props: Props) => {
       toast.show('Selected point is close to already existing point')
       return
     }
-    await savePlantLocation(centerCoordinates)
+    await water.guard(centerCoordinates, () => savePlantLocation(centerCoordinates))
   }
 
   const savePlantLocation = async (centerCoordinates: number[]) => {
@@ -543,6 +545,7 @@ const CreatePlotMapDetail = (props: Props) => {
           />
         </View>
       ) : null}
+      {water.modal}
       <AlertModal
         visible={poorCentre !== null}
         heading={i18next.t('label.poor_accuracy')}
@@ -554,7 +557,7 @@ const CreatePlotMapDetail = (props: Props) => {
           const held = poorCentre
           setPoorCentre(null)
           if (held) {
-            void drawPlotAt(held.coords, held.fix)
+            void water.guard(held.coords, () => drawPlotAt(held.coords, held.fix))
           }
         }}
         showSecondaryButton={true}

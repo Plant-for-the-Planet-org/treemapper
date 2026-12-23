@@ -3,10 +3,11 @@ import { RealmProvider as Provider } from '@realm/react'
 import schema from './schema'
 import { runRealmMigrations } from './migrations'
 import Realm from 'realm'
-// 29: unchanged from production (3.0.7). This release adds no Realm object
-// or field, so phones open their file as it is and no migration runs. Raise
-// this only together with a schema change, and only ever upward.
-const schemaVersion = 29
+// 35: Patrol, PatrolPoint, PatrolPhoto and ProjectSite.grid. 30 to 34 were used by
+// internal builds for other schemas, and a phone that ran one of those cannot
+// open its file at the same number with a different schema, or at a lower one.
+// So only ever move this number up, past every number any build has used.
+const schemaVersion = 35
 
 const onMigration = (oldRealm: Realm, newRealm: Realm) => {
   runRealmMigrations({ oldRealm, newRealm })

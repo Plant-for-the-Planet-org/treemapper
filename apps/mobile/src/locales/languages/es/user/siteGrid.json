@@ -1,0 +1,6 @@
+{
+  "site_grid_you_are_in": "Estás en {{cell}}",
+  "site_grid_show": "Mostrar cuadrícula",
+  "site_grid_hide": "Ocultar cuadrícula",
+  "site_grid_cell": "Celda"
+}

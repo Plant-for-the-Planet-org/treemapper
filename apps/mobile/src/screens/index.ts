@@ -55,6 +55,10 @@ import FormsView from './FormsView'
 import FormDetailView from './FormDetailView'
 import LegacyFormsView from './LegacyFormsView'
 import LegacyFormSyncView from './LegacyFormSyncView'
+import PatrolsView from './PatrolsView'
+import ActivePatrolView from './ActivePatrolView'
+import PatrolPhotoView from './PatrolPhotoView'
+import PatrolDetailView from './PatrolDetailView'
 
 export default {
   HomeMapView: HomeMapView,
@@ -118,4 +122,8 @@ export default {
   FormDetail: FormDetailView,
   LegacyForms: LegacyFormsView,
   LegacyFormSync: LegacyFormSyncView,
+  Patrols: PatrolsView,
+  ActivePatrol: ActivePatrolView,
+  PatrolPhoto: PatrolPhotoView,
+  PatrolDetail: PatrolDetailView,
 }

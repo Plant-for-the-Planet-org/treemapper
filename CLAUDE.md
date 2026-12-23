@@ -88,15 +88,16 @@ Two things here are easy to assume wrong:
 ## Domain model
 
 One Postgres schema file, `apps/server/src/database/schema/index.ts` (~2200
-lines, 35 tables, 36 enums), is the source of truth. Migrations live in
-`apps/server/drizzle/migrations` (currently 0000-0012; `0008_mushy_blue_blade`
+lines, 39 tables, 39 enums), is the source of truth. Migrations live in
+`apps/server/drizzle/migrations` (currently 0000-0013; `0008_mushy_blue_blade`
 adds the `user_device` telemetry columns, `0010_elite_deathstrike` adds
 `user_device.sync_snapshot` for the per-status breakdown of a device's
 unsynced field work, `0011_tricky_jasper_sitwell` adds
-`user_device.recent_errors`, and `0012_gorgeous_bucky` adds
-`project_join_domain` plus `project_member.join_source`). Several feature
-branches each carry their own `0012`, so whichever merges second regenerates
-its migration.
+`user_device.recent_errors`, `0012_gorgeous_bucky` adds
+`project_join_domain` plus `project_member.join_source`, and
+`0013_clammy_kinsey_walden` adds `site_landmark`, `patrol` and
+`patrol_photo`). Several feature branches carry their own version of the
+newest number, so whichever merges second regenerates its migration.
 
 The spine is **workspace -> project -> site -> intervention -> tree ->
 tree_record**:
@@ -725,6 +726,38 @@ with real auth: confirming the 34 store readers against URL hydration, and the
 end-to-end runtime verify (deep links, invite join, not-found/no-access,
 impersonation exit).
 
+## Landmarks and patrols
+
+- **A landmark is a named place in or near a site** (nursery, school, water
+  source), a point or a drawn area, in `site_landmark`. It is not an
+  intervention: no capture flow and no approval. Web only. It is added from
+  the Sites page's full screen map (owner or admin) and shown on the overview
+  map too. Private by default; never serve a private one from a public
+  endpoint.
+- **A patrol is recorded offline on the phone and uploaded once, whole**, from
+  the Patrols screen's upload button. The main sync does not touch patrols.
+  The upload is idempotent on (project, `clientId`). On the web, contributors
+  see only their own patrols.
+- The background location task is defined in `src/patrol/patrolTracking.ts` and
+  must be imported at the top of `App.tsx`. Android uses a foreground service,
+  without `ACCESS_BACKGROUND_LOCATION`, on purpose. Changing any of this needs
+  a native rebuild.
+
+## Site grid and water check
+
+- **A site grid is per site**, 100 m cells named like D4 (columns run west to
+  east, rows south to north). The server builds it once with PostGIS
+  (`PUT /projects/:id/sites/:siteUid/grid`, owner or admin) and stores it in
+  `site.metadata.grid`, so every client reads the same numbers. There is no
+  table or migration. A record's cell is worked out when read, never saved.
+- Mobile gets grids in a project-level `siteGrids` map, not inside each site:
+  older app builds spread a site straight into Realm, where an unknown key
+  breaks their sync.
+- **The water check** (`utils/map/waterCheck.ts`, mobile only) reads the
+  vector tiles already on the map, so it also works in saved offline areas.
+  The satellite style carries those shapes as near-invisible layers just for
+  this. It asks, it never blocks: mangroves are planted in water.
+
 ## Public project page
 
 A project can publish a one-page, unauthenticated summary of its work at
@@ -931,7 +964,7 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
 `ios/`), app version in `app.json` (3.0.6), bundle id `org.pftp.treemapper`.
 
 - **Realm is the primary store, not a cache.** `src/db/schema/` (~40 object
-  schemas) is the local model; `schemaVersion` is **29** in
+  schemas) is the local model; `schemaVersion` is **35** in
   `src/db/RealmProvider.tsx`, and `src/db/migrations.ts` holds the hand-written
   migrations (v24, v27 both backfill a new `sync_status`). Bumping a schema
   means bumping that version. `appRealm` is a module-level singleton so

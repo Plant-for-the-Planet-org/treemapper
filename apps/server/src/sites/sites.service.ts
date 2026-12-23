@@ -10,6 +10,15 @@ import { siteRequiresApproval, publishedSiteFilter } from '../approval-board/app
 import { ProjectCacheService } from '../cache/project-cache.service';
 import { SiteAccessMembership, siteReadFilter } from '../common/site-access';
 import { TtcSyncService } from './ttc-sync.service';
+import {
+  SITE_GRID_DEFAULT_CELL_SIZE,
+  SITE_GRID_MAX_CELLS,
+  SITE_GRID_VERSION,
+  SiteGridConfig,
+  buildMask,
+  gridStep,
+  parseSiteGrid,
+} from './site-grid';
 
 export interface SiteMemberResponse {
   id: number;
@@ -379,6 +388,7 @@ export class SiteService {
         area: site.area,
         location: sql<GeoJSON.Polygon | GeoJSON.MultiPolygon>`ST_AsGeoJSON(${site.location})::json`,
         centroid: sql<GeoJSON.Point>`ST_AsGeoJSON(ST_Centroid(${site.location}))::json`,
+        grid: sql<unknown>`${site.metadata} -> 'grid'`,
       })
       .from(site)
       .where(
@@ -408,6 +418,8 @@ export class SiteService {
           status: row.status,
           area: row.area ? Number(row.area) : null,
           centroid: row.centroid,
+          // Only a grid that is on; see site-grid.ts.
+          grid: (() => { const g = parseSiteGrid(row.grid); return g?.enabled ? g : null; })(),
         },
         geometry: row.location,
       }));
@@ -1138,4 +1150,117 @@ export class SiteService {
   //     }, {} as Record<string, number>),
   //   };
   // }
+
+  // ---------------------------------------------------------------------------
+  // Site grid. See site-grid.ts for what is stored and why.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Turn a site's grid on (building it from the current outline) or off.
+   * Turning it on again rebuilds it, which is also how an admin makes the grid
+   * fit an outline that has changed. Labels can move when that happens, so the
+   * web asks before a rebuild. Turning it off keeps the stored grid, so the
+   * labels come back unchanged if nothing else moved.
+   */
+  async setSiteGrid(projectId: number, siteUid: string, enabled: boolean, userId: number) {
+    const [row] = await this.drizzleService.db
+      .select({ id: site.id, metadata: site.metadata, hasLocation: sql<boolean>`${site.location} IS NOT NULL` })
+      .from(site)
+      .where(and(eq(site.uid, siteUid), eq(site.projectId, projectId), isNull(site.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundException('Site not found');
+
+    const existing = parseSiteGrid((row.metadata as any)?.grid);
+    let grid: SiteGridConfig;
+
+    if (!enabled) {
+      if (!existing) return null;
+      grid = { ...existing, enabled: false };
+    } else {
+      if (!row.hasLocation) {
+        throw new BadRequestException({ message: 'This site has no outline to build a grid on', code: 'site_grid_no_geometry' });
+      }
+      grid = await this.buildSiteGrid(row.id, SITE_GRID_DEFAULT_CELL_SIZE);
+    }
+
+    // Merge, never replace: metadata may hold other keys.
+    await this.drizzleService.db
+      .update(site)
+      .set({ metadata: sql`COALESCE(${site.metadata}, '{}'::jsonb) || jsonb_build_object('grid', ${JSON.stringify(grid)}::jsonb)` })
+      .where(eq(site.id, row.id));
+
+    this.auditService.log('site', {
+      action: 'update',
+      entityId: row.id,
+      entityUid: siteUid,
+      userId,
+      projectId,
+      newValues: { grid: { enabled: grid.enabled, cols: grid.cols, rows: grid.rows, cellSize: grid.cellSize } },
+      source: 'web',
+    });
+
+    return grid;
+  }
+
+  private async buildSiteGrid(siteId: number, cellSize: number): Promise<SiteGridConfig> {
+    const SITE_GRID_MAX_VERTICES = 50_000;
+    const extent = await this.drizzleService.db.execute(sql`
+      SELECT ST_XMin(location) AS xmin, ST_YMin(location) AS ymin,
+             ST_XMax(location) AS xmax, ST_YMax(location) AS ymax,
+             ST_NPoints(location) AS points
+      FROM ${site} WHERE ${site.id} = ${siteId}
+    `);
+    const e = (extent as any).rows?.[0];
+    // Every cell is tested against the outline, so cost is cells x vertices.
+    // Nothing capped the vertices, and a 400k-point outline under 20k cells
+    // held a database connection for minutes.
+    if (Number(e?.points) > SITE_GRID_MAX_VERTICES) {
+      throw new BadRequestException({
+        message: `This site outline is too detailed for a grid (${Number(e.points).toLocaleString('en')} points, the limit is ${SITE_GRID_MAX_VERTICES.toLocaleString('en')}). Simplify the outline and try again.`,
+        code: 'site_grid_too_detailed',
+      });
+    }
+    const xmin = Number(e?.xmin), ymin = Number(e?.ymin), xmax = Number(e?.xmax), ymax = Number(e?.ymax);
+    if (![xmin, ymin, xmax, ymax].every(Number.isFinite)) {
+      throw new BadRequestException({ message: 'This site has no outline to build a grid on', code: 'site_grid_no_geometry' });
+    }
+
+    const step = gridStep(cellSize, ymin);
+    const cols = Math.max(1, Math.ceil((xmax - xmin) / step[0]));
+    const rows = Math.max(1, Math.ceil((ymax - ymin) / step[1]));
+    if (cols * rows > SITE_GRID_MAX_CELLS) {
+      throw new BadRequestException({
+        message: `This site is too large for a ${cellSize} m grid (${cols} x ${rows} cells, the limit is ${SITE_GRID_MAX_CELLS})`,
+        code: 'site_grid_too_large',
+      });
+    }
+
+    // Keep a cell when the site covers part of its inside. A cell the outline
+    // only grazes along an edge or corner is left out.
+    const cells = await this.drizzleService.db.execute(sql`
+      SELECT r, c FROM ${site},
+        generate_series(0, ${rows - 1}::int) AS r,
+        generate_series(0, ${cols - 1}::int) AS c
+      WHERE ${site.id} = ${siteId}
+        AND ST_Intersects(location, ST_MakeEnvelope(
+              ${xmin}::float8 + c * ${step[0]}::float8, ${ymin}::float8 + r * ${step[1]}::float8,
+              ${xmin}::float8 + (c + 1) * ${step[0]}::float8, ${ymin}::float8 + (r + 1) * ${step[1]}::float8, 4326))
+        AND NOT ST_Touches(location, ST_MakeEnvelope(
+              ${xmin}::float8 + c * ${step[0]}::float8, ${ymin}::float8 + r * ${step[1]}::float8,
+              ${xmin}::float8 + (c + 1) * ${step[0]}::float8, ${ymin}::float8 + (r + 1) * ${step[1]}::float8, 4326))
+    `);
+    const pairs = ((cells as any).rows ?? []).map((x: any) => ({ r: Number(x.r), c: Number(x.c) }));
+
+    return {
+      version: SITE_GRID_VERSION,
+      enabled: true,
+      cellSize,
+      origin: [xmin, ymin],
+      step,
+      cols,
+      rows,
+      mask: buildMask(rows, pairs),
+      builtAt: new Date().toISOString(),
+    };
+  }
 }

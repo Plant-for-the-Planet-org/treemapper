@@ -101,6 +101,9 @@ export const runRealmMigrations = ({
     // project yet, and the role arrives with the next projects fetch. The same
     // version stopped deleting Additional Data on launch, so nothing is wiped
     // here either; the definitions are what users are being offered to sync.
+
+    // v35: Patrol / PatrolPoint / PatrolPhoto and ProjectSite.grid. New
+    // collections and an optional field, nothing to backfill.
   } catch (error) {
     Bugsnag.notify(error as Error)
   }

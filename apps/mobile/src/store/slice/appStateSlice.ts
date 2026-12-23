@@ -26,6 +26,7 @@ const initialState: AppInitialState = {
   analyticsConsent: 'unset',
   rating: { ...defaultRatingState },
   appModeOverride: null,
+  showSiteGrid: true,
 }
 
 const appStateSlice = createSlice({
@@ -138,12 +139,15 @@ const appStateSlice = createSlice({
     setAppModeOverride(state, action: PayloadAction<AppMode | null>) {
       state.appModeOverride = action.payload
     },
+    setShowSiteGrid(state, action: PayloadAction<boolean>) {
+      state.showSiteGrid = action.payload
+    },
     logoutAppUser(state) {
-      return { ...initialState, speciesSync: true, speciesLocalURL: state.speciesLocalURL, lastServerInterventionpage: '', seenTours: state.seenTours, analyticsConsent: state.analyticsConsent, rating: state.rating, appModeOverride: state.appModeOverride ?? null }
+      return { ...initialState, speciesSync: true, speciesLocalURL: state.speciesLocalURL, lastServerInterventionpage: '', seenTours: state.seenTours, analyticsConsent: state.analyticsConsent, rating: state.rating, appModeOverride: state.appModeOverride ?? null, showSiteGrid: state.showSiteGrid !== false }
     },
   },
 })
 
-export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride } = appStateSlice.actions
+export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride, setShowSiteGrid } = appStateSlice.actions
 
 export default appStateSlice.reducer

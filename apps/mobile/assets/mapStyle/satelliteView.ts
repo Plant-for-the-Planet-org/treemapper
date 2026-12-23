@@ -1,3 +1,9 @@
+import { ESRI_VECTOR_SOURCE, hiddenWaterCheckLayers } from 'src/utils/map/waterCheck'
+
+// The satellite view is photo tiles only, which carry no shapes to query, so
+// the water check (src/utils/map/waterCheck.ts) would have nothing to read.
+// The Esri land and water shapes ride along at 1% opacity: the view looks the
+// same and the check works in both map modes.
 const SatelliteLayer = {
     "version": 8,
     "metadata": "PFTP",
@@ -25,7 +31,8 @@ const SatelliteLayer = {
             "tiles": [
                 `${process.env.EXPO_PUBLIC_OFFLINE_LINK}`
             ]
-        }
+        },
+        "esri": ESRI_VECTOR_SOURCE
     },
     "id": "Imagery",
     "layers": [
@@ -38,7 +45,8 @@ const SatelliteLayer = {
             "type": "raster",
             "raster-opacity": 1,
             "layout": { "visibility": "visible" }
-        }
+        },
+        ...hiddenWaterCheckLayers()
     ]
 }
 export default SatelliteLayer

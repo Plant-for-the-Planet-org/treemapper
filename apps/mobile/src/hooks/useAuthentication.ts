@@ -1,4 +1,5 @@
 import { Credentials, useAuth0 } from 'react-native-auth0'
+import { endActivePatrolOnLogout } from 'src/patrol/patrolTracking'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
 import useInterventionManagement from './realm/useInterventionManagement'
@@ -32,6 +33,7 @@ const useAuthentication = () => {
         .then(() => clearSession())
         // .then(() => clearCredentials())
         .then(async () => {
+          await endActivePatrolOnLogout()
           await deleteAllSyncedIntervention()
           await deleteAllProjects()
           await deleteAllUserSpecies()

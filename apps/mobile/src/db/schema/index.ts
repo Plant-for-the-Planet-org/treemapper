@@ -35,6 +35,7 @@ import { ImageData } from './image'
 import { ProjectForm } from './projectForm'
 import { FormPrefill } from './formPrefill'
 import { MapDraft } from './mapDraft'
+import { Patrol, PatrolPoint, PatrolPhoto } from './patrol'
 
 export default [
   MonitoringPlot,
@@ -74,4 +75,7 @@ export default [
   ProjectForm,
   FormPrefill,
   MapDraft,
+  Patrol,
+  PatrolPoint,
+  PatrolPhoto,
 ]

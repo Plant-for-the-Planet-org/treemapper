@@ -26,6 +26,7 @@ import MultipleTreeIcon from 'assets/images/svg/MultipleTreeIcon.svg'
 import Intervention from 'assets/images/svg/InterventionIcon.svg'
 import ChartIcon from 'assets/images/svg/ChartIcon.svg'
 import CrossArrow from 'assets/images/svg/CrossArrowIcon.svg'
+import PatrolIcon from 'assets/images/svg/PatrolIcon.svg'
 import { useToast } from 'react-native-toast-notifications'
 import { useDispatch, useSelector } from 'react-redux'
 import { RootState } from 'src/store'
@@ -35,6 +36,8 @@ import useLocationPermission from 'src/hooks/useLocationPermission'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_TARGETS } from 'src/guide/guides'
 import useAppMode from 'src/hooks/useAppMode'
+import { useQuery } from '@realm/react'
+import { RealmSchema } from 'src/types/enum/db.enum'
 
 
 interface Props {
@@ -52,6 +55,23 @@ const AddOptionModal = (props: Props) => {
   const GPSLocation = useSelector((state: RootState) => state.gpsState.user_location)
   const showPlotFeature = useSelector((state: RootState) => state.userState.showPlotFeature)
   const { isSimple } = useAppMode()
+  // One patrol can be recording at a time. While it is, this row leads back to
+  // it instead of to the start screen.
+  const activePatrols = useQuery(RealmSchema.Patrol, (rows) => rows.filtered('status == "ACTIVE"'))
+  const activePatrolId: string | undefined = (activePatrols[0] as any)?.patrol_id
+
+  const handlePatrol = () => {
+    if (activePatrolId) {
+      navigation.navigate('ActivePatrol', { patrolId: activePatrolId })
+      props.setVisible(false)
+      return
+    }
+    if (!checkWhetherProjectIsSelected()) {
+      return
+    }
+    navigation.navigate('Patrols')
+    props.setVisible(false)
+  }
 
   const handleSingleTree = () => {
     if (!checkWhetherProjectIsSelected()) {
@@ -129,6 +149,14 @@ const AddOptionModal = (props: Props) => {
   };
 
   const allOptions = [
+    {
+      svgIcon: <PatrolIcon width={SCALE_24} height={SCALE_24} />,
+      key: 'patrol',
+      title: activePatrolId ? i18next.t('label.patrol_active_short') : i18next.t('label.patrol'),
+      coming_soon: false,
+      onPress: handlePatrol,
+      disabled: false,
+    },
     {
       svgIcon: <ChartIcon width={SCALE_24} height={SCALE_24} />,
       key: 'monitoring_plot',

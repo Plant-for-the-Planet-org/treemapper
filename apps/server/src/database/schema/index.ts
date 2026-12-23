@@ -1030,6 +1030,54 @@ export const site = pgTable('site', {
   createdByIdx: index('site_created_by_idx').on(table.createdById)
 }));
 
+export const landmarkTypeEnum = pgEnum('landmark_type', [
+  'nursery',
+  'meeting_point',
+  'school',
+  'office',
+  'storage',
+  'water_source',
+  'other',
+]);
+
+// A named place in or near a site: a nursery, a meeting point, a school.
+// Either a single point or an area drawn as a polygon (a nursery's fenced
+// plot, a storage yard). Created from the web dashboard, shown on the web
+// and mobile maps. Not an intervention: no capture flow, no approval gating,
+// and editable at any time.
+export const siteLandmark = pgTable('site_landmark', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  projectId: integer('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+  // Derived: the site whose polygon contains the landmark (for an area, its
+  // ST_PointOnSurface), null when it sits outside every site polygon (e.g. a
+  // nursery beside the site).
+  siteId: integer('site_id').references(() => site.id, { onDelete: 'set null' }),
+  type: landmarkTypeEnum('type').notNull(),
+  name: text('name').notNull(),
+  description: text('description'),
+  // Free-text label shown when `type` is 'other'.
+  otherLabel: text('other_label'),
+  // Point or Polygon only; the CHECK below holds that at the database.
+  location: geometryWithGeoJSON(4326)('location').notNull(),
+  image: text('image'),
+  // Private landmarks must never be served by a public (unauthenticated)
+  // endpoint. Default private so nothing leaks by omission.
+  isPrivate: boolean('is_private').default(true).notNull(),
+  createdById: integer('created_by_id').notNull().references(() => user.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  projectIdx: index('site_landmark_project_active_idx')
+    .on(table.projectId)
+    .where(sql`deleted_at IS NULL`),
+  siteIdx: index('site_landmark_site_idx').on(table.siteId),
+  locationIdx: index('site_landmark_location_gist_idx').using('gist', table.location),
+  locationKind: check('site_landmark_location_kind',
+    sql`GeometryType(location) IN ('POINT', 'POLYGON')`),
+}));
+
 
 export const projectInvites = pgTable('project_invite', {
   id: serial('id').primaryKey(),
@@ -2243,6 +2291,21 @@ export const siteRelations = relations(site, ({ one, many }) => ({
   }),
 }));
 
+export const siteLandmarkRelations = relations(siteLandmark, ({ one }) => ({
+  project: one(project, {
+    fields: [siteLandmark.projectId],
+    references: [project.id],
+  }),
+  site: one(site, {
+    fields: [siteLandmark.siteId],
+    references: [site.id],
+  }),
+  createdBy: one(user, {
+    fields: [siteLandmark.createdById],
+    references: [user.id],
+  }),
+}));
+
 export const treeRecordRelations = relations(treeRecord, ({ one }) => ({
   tree: one(tree, {
     fields: [treeRecord.treeId],
@@ -2300,4 +2363,85 @@ export const treematchAutomatchRunRelations = relations(treematchAutomatchRun, (
     fields: [treematchAutomatchRun.createdById],
     references: [user.id],
   }),
+}));
+
+// ---------------------------------------------------------------------------
+// Patrols (phase 1)
+//
+// A patrol is a walk recorded on the phone: a GPS track, its start and end, and
+// photos taken on the way. It is recorded fully offline and uploaded once, as a
+// whole, after it ends, so the row is written in one go and never streamed.
+// Deliberately absent in this phase: integrity checks (mock location, clock
+// tampering, hash chains), plans, checkpoints and team members. See the
+// concept doc before adding columns for those.
+// ---------------------------------------------------------------------------
+
+export const patrol = pgTable('patrol', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  // The Realm patrol_id. Upload is idempotent on (project, clientId), so a
+  // retried sync after a dropped response updates the row instead of
+  // duplicating the patrol.
+  clientId: text('client_id').notNull(),
+  projectId: integer('project_id').notNull().references(() => project.id, { onDelete: 'cascade' }),
+  siteId: integer('site_id').references(() => site.id, { onDelete: 'set null' }),
+  createdById: integer('created_by_id').notNull().references(() => user.id, { onDelete: 'restrict' }),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }).notNull(),
+  // Seconds between start and end. Stored, not derived, so lists can sort and
+  // sum without date maths.
+  durationSeconds: integer('duration_seconds').notNull().default(0),
+  // Distance along the cleaned track, in metres, as the phone measured it.
+  distanceMeters: doublePrecision('distance_meters').notNull().default(0),
+  pointCount: integer('point_count').notNull().default(0),
+  // The walked line, for maps and later spatial queries. Null when the patrol
+  // recorded fewer than two points.
+  track: geometryWithGeoJSON(4326)('track'),
+  // The raw points with their time and accuracy, compact:
+  // [[lng, lat, epochMs, accuracyM], ...]. The geometry above cannot hold
+  // timestamps, and a report needs them.
+  trackPoints: jsonb('track_points'),
+  notes: text('notes'),
+  // Device and app version at the time of recording, for support.
+  metadata: jsonb('metadata'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  projectStartedIdx: index('patrol_project_started_idx').on(table.projectId, table.startedAt),
+  createdByIdx: index('patrol_created_by_idx').on(table.createdById),
+  projectClientUnique: uniqueIndex('patrol_project_client_unique').on(table.projectId, table.clientId),
+  trackIdx: index('patrol_track_gist_idx').using('gist', table.track),
+  timesOrdered: check('patrol_times_ordered', sql`ended_at >= started_at`),
+}));
+
+export const patrolPhoto = pgTable('patrol_photo', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  patrolId: integer('patrol_id').notNull().references(() => patrol.id, { onDelete: 'cascade' }),
+  // The Realm photo id, unique within its patrol, for the same idempotent
+  // upload as the patrol itself.
+  clientId: text('client_id').notNull(),
+  // Bare filename in the `patrol` storage folder, from the presigned upload.
+  image: text('image').notNull(),
+  note: text('note'),
+  location: geometryWithGeoJSON(4326)('location'),
+  takenAt: timestamp('taken_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date()),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (table) => ({
+  patrolIdx: index('patrol_photo_patrol_idx').on(table.patrolId, table.takenAt),
+  patrolClientUnique: uniqueIndex('patrol_photo_patrol_client_unique').on(table.patrolId, table.clientId),
+}));
+
+export const patrolRelations = relations(patrol, ({ one, many }) => ({
+  project: one(project, { fields: [patrol.projectId], references: [project.id] }),
+  site: one(site, { fields: [patrol.siteId], references: [site.id] }),
+  createdBy: one(user, { fields: [patrol.createdById], references: [user.id] }),
+  photos: many(patrolPhoto),
+}));
+
+export const patrolPhotoRelations = relations(patrolPhoto, ({ one }) => ({
+  patrol: one(patrol, { fields: [patrolPhoto.patrolId], references: [patrol.id] }),
 }));

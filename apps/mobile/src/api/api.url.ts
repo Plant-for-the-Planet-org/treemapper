@@ -38,6 +38,8 @@ export const postUrlNewApi = {
   // Same project-scoped forms API the web dashboard writes to. Used to push a
   // form built offline with the retired Additional Data builder into a project.
   createProjectForm: `${mobileBaseUrl}/projects`,
+  // POST /patrols/projects/:projectUid/upload
+  patrols: `${mobileBaseUrl}/patrols/projects`,
   // One-click join of the project that owns the user's email domain.
   joinProjectByDomain: `${mobileBaseUrl}/domain-join/join`,
 };

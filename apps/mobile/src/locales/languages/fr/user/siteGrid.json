@@ -1,0 +1,6 @@
+{
+  "site_grid_you_are_in": "Vous êtes en {{cell}}",
+  "site_grid_show": "Afficher la grille",
+  "site_grid_hide": "Masquer la grille",
+  "site_grid_cell": "Case"
+}

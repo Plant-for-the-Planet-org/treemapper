@@ -29,7 +29,8 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { assertOk, isApiOk } from '@/lib/apiResult'
+import { assertOk } from '@/lib/apiResult'
+import PublicPageSection from './component/PublicPageSection'
 import { isProjectAdmin } from '@/lib/projectAccess'
 import JoinDomainsSettings from './component/JoinDomainsSettings'
 import { track } from '@/lib/analytics/client'
@@ -698,6 +699,7 @@ const NAV_ITEMS = [
   { id: 'general', label: 'General settings', icon: Settings },
   { id: 'location', label: 'Location', icon: MapPin },
   { id: 'features', label: 'Features', icon: Shield },
+  { id: 'public-page', label: 'Impact Page', icon: Globe },
   { id: 'domains', label: 'Email domains', icon: AtSign },
   { id: 'danger', label: 'Danger zone', icon: Trash2, danger: true },
 ]
@@ -745,6 +747,12 @@ const ProjectSettings = () => {
   const canDelete = canEdit && userRole === 'owner'
   // Settings now follow a single gate, including basic info (no separate platform lock).
   const canEditBasicInfo = canEdit
+  // The public page (and its embeddable widget) is the one exception to the
+  // platform lock: it changes nothing about the project's data, only whether
+  // already-published records are shown, so project owners and admins keep it
+  // on platform projects too. Matches the server, whose public page settings
+  // routes require project owner/admin and have no platform rule.
+  const canEditPublicPage = isImpersonatingSuperAdmin || isProjectOwnerAdmin || (isPlatformWorkspace && isWorkspaceOwner)
 
   const activeTab = NAV_ITEMS.some(i => i.id === tabParam) ? tabParam! : 'general'
   const setActiveTab = (id: string) => router.push(`/project/${projectUid}/settings?tab=${id}`)
@@ -807,6 +815,18 @@ const ProjectSettings = () => {
     }
   }
 
+  // The public page's hero cover falls back to this gallery when
+  // project.image is empty, so adding or removing a gallery image changes the
+  // published page. Ask Next to rebuild its static copy now; the timed
+  // revalidation is the fallback if this ping is lost.
+  const revalidatePublicPage = () => {
+    void fetch('/api/public-page/revalidate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ slug: projectData.slug || undefined, uid: selectedProject?.uid }),
+    }).catch(() => undefined)
+  }
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!canEdit) {
       toast.error('You do not have permission to modify project images.')
@@ -832,6 +852,7 @@ const ProjectSettings = () => {
       if (saveResult.data) {
         setProjectImages(prev => [...prev, saveResult.data])
         toast.success('Image uploaded successfully')
+        revalidatePublicPage()
       } else {
         throw new Error('Failed to save image record')
       }
@@ -850,6 +871,7 @@ const ProjectSettings = () => {
       if (result.statusCode === 200 || result.statusCode === 201) {
         setProjectImages(prev => prev.filter(img => img.uid !== imageUid))
         toast.success('Image deleted')
+        revalidatePublicPage()
       } else {
         toast.error('Failed to delete image')
       }
@@ -1038,6 +1060,16 @@ const ProjectSettings = () => {
         return <LocationSettings handleLocationUpdate={handleLocationUpdate} existingGeoJSON={projectData.originalGeometry} loading={loading} canEdit={canEdit} />
       case 'features':
         return <FeaturesSettings projectData={projectData} handleToggleChange={handleToggleChange} handleApprovalSourceToggle={handleApprovalSourceToggle} handleSiteApprovalToggle={handleSiteApprovalToggle} handleSubmit={handleSubmit} loading={loading} canEdit={canEdit} projectUid={selectedProject?.uid} accessToken={accessToken} onApiToggle={handleApiToggle} />
+      case 'public-page':
+        return (
+          <PublicPageSection
+            accessToken={accessToken}
+            projectUid={selectedProject?.uid || ''}
+            projectSlug={projectData.slug}
+            canEdit={canEditPublicPage}
+            projectImages={projectImages}
+          />
+        )
       case 'domains':
         // Gated on the project role alone, not `canEdit`: the platform
         // workspace's read-only rule is about the public listing, and a school
@@ -1058,7 +1090,7 @@ const ProjectSettings = () => {
         <Alert className="rounded-none border-x-0 border-t-0">
           <Lock />
           <AlertDescription>
-            This project belongs to the platform workspace, so its settings are read-only.
+            This project belongs to the platform workspace, so its settings are read-only{isProjectOwnerAdmin ? ', except the Impact Page' : ''}.
             {isProjectOwnerAdmin
               ? ' You can edit them only while the project is in review.'
               : ' Only the platform workspace owner can change them.'}

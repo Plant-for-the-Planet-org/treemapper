@@ -10,6 +10,7 @@ import { useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import CarouselHeader from 'src/components/carousel/CarouselHeader'
 import SatelliteIconWrapper from 'src/components/map/SatelliteIconWrapper'
+import SiteGridOverlay from 'src/components/map/SiteGridOverlay'
 import { StatusBar } from 'expo-status-bar'
 import MapAttribution from 'src/components/common/MapAttribution'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -50,6 +51,7 @@ const HomeMapView = () => {
       )}
       <DisplayMap recenterRequest={recenterRequest} />
       <SatelliteIconWrapper />
+      <SiteGridOverlay hideChip={showCarousel} />
       <UserlocationMarker low stopAutoFocus={true} onLocate={() => setRecenterRequest(n => n + 1)} />
       <FilterModal
         isVisible={showFilterModal}

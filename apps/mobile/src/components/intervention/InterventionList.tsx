@@ -2,6 +2,7 @@ import { RefreshControl, StyleSheet, Text, View } from 'react-native'
 import React, { useState } from 'react'
 import { FlashList } from '@shopify/flash-list'
 import InterventionCard from './InterventionCard'
+import useSiteGrids, { interventionGridCell } from 'src/hooks/useSiteGrids'
 import InterventionHeaderSelector from 'src/components/intervention/InterventionHeaderList'
 import { InterventionData } from 'src/types/interface/slice.interface'
 import { useNavigation } from '@react-navigation/native'
@@ -27,6 +28,7 @@ interface Props {
 }
 
 const InterventionList = (props: Props) => {
+  const gridSites = useSiteGrids()
   const { interventionData, selectedLabel, setSelectedLabel, handlePageIncrement, refreshHandler, loading } = props
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
   const [deleteData, setDeleteData] = useState(null)
@@ -111,9 +113,12 @@ return (
           deleteHandler={showDeleteModal}
           openEditModal={openEditModal}
           isTourTarget={index === 0}
+          gridCell={interventionGridCell(gridSites, item.location as any, item.site_id)}
         />
       )}
       estimatedItemSize={100}
+      // Re-render rows when a project sync turns a site grid on or off.
+      extraData={gridSites}
       refreshControl={
         <RefreshControl
           refreshing={loading}
