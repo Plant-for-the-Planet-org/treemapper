@@ -2,7 +2,7 @@
   "expo": {
     "name": "TreeMapper",
     "slug": "treemapper",
-    "version": "3.0.9",
+    "version": "3.0.10",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -108,7 +108,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "org.pftp.treemapper",
-      "buildNumber": "311",
+      "buildNumber": "312",
       "associatedDomains": [
         "applinks:dev.treemapper.app",
         "applinks:treemapper.app"
@@ -155,7 +155,7 @@
         "android.permission.POST_NOTIFICATIONS"
       ],
       "package": "org.pftp.treemapper",
-      "versionCode": 75,
+      "versionCode": 76,
       "intentFilters": [
         {
           "action": "VIEW",
