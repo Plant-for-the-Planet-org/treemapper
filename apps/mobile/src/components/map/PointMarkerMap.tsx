@@ -589,7 +589,6 @@ const PointMarkerMap = (props: Props) => {
         onPressSecondaryBtn={handleRejectAccuracyAlert}
         showSecondaryButton={true}
       />
-      {water.modal}
       <AveragePositionModal
         visible={showAverage}
         onCancel={() => setShowAverage(false)}

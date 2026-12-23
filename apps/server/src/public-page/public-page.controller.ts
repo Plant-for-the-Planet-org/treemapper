@@ -24,9 +24,20 @@ import { PublicProjectPage } from './public-page.types';
 @Controller('public-page')
 @Public()
 @UseGuards(IpRateLimitGuard)
-@IpRateLimit({ limit: 60, windowMs: 60 * 1000, name: 'public-page' })
+@IpRateLimit({ limit: 60, windowMs: 60 * 1000, name: 'public-page', skipInternal: true })
 export class PublicPageController {
   constructor(private readonly publicPageService: PublicPageService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Addresses of all published Impact Pages, for the sitemap (public)' })
+  @SwaggerApiResponse({ status: 200, description: 'Returns one slug (or uid) per published page' })
+  async listPublishedPages(
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<SuccessResponse<string[]>> {
+    const data = await this.publicPageService.listPublishedPages();
+    reply.header('Cache-Control', 'public, max-age=60, s-maxage=300');
+    return ResponseUtil.fetched(data, 'Published Impact Pages retrieved successfully', 'public_pages_listed');
+  }
 
   @Get(':slugOrUid')
   @ApiOperation({ summary: 'Aggregate data for a project Impact Page (public)' })

@@ -119,16 +119,20 @@ export class CreateLandmarkDto {
   isPrivate?: boolean;
 }
 
+// These columns cannot be empty, so a field may be left out but not sent as
+// null, which @IsOptional would let through to the database.
+const isSent = (_: unknown, value: unknown) => value !== undefined;
+
 export class UpdateLandmarkDto {
   @ApiPropertyOptional({ description: 'Landmark name', maxLength: 255 })
-  @IsOptional()
+  @ValidateIf(isSent)
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
   name?: string;
 
   @ApiPropertyOptional({ description: 'Landmark type', enum: LANDMARK_TYPES })
-  @IsOptional()
+  @ValidateIf(isSent)
   @IsIn([...LANDMARK_TYPES])
   type?: LandmarkType;
 
@@ -148,7 +152,7 @@ export class UpdateLandmarkDto {
   @ApiPropertyOptional({
     description: 'New shape: a GeoJSON Point or Polygon (WGS84). A point can become an area and back.',
   })
-  @IsOptional()
+  @ValidateIf(isSent)
   @IsObject()
   @Validate(IsLandmarkGeometry)
   geometry?: LandmarkGeometry;
@@ -159,7 +163,7 @@ export class UpdateLandmarkDto {
   image?: string;
 
   @ApiPropertyOptional({ description: 'Private landmarks are never served to the public dashboard.' })
-  @IsOptional()
+  @ValidateIf(isSent)
   @IsBoolean()
   isPrivate?: boolean;
 }

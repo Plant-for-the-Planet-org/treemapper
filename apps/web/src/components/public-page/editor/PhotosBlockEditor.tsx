@@ -83,6 +83,9 @@ export function PhotosBlockEditor({
 
   const setPicks = (next: PublicPagePhotoPick[]) =>
     onChange({ ...content, photos: next.length ? next : undefined })
+  // For the end of an upload: photos picked or moved while it ran must stay.
+  const latest = useRef({ picks, setPicks })
+  latest.current = { picks, setPicks }
 
   const toggle = (photo: PublicPagePhoto) => {
     const key = photoPickKey(photo)
@@ -111,7 +114,10 @@ export function PhotosBlockEditor({
     try {
       const image = await uploadPublicPageImage(accessToken, file)
       onPhotosKnown([{ image, folder: 'project', caption: null, takenAt: null }])
-      setPicks([...picks, { folder: 'project', image }])
+      const now = latest.current
+      // The last free place can be taken while the upload runs.
+      if (now.picks.length >= PUBLIC_PAGE_PHOTO_PICKS_MAX) throw new Error('The photo list is already full.')
+      now.setPicks([...now.picks, { folder: 'project', image }])
     } catch (failure) {
       setUploadError(failure instanceof Error ? failure.message : 'The upload failed. Try again.')
     } finally {

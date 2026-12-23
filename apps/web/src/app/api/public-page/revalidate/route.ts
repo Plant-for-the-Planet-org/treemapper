@@ -1,5 +1,6 @@
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag } from 'next/cache'
 import { NextResponse } from 'next/server'
+import { PUBLISHED_PAGES_TAG, publicPageTag } from '@/components/public-page/fetch'
 
 /**
  * On-demand revalidation for a public project page.
@@ -11,11 +12,13 @@ import { NextResponse } from 'next/server'
  * reflects the change immediately.
  *
  * Deliberately unauthenticated: all it can do is ask Next to rebuild a /p
- * page, which the backend's own public-page cache absorbs. It cannot read
+ * page and its embed widgets, which the backend's own public-page cache absorbs. It cannot read
  * anything, and it only accepts strings shaped like a project slug or uid, so
  * it cannot be pointed at any other path.
  */
-const SLUG_OR_UID = /^(?:[a-z0-9-]{3,120}|proj_[A-Za-z0-9]{1,60})$/
+// Slugs go up to the column's 255 characters, and a few older ones are one or
+// two characters long or hold capitals.
+const SLUG_OR_UID = /^(?:[A-Za-z0-9-]{1,255}|proj_[A-Za-z0-9]{1,60})$/
 
 export async function POST(request: Request) {
   let body: unknown
@@ -41,7 +44,14 @@ export async function POST(request: Request) {
     revalidatePath(`/p/${slug}/data.json`)
     revalidatePath(`/p/${slug}/sites.geojson`)
     revalidatePath(`/p/${slug}/opengraph-image`)
+    // The embed widgets live under any combination of blocks, so they cannot be
+    // listed as paths. The tag covers them; without it a page that was switched
+    // off stayed readable inside other people's websites.
+    revalidateTag(publicPageTag(slug), { expire: 0 })
   }
+
+  // A page that was just switched on or off joins or leaves the sitemap.
+  revalidateTag(PUBLISHED_PAGES_TAG, { expire: 0 })
 
   return NextResponse.json({ revalidated: slugs })
 }

@@ -79,11 +79,11 @@ const FORMAL: Copy = {
     contributors: 'Contributors',
   },
   verificationHeadline: (d) =>
-    `${fmtPercent(d.verification.withPhoto, d.verification.total, 'A share of')} of recorded trees carry both a GPS position and a photograph taken in the field.`,
+    `${fmtPercent(d.verification.withPhoto, d.verification.total)} of the trees recorded one by one have a photograph.`,
   verificationLabels: { gps: 'GPS position', photo: 'Photograph', onSite: 'Captured on site' },
   narrativeLead: 'This is not an estimate. It is a record.',
-  narrativeBody: () =>
-    `Every tree counted here was registered on site, with its position and, in most cases, a photograph. Measurements are repeated on the same trees over time, and losses are recorded alongside survivals.`,
+  narrativeBody: (d) =>
+    `The trees counted here were recorded by the people doing the work, with a place on the map and, where possible, a photograph. ${d.monitoring.remeasured > 0 ? 'Some of the same trees are measured again over time, and losses are recorded alongside survivals.' : ''}`.trim(),
   monitoringHeading: 'Survival and monitoring',
   monitoringSummary: (d) =>
     `${fmtNum(d.monitoring.remeasured)} trees remeasured across ${fmtNum(d.totals.sites)} sites.`,
@@ -125,15 +125,15 @@ const WARM: Copy = {
   heroEyebrow: (d) => [d.project.name, countryName(d.project.country)].filter(Boolean).join(', '),
   heroHeadline: (d) =>
     d.totals.trees > 0
-      ? `${fmtTrees(d.totals.trees)} trees. Every one of them mapped.`
+      ? `${fmtTrees(d.totals.trees)} trees, recorded in the field.`
       : d.project.name,
   heroSubline: (d) =>
     d.project.description?.trim() ||
-    `Restoration work ${where(d) ? `in the ${where(d).toLowerCase()}` : ''} ${since(d)}, recorded tree by tree by the people who planted it.`
+    `Restoration work ${where(d) ? `in the ${where(d).toLowerCase()}` : ''} ${since(d)}, recorded in the field by the people doing it.`
       .replace(/\s+/g, ' ')
       .trim(),
   statLabels: {
-    trees: 'trees recorded, each one on the map',
+    trees: 'trees recorded',
     hectares: 'hectares coming back',
     sites: 'places we work',
     species: 'species planted',
@@ -141,10 +141,10 @@ const WARM: Copy = {
     contributors: 'people doing the work',
   },
   verificationHeadline: (d) =>
-    `${fmtPercent(d.verification.withPhoto, d.verification.total, 'Most')} of these trees carry a GPS point and a photo.`,
+    `${fmtPercent(d.verification.withPhoto, d.verification.total)} of the trees recorded one by one have a photo.`,
   narrativeLead: 'This is not an estimate. It is a record.',
   narrativeBody: (d) =>
-    `${fmtNum(d.people.count)} people have walked these ${fmtNum(d.totals.sites)} sites with a phone in hand. Every tree was photographed and pinned where it stands. They go back and measure the same trees again, and record the ones that did not make it.`,
+    `${fmtNum(d.people.count)} people have walked these ${fmtNum(d.totals.sites)} sites with a phone in hand. They mark where they plant and take photos where they can. ${d.monitoring.remeasured > 0 ? 'They go back to measure some of the same trees again, and record the ones that did not make it.' : ''}`.trim(),
   speciesHeading: 'What is growing here',
   speciesSummary: (d) =>
     d.totals.speciesAssessed === 0
@@ -166,9 +166,9 @@ const SIMPLE: Copy = {
     const target = d.project.target
     if (target && target > 0) {
       const share = Math.min(100, Math.round((d.totals.trees / target) * 100))
-      return `That is ${share}% of the way to our goal of ${fmtNum(target)}. Every tree is on the map, with a photo we took ourselves.`
+      return `That is ${share}% of the way to our goal of ${fmtNum(target)}. We mark where we plant and take photos when we can.`
     }
-    return 'Every tree is on the map, with a photo we took ourselves.'
+    return 'We mark where we plant and take photos when we can.'
   },
   statLabels: {
     trees: 'trees we planted',
@@ -179,11 +179,11 @@ const SIMPLE: Copy = {
     contributors: 'of us did the work',
   },
   verificationHeadline: (d) =>
-    `${fmtPercent(d.verification.withPhoto, d.verification.total, 'Most')} of our trees have a photo and a map pin.`,
+    `${fmtPercent(d.verification.withPhoto, d.verification.total)} of the trees we recorded one by one have a photo.`,
   verificationLabels: { gps: 'on the map', photo: 'with a photo', onSite: 'added outdoors' },
-  narrativeLead: 'We wrote down every tree.',
+  narrativeLead: 'We write down what we plant.',
   narrativeBody: (d) =>
-    `There are ${fmtNum(d.people.count)} of us. We plant a tree, take its photo, and mark where it stands. Later we come back and see how it is doing.`,
+    `There are ${fmtNum(d.people.count)} of us. We plant trees, mark where they stand, and take photos when we can. ${d.monitoring.remeasured > 0 ? 'Later we come back to see how they are doing.' : ''}`.trim(),
   monitoringHeading: 'How our trees are doing',
   monitoringSummary: (d) => `We went back and checked ${fmtNum(d.monitoring.remeasured)} trees.`,
   monitoringNote:

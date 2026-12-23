@@ -262,7 +262,8 @@ Two separate public surfaces, easy to confuse:
   pp.eco, from visitors' browsers, so an API key would only end up in
   pp.eco's bundle. It serves **public platform projects only** (anything else
   is the same 404 as a missing one) and strips `metadata.private`, which holds
-  field teams' own form answers. `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
+  field teams' own form answers, and `metadata.app.deviceLocation`, the position
+  of the phone (the top-level `deviceLocation` key stays and is always null). `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
   or CIDRs, read at startup) answers 403 on every route, for blocking a
   caller without a WAF. It runs in an `onRequest` hook in `main.ts`, before
   the request logger, and logs one count every 5 minutes rather than a line
@@ -801,6 +802,14 @@ impersonation exit).
   must be imported at the top of `App.tsx`. Android uses a foreground service,
   without `ACCESS_BACKGROUND_LOCATION`, on purpose. Changing any of this needs
   a native rebuild.
+- **On Android, "tracking is running" does not mean it records.** After a
+  reboot, an app update or a kill by the OS the task comes back without its
+  foreground service. So `startPatrolTracking` always starts it again there,
+  and `useAppStartup` does that each time the app is opened. Fix times are
+  satellite time and the patrol's start and end are phone time;
+  `src/patrol/fixClock.ts` lines them up when the phone's clock is wrong.
+- Patrols stay on the phone after a logout, so each one keeps the `user_id` of
+  the person who recorded it, and only that person sees and uploads it.
 
 ## Site grid and water check
 
@@ -815,7 +824,9 @@ impersonation exit).
 - **The water check** (`utils/map/waterCheck.ts`, mobile only) reads the
   vector tiles already on the map, so it also works in saved offline areas.
   The satellite style carries those shapes as near-invisible layers just for
-  this. It asks, it never blocks: mangroves are planted in water.
+  this. It asks, it never blocks: mangroves are planted in water. The question
+  is the system alert on purpose: iOS cannot open one of our modals while
+  another (averaging, Garmin, poor accuracy) is still closing.
 
 ## Public project page
 
@@ -921,6 +932,24 @@ payload for any project read-only (no flag flip, no cache) and prints a
 summary per section - the quickest way to see what a project's page would
 hold. `scripts/` is excluded in `tsconfig.build.json`; keep it that way or
 `nest build` shifts its dist layout and `node dist/main` breaks.
+
+**Search engines may index `dash.treemapper.app` and nothing else**, decided per
+request by the host (`next.config.ts` headers and `lib/searchIndexing.ts`, kept
+in step), because every deployment runs the same build. Invite links and
+signed-in screens carry `noindex` there too. Do not add those to `robots.ts`: a
+crawler that may not open a page never sees its `noindex`. `app/sitemap.ts`
+lists every published Impact Page from `GET /api/public-page`; nothing links to
+them, so that is how crawlers find them.
+
+Page copy must not promise what a project's data does not show: many trees have
+no photo and no position of their own, so no "every tree was photographed".
+
+**`fetchPublicPage` answers null only for a 404 and throws on anything else.**
+Next keeps the last good page when a rebuild throws, but caches "not found" for
+5 minutes, so turning a 429 or a 500 into null takes a live page down. Next's
+own server-side calls also skip the 60/min limit (`skipInternal` on
+`IpRateLimitGuard`): they all come from one address, so visitors would share one
+budget.
 
 The three cache layers tier up: Nest in-memory (5 min) -> CDN via the headers
 above -> Next ISR, which statically regenerates `/p/[slug]` and its three file
@@ -1323,8 +1352,8 @@ the local Nest process -- never point the client at an absolute API origin.
 - The deps stage runs `node scripts/check-pinned-deps.js` **before**
   `yarn install --frozen-lockfile`, because yarn 1 only validates the root
   manifest against the lockfile (see Dependency pinning).
-- Swagger is served at `/api/docs` in non-production only, and non-production
-  responses carry `X-Robots-Tag: noindex`.
+- Swagger is served at `/api/docs` in non-production only. Every address except
+  `dash.treemapper.app` answers with `X-Robots-Tag: noindex`.
 - **The root `start` script is load-bearing; keep both flags.**
   `concurrently --kill-others` stops the other app and exits when either one
   dies, so Heroku restarts the dyno. Without it, a dead API left Next

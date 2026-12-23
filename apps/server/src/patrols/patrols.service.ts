@@ -147,7 +147,9 @@ export class PatrolsService {
         })
         .returning({ id: patrol.id, uid: patrol.uid });
 
-      const photos = dto.photos ?? [];
+      // One row per photo id: Postgres refuses an upsert that hits the same row
+      // twice, and that would fail the whole patrol on every retry.
+      const photos = [...new Map((dto.photos ?? []).map((p) => [p.clientId, p])).values()];
       if (photos.length) {
         await tx
           .insert(patrolPhoto)

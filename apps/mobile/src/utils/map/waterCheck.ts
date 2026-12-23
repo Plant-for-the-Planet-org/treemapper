@@ -38,6 +38,12 @@ const CHECK_LAYER_IDS = [LAND_LAYER_ID, ...WATER_LAYER_IDS]
 
 export type WaterCheckResult = 'water' | 'land' | 'unknown'
 
+// "No land here" is also what a tile that is still loading looks like. So
+// before calling a point open sea, look again after each of these waits.
+const SEA_RECHECK_MS = [400, 900]
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 const baseLayer = (id: string) => {
   const layer = BaseMapStyle.layers.find((l: { id: string }) => l.id === id)
   if (!layer) {
@@ -66,6 +72,20 @@ export const checkPointForWater = async (
   map: MapRef | null,
   lngLat: [number, number],
 ): Promise<WaterCheckResult> => {
+  let result = await lookAtPoint(map, lngLat)
+  for (const wait of SEA_RECHECK_MS) {
+    if (result !== 'sea') break
+    await sleep(wait)
+    result = await lookAtPoint(map, lngLat)
+  }
+  return result === 'sea' ? 'water' : result
+}
+
+// 'sea' means nothing is drawn at the point while something is elsewhere.
+const lookAtPoint = async (
+  map: MapRef | null,
+  lngLat: [number, number],
+): Promise<WaterCheckResult | 'sea'> => {
   if (!map) return 'unknown'
   try {
     // A pin placed during a camera move can be off screen, and nothing is
@@ -89,7 +109,7 @@ export const checkPointForWater = async (
     // nothing cached). Tell them apart by whether anything at all is drawn on
     // screen: real sea next to a coast still has land in view.
     const inView = await map.queryRenderedFeatures({ layers: CHECK_LAYER_IDS })
-    return inView.length > 0 ? 'water' : 'unknown'
+    return inView.length > 0 ? 'sea' : 'unknown'
   } catch (err) {
     if (__DEV__) console.warn('[waterCheck] query failed', err)
     return 'unknown'

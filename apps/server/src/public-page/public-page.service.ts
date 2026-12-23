@@ -56,6 +56,11 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
  */
 const NEGATIVE_CACHE_TTL_MS = 60 * 1000;
 
+/** Not `public-page:<something>`: a project's slug could be that something. */
+const PUBLISHED_PAGES_CACHE_KEY = 'public-pages:published';
+/** A sitemap file may hold 50,000 addresses, and the front page takes one. */
+const SITEMAP_LIMIT = 49_999;
+
 /** What the cache stores for a slug that resolved to nothing. */
 type NegativeCacheEntry = { notFound: true };
 
@@ -104,6 +109,34 @@ export class PublicPageService {
     return build;
   }
 
+  /**
+   * The address of every published page, for the sitemap. Holds only projects
+   * whose owner switched the page on, which the publish dialog says search
+   * engines will find, so it names no project that is not public already.
+   */
+  async listPublishedPages(): Promise<string[]> {
+    const cached = await this.cacheService.get<string[]>(PUBLISHED_PAGES_CACHE_KEY);
+    if (cached) return cached;
+    const rows = await this.drizzleService.db
+      .select({ uid: project.uid, slug: project.slug })
+      .from(project)
+      .where(and(this.onPublicWeb(), sql`${project.metadata}->'publicPage'->'enabled' = 'true'::jsonb`))
+      .orderBy(project.id)
+      .limit(SITEMAP_LIMIT);
+    const pages = rows.map((row) => row.slug || row.uid);
+    await this.cacheService.set(PUBLISHED_PAGES_CACHE_KEY, pages, CACHE_TTL_MS);
+    return pages;
+  }
+
+  /** A suspended or disabled project leaves the public web too. */
+  private onPublicWeb() {
+    return and(
+      isNull(project.deletedAt),
+      eq(project.isActive, true),
+      notInArray(project.status, ['suspended', 'disabled']),
+    );
+  }
+
   private readonly inFlight = new Map<string, Promise<PublicProjectPage>>();
 
   private async buildAndCache(slugOrUid: string, cacheKey: string): Promise<PublicProjectPage> {
@@ -117,7 +150,8 @@ export class PublicPageService {
         throw new NotFoundException('Project not found');
       }
 
-      const page = await this.buildPage(projectRow, settings);
+      const built = await this.buildPage(projectRow, settings);
+      const page = { ...built, layout: withoutStalePicks(built.layout, built.photoPicks) };
       await this.cacheService.set(cacheKey, page, CACHE_TTL_MS);
       return page;
     } catch (error) {
@@ -315,6 +349,7 @@ export class PublicPageService {
     for (const key of publicPageCacheKeys(rows[0].uid, rows[0].slug)) {
       await this.cacheService.delete(key);
     }
+    await this.cacheService.delete(PUBLISHED_PAGES_CACHE_KEY);
 
     this.logger.log(
       `Impact Page settings for project ${projectId}: enabled=${next.enabled} theme=${next.theme} names=${next.showContributorNames}`,
@@ -351,8 +386,7 @@ export class PublicPageService {
       })
       .from(project)
       .leftJoin(workspace, eq(project.workspaceId, workspace.id))
-      // A suspended or disabled project leaves the public web too.
-      .where(and(match, isNull(project.deletedAt), eq(project.isActive, true), notInArray(project.status, ['suspended', 'disabled'])))
+      .where(and(match, this.onPublicWeb()))
       .limit(1);
 
     if (!rows.length) {
@@ -410,9 +444,14 @@ export class PublicPageService {
         ),
       )
       .orderBy(desc(sql`${image.isPrimary} IS TRUE`), desc(image.createdAt))
-      .limit(1);
+      .limit(20);
 
-    return storedImageOrNull(rows[0]?.filename);
+    // The first one a browser can show: the newest upload may be HEIC.
+    for (const row of rows) {
+      const usable = storedImageOrNull(row.filename);
+      if (usable) return usable;
+    }
+    return null;
   }
 
   private async loadHeadline(projectId: number) {
@@ -517,8 +556,11 @@ export class PublicPageService {
     const rows = await this.drizzleService.db
       .select({
         uid: scientificSpecies.uid,
-        scientificName: sql<string | null>`COALESCE(${scientificSpecies.scientificName}, ${interventionSpecies.speciesName})`,
-        commonName: sql<string | null>`COALESCE(${scientificSpecies.commonName}, ${interventionSpecies.commonName})`,
+        // MAX, not a grouping column: records spell the same species' own names
+        // differently (or leave them empty), and grouping on them listed and
+        // counted one species several times.
+        scientificName: sql<string | null>`COALESCE(${scientificSpecies.scientificName}, MAX(${interventionSpecies.speciesName}))`,
+        commonName: sql<string | null>`COALESCE(${scientificSpecies.commonName}, MAX(${interventionSpecies.commonName}))`,
         trees: sql<string>`COALESCE(SUM(${interventionSpecies.speciesCount}), 0)`,
         isNative: scientificSpecies.isNative,
         isEndangered: scientificSpecies.isEndangered,
@@ -543,8 +585,8 @@ export class PublicPageService {
         scientificSpecies.uid,
         scientificSpecies.scientificName,
         scientificSpecies.commonName,
-        interventionSpecies.speciesName,
-        interventionSpecies.commonName,
+        // A record with no catalogue match has only its own name to go by.
+        sql`CASE WHEN ${scientificSpecies.uid} IS NULL THEN ${interventionSpecies.speciesName} END`,
         scientificSpecies.isNative,
         scientificSpecies.isEndangered,
         scientificSpecies.pollinatorFriendly,
@@ -1091,7 +1133,7 @@ export class PublicPageService {
  * - an arrangement is an ordered whole, and there is no sensible way to merge
  * two orders.
  */
-function mergeLayouts(
+export function mergeLayouts(
   current: PublicPageLayouts,
   changes: Partial<Record<PublicPageTheme, PublicPageBlock[] | null | undefined>> | undefined,
 ): PublicPageLayouts {
@@ -1099,10 +1141,12 @@ function mergeLayouts(
 
   const next: PublicPageLayouts = { ...current };
   for (const theme of PUBLIC_PAGE_THEMES) {
-    if (!(theme in changes)) continue;
-
+    // Undefined means "not sent", never "clear": a validated DTO carries every
+    // theme as a key, the ones left out of the request as undefined. Only an
+    // explicit null drops a saved arrangement.
     const value = changes[theme];
-    if (value === null || value === undefined) {
+    if (value === undefined) continue;
+    if (value === null) {
       delete next[theme];
       continue;
     }
@@ -1116,4 +1160,30 @@ function mergeLayouts(
   }
 
   return next;
+}
+
+/**
+ * Drops chosen photos whose record has since been deleted or rejected. The page
+ * already skips them; this keeps their filenames out of the public JSON too.
+ * The editor's preview keeps the full list, so nothing is lost on a save.
+ */
+export function withoutStalePicks(
+  blocks: PublicPageBlock[] | null,
+  resolved: Record<string, PublicPagePhoto>,
+): PublicPageBlock[] | null {
+  if (!blocks) return blocks;
+  return blocks.map((block) => ({
+    ...block,
+    ...(block.content?.photos
+      ? {
+          content: {
+            ...block.content,
+            photos: block.content.photos.filter((pick) => photoPickKey(pick) in resolved),
+          },
+        }
+      : {}),
+    ...(block.columns
+      ? { columns: block.columns.map((column) => withoutStalePicks(column, resolved) ?? []) }
+      : {}),
+  }));
 }

@@ -24,9 +24,12 @@ const SiteGridSource = ({ sites, current }: Props) => {
       cells.push(...g.cells.features)
       labels.push(...g.labels.features)
     }
+    // Text, not objects: the source turns an object into text again on every
+    // render, and this one re-renders with each GPS reading. A big grid has
+    // thousands of cells.
     return {
-      cells: { type: 'FeatureCollection', features: cells } as any,
-      labels: { type: 'FeatureCollection', features: labels } as any,
+      cells: JSON.stringify({ type: 'FeatureCollection', features: cells }),
+      labels: JSON.stringify({ type: 'FeatureCollection', features: labels }),
     }
   }, [sites])
 

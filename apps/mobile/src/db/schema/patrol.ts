@@ -15,6 +15,9 @@ export const Patrol: ObjectSchema = {
   primaryKey: 'patrol_id',
   properties: {
     patrol_id: 'string',
+    // Who recorded it. Patrols stay on the phone after a logout, and on a shared
+    // phone the next person must not upload them under their own name.
+    user_id: { type: 'string', default: '' },
     project_id: { type: 'string', default: '' },
     project_name: { type: 'string', default: '' },
     // Optional. Empty when the patrol was not recorded for a site.

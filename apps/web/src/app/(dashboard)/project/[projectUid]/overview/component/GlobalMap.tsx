@@ -261,7 +261,7 @@ const GridCellSearch: React.FC<{
             <Input
                 value={value}
                 onChange={e => { setValue(e.target.value); setError(false); if (!e.target.value) onClear(); }}
-                onKeyDown={e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') { setValue(''); onClear(); } }}
+                onKeyDown={e => { if (e.key === 'Enter') go(); if (e.key === 'Escape' && value) { e.preventDefault(); setValue(''); onClear(); } }}
                 placeholder="Go to cell"
                 aria-label="Go to grid cell"
                 aria-invalid={error}
@@ -2269,12 +2269,13 @@ const ProjectMap: React.FC<{
         const onKey = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement | null;
             if (target?.closest('input, textarea, [contenteditable="true"]')) return;
-            if (e.key === 'Escape') startPlacing(null);
+            if (e.key === 'Escape') { e.preventDefault(); startPlacing(null); }
             else if (drawingArea && e.key === 'Enter') { e.preventDefault(); finishArea(); }
             else if (drawingArea && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); undoCorner(); }
         };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        // Capture, so the full screen site map sees that Escape is already used.
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
     }, [placing, drawingArea, finishArea, undoCorner, startPlacing]);
 
     const handleMapLoad = useCallback(() => {

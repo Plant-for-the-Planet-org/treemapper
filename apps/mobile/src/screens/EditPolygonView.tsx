@@ -189,7 +189,6 @@ const EditPolygonMap = () => {
                     labelStyle={styles.normalLabel}
                 />
             </View>
-            {water.modal}
         </SafeAreaView>
     )
 }

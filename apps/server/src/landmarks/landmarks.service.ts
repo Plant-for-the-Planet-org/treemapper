@@ -4,6 +4,7 @@ import { site, siteLandmark, user } from '../database/schema';
 import { DrizzleService } from '../database/drizzle.service';
 import { generateUid } from '../util/uidGenerator';
 import { notDeleted } from '../database/soft-delete';
+import { siteReadFilter } from '../common/site-access';
 import { ProjectGuardResponse } from '../projects/projects.service';
 import {
   CreateLandmarkDto,
@@ -50,13 +51,22 @@ export class LandmarksService {
     };
   }
 
-  async getLandmarks(projectId: number): Promise<LandmarkResponse[]> {
+  // A member limited to some sites sees only the landmarks on those sites; one
+  // outside every site follows the same rule as any other record without a site
+  // (see common/site-access.ts).
+  async getLandmarks(membership: ProjectGuardResponse): Promise<LandmarkResponse[]> {
     return this.drizzleService.db
       .select(this.landmarkSelection())
       .from(siteLandmark)
       .leftJoin(site, eq(siteLandmark.siteId, site.id))
       .leftJoin(user, eq(siteLandmark.createdById, user.id))
-      .where(and(eq(siteLandmark.projectId, projectId), notDeleted(siteLandmark.deletedAt)))
+      .where(
+        and(
+          eq(siteLandmark.projectId, membership.projectId),
+          notDeleted(siteLandmark.deletedAt),
+          siteReadFilter(membership),
+        ),
+      )
       .orderBy(desc(siteLandmark.createdAt));
   }
 
@@ -132,7 +142,7 @@ export class LandmarksService {
     const updateData: Record<string, unknown> = {};
 
     if (dto.name !== undefined) updateData.name = dto.name.trim();
-    if (dto.description !== undefined) updateData.description = dto.description.trim() || null;
+    if (dto.description !== undefined) updateData.description = dto.description?.trim() || null;
     if (dto.image !== undefined) updateData.image = dto.image || null;
     if (dto.isPrivate !== undefined) updateData.isPrivate = dto.isPrivate;
 
@@ -191,7 +201,8 @@ export class LandmarksService {
    * Its shape was already checked by the DTO (Point or closed Polygon).
    */
   private geometrySql(geometry: LandmarkGeometry) {
-    return sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(geometry)}), 4326)`;
+    // Force2D: the column is flat, and a GPS point may carry a height.
+    return sql`ST_Force2D(ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(geometry)}), 4326))`;
   }
 
   /**

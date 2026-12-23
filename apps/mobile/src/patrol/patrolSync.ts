@@ -1,4 +1,6 @@
 import * as Application from 'expo-application'
+import Bugsnag from '@bugsnag/expo'
+import { File } from 'expo-file-system'
 import { Platform } from 'react-native'
 import { appRealm } from 'src/db/RealmProvider'
 import { RealmSchema } from 'src/types/enum/db.enum'
@@ -6,7 +8,7 @@ import { uploadPatrol } from 'src/api/api.fetch'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { uploadPlotImageDetailed } from 'src/utils/helpers/monitoringPlotHelper/monitoringPlotSyncHelper'
 import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
-import { getPatrolData, PatrolData } from './patrolStore'
+import { getPatrolData, ownPatrols, PatrolData } from './patrolStore'
 
 export type PatrolSyncResult = { ok: true } | { ok: false; reason: string }
 
@@ -32,6 +34,17 @@ const toWebSafeImage = async (localUri?: string): Promise<string | undefined> =>
     return result.uri
   } finally {
     image.release()
+  }
+}
+
+/** False only when the file is surely gone. If in doubt, the upload is tried. */
+const photoFileExists = (localUri: string) => {
+  if (!localUri) return false
+  if (/^https?:\/\//i.test(localUri)) return true
+  try {
+    return new File(updateFilePath(localUri)).exists
+  } catch {
+    return true
   }
 }
 
@@ -65,7 +78,8 @@ const buildPayload = (p: PatrolData) => {
     startedAt: new Date(p.started_at).toISOString(),
     endedAt: new Date(p.ended_at || p.started_at).toISOString(),
     points: p.points.map((pt) => [pt.lon, pt.lat, pt.t, pt.acc]),
-    photos: p.photos.map((ph) => {
+    // A photo without a name never reached storage: its file is gone.
+    photos: p.photos.filter((ph) => ph.remote_name).map((ph) => {
       const photo: Record<string, unknown> = {
         clientId: ph.photo_id,
         image: ph.remote_name,
@@ -97,6 +111,12 @@ const runSync = async (patrolId: string): Promise<PatrolSyncResult> => {
   // sync that fails halfway does not upload it again next time.
   for (const ph of p.photos) {
     if (ph.remote_name) continue
+    if (!photoFileExists(ph.local_uri)) {
+      // It can never upload, and it must not keep the route and the other
+      // photos on this phone for ever.
+      Bugsnag.notify(new Error('Patrol photo file is missing, uploading the patrol without it'))
+      continue
+    }
     let uploadUri: string | undefined
     try {
       uploadUri = await toWebSafeImage(ph.local_uri)
@@ -154,10 +174,10 @@ export const syncPatrol = (patrolId: string): Promise<PatrolSyncResult> => {
  * main app sync does not touch patrols.
  */
 export const syncPendingPatrols = async (
+  userId: string,
   onProgress?: (done: number, total: number) => void,
 ) => {
-  const ids: string[] = appRealm
-    .objects(RealmSchema.Patrol)
+  const ids: string[] = ownPatrols(appRealm.objects(RealmSchema.Patrol), userId)
     .filtered('status == "COMPLETED" AND sync_status != "SYNCED"')
     .map((r: any) => r.patrol_id)
   let synced = 0

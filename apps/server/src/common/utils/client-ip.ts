@@ -67,6 +67,16 @@ const isCloudflare = (ip: string) => cloudflare.check(ip, familyOf(ip));
 const headerValue = (value: unknown): string | undefined =>
   Array.isArray(value) ? value.join(',') : typeof value === 'string' ? value : undefined;
 
+// True for a call made by a process on this same machine, which on Heroku is
+// only the Next server rendering a page. Anything a visitor sends, even through
+// the Next rewrite, has passed at least one proxy and carries x-forwarded-for,
+// and the API's own port is not reachable from outside the dyno.
+export function isInternalCall(request: any): boolean {
+  if (headerValue(request.headers?.['x-forwarded-for'])) return false;
+  const ip = normalize(request.socket?.remoteAddress ?? request.ip);
+  return ip === '127.0.0.1' || ip === '::1';
+}
+
 export function resolveClientIp(request: any): string {
   const socketIp = normalize(request.ip ?? request.socket?.remoteAddress);
   const chain = (headerValue(request.headers?.['x-forwarded-for']) ?? '')

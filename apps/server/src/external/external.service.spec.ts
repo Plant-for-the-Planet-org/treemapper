@@ -87,6 +87,15 @@ describe('externalMetadata', () => {
     expect(externalMetadata(metadata)).toEqual({ public: { note: 'ok' }, app: { appVersion: '3.0.8' } });
   });
 
+  it('drops the phone position the app stores with each record', () => {
+    const metadata = {
+      app: { appVersion: '3.0.10', deviceLocation: { type: 'Point', coordinates: [79.1, 21.3] } },
+    };
+    expect(externalMetadata(metadata)).toEqual({ app: { appVersion: '3.0.10' } });
+    // The stored record itself must not change.
+    expect(metadata.app.deviceLocation).toBeDefined();
+  });
+
   it('returns an empty object for missing or odd values', () => {
     expect(externalMetadata(null)).toEqual({});
     expect(externalMetadata(undefined)).toEqual({});

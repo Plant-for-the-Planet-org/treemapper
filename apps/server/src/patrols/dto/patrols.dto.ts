@@ -22,7 +22,9 @@ export const PATROL_LIMITS = {
   // 50k points is ~140 hours at one point every 10 s, far past any real
   // patrol, and ~2.5 MB of JSON: inside the 10 MB body limit.
   POINTS: 50000,
-  PHOTOS: 200,
+  // The app sets no limit of its own, and a patrol that is refused can never be
+  // uploaded, so this is only a stop against abuse.
+  PHOTOS: 2000,
   VERSION: 40,
 } as const;
 

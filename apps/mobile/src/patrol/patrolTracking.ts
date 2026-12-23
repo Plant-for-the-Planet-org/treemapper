@@ -1,9 +1,11 @@
+import { AppState, Platform } from 'react-native'
 import * as Location from 'expo-location'
 import * as TaskManager from 'expo-task-manager'
 import Bugsnag from '@bugsnag/expo'
 import { appRealm } from 'src/db/RealmProvider'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import i18next from 'src/locales'
+import { clockShift, FixClock } from './fixClock'
 
 /**
  * Background GPS for patrols.
@@ -58,6 +60,8 @@ export const distanceMeters = (lat1: number, lon1: number, lat2: number, lon2: n
 
 type Fix = { lat: number; lon: number; t: number; acc: number }
 
+const fixClock: FixClock = { behind: null }
+
 /**
  * Append the useful fixes to the active patrol.
  *
@@ -72,11 +76,17 @@ export const appendFixesToActivePatrol = (locations: Location.LocationObject[]) 
     .sorted('started_at', true)[0]
   if (!patrol) return
 
+  const times = locations.map((l) => l.timestamp).filter(Number.isFinite)
+  if (!times.length) return
+  const lastPoint = patrol.points.length ? patrol.points[patrol.points.length - 1] : null
+  const shift = clockShift(fixClock, Math.max(...times), lastPoint?.t ?? patrol.started_at, Date.now())
+  if (shift === null) return
+
   const fixes: Fix[] = locations
     .map((l) => ({
       lat: l.coords.latitude,
       lon: l.coords.longitude,
-      t: l.timestamp,
+      t: l.timestamp + shift,
       acc: l.coords.accuracy ?? -1,
     }))
     .filter((f) => Number.isFinite(f.lat) && Number.isFinite(f.lon) && f.t >= patrol.started_at)
@@ -131,21 +141,43 @@ export const isPatrolTrackingRunning = async () => {
   }
 }
 
-export type StartTrackingResult = { ok: true } | { ok: false; reason: 'permission' | 'services' | 'error'; message?: string }
+export type StartTrackingResult =
+  | { ok: true }
+  | { ok: false; reason: 'permission' | 'precise' | 'services' | 'error'; message?: string }
 
-/** Ask for permission (if needed) and start background updates. Call from a screen. */
-export const startPatrolTracking = async (): Promise<StartTrackingResult> => {
+interface StartTrackingOptions {
+  /** Show the system permission question if location is not allowed yet. */
+  ask?: boolean
+  /**
+   * Refuse when only the approximate location is allowed. Such fixes are off by
+   * kilometres, so every one is dropped and the patrol would end empty.
+   */
+  requirePrecise?: boolean
+}
+
+/** Start background updates. Call from a screen, with the app open. */
+export const startPatrolTracking = async (
+  { ask = true, requirePrecise = false }: StartTrackingOptions = {},
+): Promise<StartTrackingResult> => {
   const servicesOn = await Location.hasServicesEnabledAsync().catch(() => true)
   if (!servicesOn) return { ok: false, reason: 'services' }
 
   let perm = await Location.getForegroundPermissionsAsync()
-  if (perm.status !== 'granted') {
+  if (perm.status !== 'granted' && ask) {
     perm = await Location.requestForegroundPermissionsAsync()
   }
   if (perm.status !== 'granted') return { ok: false, reason: 'permission' }
+  if (requirePrecise && (perm.android?.accuracy === 'coarse' || perm.ios?.accuracy === 'reduced')) {
+    return { ok: false, reason: 'precise' }
+  }
 
   try {
-    if (await isPatrolTrackingRunning()) return { ok: true }
+    // On Android "running" only means the task is registered. After a reboot,
+    // an app update or a kill by the OS the task comes back by itself without
+    // its foreground service, and the OS then holds back nearly every fix.
+    // Starting again is the only way to bring the service back, and it is
+    // harmless when the service is already there.
+    if (Platform.OS !== 'android' && (await isPatrolTrackingRunning())) return { ok: true }
     await Location.startLocationUpdatesAsync(PATROL_LOCATION_TASK, {
       accuracy: Location.Accuracy.High,
       distanceInterval: DISTANCE_INTERVAL_M,
@@ -185,6 +217,30 @@ export const stopPatrolTracking = async () => {
 }
 
 /**
+ * The place where the patrol ends. Fixes reach JS up to 30 s late, so without
+ * this the last stretch of the walk is missing. Uses the position the OS
+ * already holds, so ending a patrol never waits for the GPS.
+ */
+export const recordFinalFix = async () => {
+  try {
+    const fix = await Location.getLastKnownPositionAsync({ maxAge: 30_000 })
+    if (fix) appendFixesToActivePatrol([fix])
+  } catch {
+    // Best effort: the route simply ends at the last point.
+  }
+}
+
+/**
+ * When a patrol ends: now, but never before it started or before its last
+ * point. The clock can be set back during a walk, and the server refuses a
+ * patrol that ends before it starts.
+ */
+export const patrolEndTime = (patrol: any): number => {
+  const last = patrol.points.length ? patrol.points[patrol.points.length - 1].t : 0
+  return Math.max(Date.now(), patrol.started_at, last)
+}
+
+/**
  * Called on logout. A patrol must not keep recording for a person who is no
  * longer signed in, so the active one is ended where it stands and the
  * location service is stopped. The patrol itself is kept: it is the only copy
@@ -195,11 +251,11 @@ export const endActivePatrolOnLogout = async () => {
   try {
     const active = appRealm.objects(RealmSchema.Patrol).filtered('status == "ACTIVE"')
     if (!active.length) return
-    const now = Date.now()
     appRealm.write(() => {
-      active.forEach((p: any) => {
+      // A copy: ending one takes it out of the live `active` list.
+      Array.from(active).forEach((p: any) => {
         p.status = 'COMPLETED'
-        p.ended_at = now
+        p.ended_at = patrolEndTime(p)
       })
     })
   } catch (e) {
@@ -214,10 +270,26 @@ export const endActivePatrolOnLogout = async () => {
  * screen, never from the background: Android 12+ refuses to start a foreground
  * service from the background.
  */
-export const reconcilePatrolTracking = async () => {
+export const reconcilePatrolTracking = async (options?: StartTrackingOptions) => {
   const active = appRealm.objects(RealmSchema.Patrol).filtered('status == "ACTIVE"').length > 0
-  const running = await isPatrolTrackingRunning()
-  if (active && !running) return startPatrolTracking()
-  if (!active && running) await stopPatrolTracking()
+  if (active) return startPatrolTracking(options)
+  if (await isPatrolTrackingRunning()) await stopPatrolTracking()
   return { ok: true } as StartTrackingResult
+}
+
+/**
+ * The same, whenever the app is opened, on any screen: a ranger whose phone
+ * restarted may never open the patrol screen again before the walk is over.
+ *
+ * Never asks for permission. The question itself sends the app to the
+ * background and back, which would run this again and again.
+ */
+export const resumePatrolTrackingOnForeground = async () => {
+  if (AppState.currentState !== 'active') return
+  try {
+    if (!appRealm.objects(RealmSchema.Patrol).filtered('status == "ACTIVE"').length) return
+    await reconcilePatrolTracking({ ask: false })
+  } catch (e) {
+    Bugsnag.notify(e as Error)
+  }
 }

@@ -5,7 +5,7 @@ import { RealmSchema } from 'src/types/enum/db.enum'
 import { File } from 'expo-file-system'
 import { copyImageAndGetData, updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import { shareJSONFile } from 'src/utils/helpers/fileManagementHelper'
-import { MAX_ACCURACY_M } from './patrolTracking'
+import { MAX_ACCURACY_M, patrolEndTime } from './patrolTracking'
 
 /** Plain copies of the Realm rows, safe to hold across awaits. */
 export interface PatrolPointData { lat: number; lon: number; t: number; acc: number }
@@ -78,7 +78,12 @@ export const getActivePatrolId = (): string | null => {
   return row?.patrol_id ?? null
 }
 
+/** The patrols that belong to this person, plus any with no owner saved. */
+export const ownPatrols = (rows: any, userId: string) =>
+  userId ? rows.filtered('user_id == "" OR user_id == $0', userId) : rows
+
 export const createPatrol = (args: {
+  userId?: string
   projectId: string
   projectName: string
   siteId?: string
@@ -88,6 +93,7 @@ export const createPatrol = (args: {
   appRealm.write(() => {
     appRealm.create(RealmSchema.Patrol, {
       patrol_id: patrolId,
+      user_id: args.userId ?? '',
       project_id: args.projectId,
       project_name: args.projectName,
       site_id: args.siteId ?? '',
@@ -107,7 +113,7 @@ export const endPatrol = (patrolId: string) => {
   if (!row || row.status !== 'ACTIVE') return
   appRealm.write(() => {
     row.status = 'COMPLETED'
-    row.ended_at = Date.now()
+    row.ended_at = patrolEndTime(row)
   })
 }
 

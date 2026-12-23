@@ -177,7 +177,7 @@ const LandmarkFormDialog: React.FC<{
                         <span className="grid gap-0.5">
                             <span className="text-sm font-medium text-foreground">Show publicly</span>
                             <span className="text-xs text-muted-foreground">
-                                Public locations will appear on the public dashboard once it launches.
+                                Saved for later. Public locations are not shown outside this project yet.
                             </span>
                         </span>
                         <Switch checked={isPublic} onCheckedChange={setIsPublic} />

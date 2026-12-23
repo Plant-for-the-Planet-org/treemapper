@@ -1,4 +1,5 @@
 import { PP_CONTAINER } from '../primitives'
+import { siteOrigin } from '../siteOrigin'
 import { ShareActions } from './ShareActions'
 import type { BlockProps } from './types'
 
@@ -15,7 +16,7 @@ import type { BlockProps } from './types'
 export function ShareBlock({ data, copy, spec }: BlockProps) {
   const variant = spec.variant ?? 'wide'
   const slug = data.project.slug ?? data.project.uid
-  const fallbackUrl = `https://treemapper.app/p/${slug}`
+  const fallbackUrl = `${siteOrigin()}/p/${slug}`
   const inverse = variant === 'inverse' || variant === 'card'
 
   const inner = (

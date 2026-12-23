@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Clock, Footprints, Grid3x3, Loader2, Route, Trash2, Users } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useToken } from '@/context/useTokenContext';
@@ -91,9 +91,13 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
     return () => { cancelled = true; };
   }, [token, projectUid]);
 
+  // Only the newest list load may fill the list: changing the period quickly
+  // used to add rows from the previous one.
+  const listRequest = useRef(0);
   const loadList = useCallback(
     async (nextPage: number) => {
       if (!token || !projectUid) return;
+      const request = ++listRequest.current;
       setLoading(true);
       try {
         const res = await getProjectPatrols(token, projectUid, {
@@ -101,6 +105,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
           limit: PAGE_SIZE,
           from: fromDate(range),
         });
+        if (request !== listRequest.current) return;
         if (failed(res)) throw new Error(res?.message);
         const data = res?.data;
         const rows: PatrolListItem[] = Array.isArray(data?.patrols) ? data.patrols : [];
@@ -110,9 +115,9 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
         setPage(nextPage);
         if (nextPage === 1) setSelectedUid((cur) => (cur && rows.some((r) => r.uid === cur) ? cur : rows[0]?.uid ?? null));
       } catch {
-        toast.error('Could not load patrols');
+        if (request === listRequest.current) toast.error('Could not load patrols');
       } finally {
-        setLoading(false);
+        if (request === listRequest.current) setLoading(false);
       }
     },
     [token, projectUid, range],

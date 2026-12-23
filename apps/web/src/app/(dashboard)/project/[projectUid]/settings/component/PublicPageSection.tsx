@@ -137,7 +137,10 @@ export const PublicPageSection = ({
       if (!projectUid || !accessToken) return
       try {
         const result = await getPublicPageSettings(accessToken, projectUid)
-        if (active && result?.data) setSettings({ ...DEFAULTS, ...result.data })
+        // The helper reports a failure in the envelope and never throws. Without
+        // this a live page read as "not published" whenever the call failed.
+        if (result?.statusCode !== 200) throw new Error(result?.message)
+        if (active && result.data) setSettings({ ...DEFAULTS, ...result.data })
       } catch {
         if (active) notify('error', 'Could not load the Impact Page settings.')
       } finally {

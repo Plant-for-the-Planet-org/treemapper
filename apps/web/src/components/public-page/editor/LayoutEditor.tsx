@@ -706,7 +706,7 @@ export function LayoutEditor({
               accessToken={accessToken}
               projectUid={projectUid}
               onChange={(changes, coalesce) =>
-                mutate(updateBlock(blocks, selectedSpec.key as string, changes), coalesce)
+                mutate(updateBlock(blocksRef.current, selectedSpec.key as string, changes), coalesce)
               }
               onClose={() => setSelectedKey(null)}
               onDuplicate={

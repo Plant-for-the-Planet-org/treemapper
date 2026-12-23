@@ -9,7 +9,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { BlockList, isIP } from 'node:net';
 import { CacheService } from 'src/cache/cache.service';
-import { resolveClientIp } from '../utils/client-ip';
+import { isInternalCall, resolveClientIp } from '../utils/client-ip';
 
 // PUBLIC_API_BLOCKED_IPS: comma-separated IPs or CIDR ranges refused outright
 // (403) on every route. It is the lever for a caller that keeps polling at the
@@ -63,6 +63,10 @@ export interface IpRateLimitOptions {
   windowMs: number;
   // Optional name to namespace the counter (defaults to method + route).
   name?: string;
+  // Do not count calls the web app makes itself while building a page. They
+  // all come from localhost, so they would share one counter across every
+  // visitor, and one busy minute would fail them all.
+  skipInternal?: boolean;
 }
 
 export const IP_RATE_LIMIT_KEY = 'ip_rate_limit_options';
@@ -94,6 +98,7 @@ export class IpRateLimitGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest();
+    if (options.skipInternal && isInternalCall(request)) return true;
     const ip = this.resolveIp(request);
     // routeOptions.url is the route pattern (/api/x/:id). Fastify 5 removed
     // routerPath, so this used to fall back to the raw url, query string and

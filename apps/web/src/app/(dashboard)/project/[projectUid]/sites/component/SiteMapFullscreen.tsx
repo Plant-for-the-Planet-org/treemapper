@@ -24,8 +24,10 @@ export default function SiteMapFullscreen({ open, onClose, projectUid, token, si
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      // Leave Escape to the browser while the map itself is in native full screen.
-      if (e.key === 'Escape' && !document.fullscreenElement) onClose()
+      // Leave Escape to the browser while the map itself is in native full screen,
+      // and to whatever inside the map already used it: a dialog, a menu, the
+      // cell box, or a landmark being drawn. Closing then would lose that work.
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.fullscreenElement) onClose()
     }
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'

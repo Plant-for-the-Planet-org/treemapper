@@ -85,6 +85,12 @@ const PlannedTreeLocationView = () => {
   const initialPinInfo = useRef<PlannedPin>({ source: 'planned', accuracy: null })
   const [showAverage, setShowAverage] = useState(false)
 
+  // Only a pin the user moved. The planned spot was chosen earlier, and a
+  // warning about it the moment the screen opens would be noise.
+  useEffect(() => {
+    water.checkPin(pinInfo.source === 'planned' ? null : selectedCoordinate)
+  }, [selectedCoordinate, pinInfo])
+
   // The current reading, or null if it is too old to describe this spot.
   const liveAccuracy = () => {
     const { accuracy, isStale } = getUserLocation()
@@ -335,7 +341,6 @@ const PlannedTreeLocationView = () => {
         onCancel={() => setShowAverage(false)}
         onUse={handleUseAverage}
       />
-      {water.modal}
       <LocationPermissionModal />
     </SafeAreaView>
   )

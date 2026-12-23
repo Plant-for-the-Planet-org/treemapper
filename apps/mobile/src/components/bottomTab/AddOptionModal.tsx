@@ -59,6 +59,9 @@ const AddOptionModal = (props: Props) => {
   // it instead of to the start screen.
   const activePatrols = useQuery(RealmSchema.Patrol, (rows) => rows.filtered('status == "ACTIVE"'))
   const activePatrolId: string | undefined = (activePatrols[0] as any)?.patrol_id
+  const waitingPatrols = useQuery(RealmSchema.Patrol, (rows) =>
+    rows.filtered('status == "COMPLETED" AND sync_status != "SYNCED"'),
+  )
 
   const handlePatrol = () => {
     if (activePatrolId) {
@@ -212,8 +215,11 @@ const AddOptionModal = (props: Props) => {
   // Simple view keeps only the two planting flows. The flows themselves are
   // unchanged; this only hides the other ways in.
   const SIMPLE_OPTIONS = ['single_tree', 'multiple_trees']
+  // Except a patrol that is still recording or waiting to upload. This row is
+  // the only way to it, so switching to Simple view would leave it stuck.
+  const hasOpenPatrol = !!activePatrolId || waitingPatrols.length > 0
   const addOptions = isSimple
-    ? allOptions.filter((option) => SIMPLE_OPTIONS.includes(option.key))
+    ? allOptions.filter((option) => SIMPLE_OPTIONS.includes(option.key) || (option.key === 'patrol' && hasOpenPatrol))
     : allOptions
 
   const toggleModal = () => {

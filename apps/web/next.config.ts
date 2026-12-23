@@ -1,5 +1,8 @@
 import type { NextConfig } from "next";
 
+// Told to search engines on every answer that must stay out of search results.
+const NOINDEX = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }];
+
 const nextConfig: NextConfig = {
   transpilePackages: ['shared-core'],
   typescript: {
@@ -13,7 +16,6 @@ const nextConfig: NextConfig = {
     removeConsole: process.env.NODE_ENV === 'production',
   },
   async headers() {
-    const isProduction = process.env.APP_ENV === 'production';
     const isDev = process.env.NODE_ENV !== 'production';
 
     // Report-only for now: the browser logs what this policy would block and
@@ -81,9 +83,29 @@ const nextConfig: NextConfig = {
         source: '/embed.js',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=3600' }],
       },
-      ...(!isProduction
-        ? [{ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }]
-        : []),
+      // Search engines may index the live site only. Decided by the address a
+      // request came in on, because the build does not know where it will run:
+      // Heroku config vars are not there during `docker build`, and the old
+      // APP_ENV check kept the live site out of search as well. Keep the host
+      // in step with src/lib/searchIndexing.ts.
+      {
+        source: '/(.*)',
+        missing: [{ type: 'host' as const, value: 'dash\\.treemapper\\.app' }],
+        headers: NOINDEX,
+      },
+      // An invite link lets whoever opens it join a project, so one that was
+      // posted somewhere public must not turn up in search results.
+      ...['project-invite', 'project-link'].map((key) => ({
+        source: '/(.*)',
+        has: [{ type: 'query' as const, key }],
+        headers: NOINDEX,
+      })),
+      // Screens behind sign-in. A crawler only ever gets a loading page there.
+      {
+        source:
+          '/:area(project|workspace|dashboard|onboard|create-project|profile|redirecting|preview)/:path*',
+        headers: NOINDEX,
+      },
     ];
   },
   async rewrites() {

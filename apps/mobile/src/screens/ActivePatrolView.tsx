@@ -14,7 +14,7 @@ import { Colors, Typography } from 'src/utils/constants'
 import useSiteGrids from 'src/hooks/useSiteGrids'
 import { findCell } from 'src/utils/helpers/siteGrid'
 import { durationSeconds, endPatrol, formatDistance, formatDuration } from 'src/patrol/patrolStore'
-import { isPatrolTrackingRunning, reconcilePatrolTracking, stopPatrolTracking } from 'src/patrol/patrolTracking'
+import { isPatrolTrackingRunning, reconcilePatrolTracking, recordFinalFix, stopPatrolTracking } from 'src/patrol/patrolTracking'
 
 const ActivePatrolView = () => {
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
@@ -83,6 +83,7 @@ const ActivePatrolView = () => {
         text: i18next.t('label.patrol_end_confirm'),
         style: 'destructive',
         onPress: async () => {
+          await recordFinalFix()
           await stopPatrolTracking()
           endPatrol(patrolId)
           // Saved on the phone only. Uploads happen from the Patrols screen.

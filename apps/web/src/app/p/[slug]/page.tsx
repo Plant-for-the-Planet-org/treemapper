@@ -5,6 +5,7 @@ import { fontClassName } from '@/components/public-page/fonts'
 import { fmtHectares, fmtNum, fmtTrees } from '@/components/public-page/format'
 import { resolveLayout } from '@/components/public-page/layout'
 import { PublicProjectPageView } from '@/components/public-page/PublicProjectPageView'
+import { siteOrigin } from '@/components/public-page/siteOrigin'
 import { resolveTheme } from '@/components/public-page/themes'
 
 /**
@@ -45,9 +46,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { project, totals } = data
   const description =
     project.description?.trim() ||
-    `${fmtTrees(totals.trees)} trees recorded across ${fmtNum(totals.sites)} sites and ${fmtHectares(totals.hectares)} hectares, each one mapped in the field.`
+    `${fmtTrees(totals.trees)} trees recorded across ${fmtNum(totals.sites)} sites and ${fmtHectares(totals.hectares)} hectares.`
 
   return {
+    metadataBase: new URL(siteOrigin()),
     title: `${project.name} | TreeMapper`,
     description,
     alternates: { canonical: `/p/${project.slug ?? project.uid}` },

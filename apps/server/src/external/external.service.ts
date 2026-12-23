@@ -25,11 +25,16 @@ const EXTERNAL_INTERVENTIONS_TTL_MS = 10 * 60 * 1000;
 // Intervention metadata is { public, private, app, ... }. The private part
 // holds what field teams typed for their own eyes (form answers, which have
 // included names, emails and phone numbers), so it never leaves through this
-// open endpoint. Everything else is passed through as before, because pp.eco
-// reads the payload as-is.
+// open endpoint. Neither does `app.deviceLocation`, the position of the phone
+// that made the record. Everything else is passed through as before, because
+// pp.eco reads the payload as-is.
 export function externalMetadata(metadata: unknown): Record<string, unknown> {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return {};
   const { private: _private, ...rest } = metadata as Record<string, unknown>;
+  if (rest.app && typeof rest.app === 'object' && !Array.isArray(rest.app)) {
+    const { deviceLocation: _deviceLocation, ...app } = rest.app as Record<string, unknown>;
+    rest.app = app;
+  }
   return rest;
 }
 
@@ -96,7 +101,6 @@ export class ExternalService {
         intervention_original_geometry: intervention.originalGeometry,
         intervention_capture_mode: intervention.captureMode,
         intervention_capture_status: intervention.captureStatus,
-        intervention_device_location: intervention.deviceLocation,
         intervention_updated_at: intervention.updatedAt,
         project_uid: project.uid,
         site_uid: site.uid,
@@ -216,7 +220,6 @@ export class ExternalService {
           intervention_idempotency_key: intervention.idempotencyKey,
           intervention_capture_mode: intervention.captureMode,
           intervention_capture_status: intervention.captureStatus,
-          intervention_device_location: intervention.deviceLocation,
           project_uid: project.uid,
           site_uid: site.uid,
           intervention_species_is_unknown: interventionSpecies.isUnknown,
@@ -275,7 +278,7 @@ export class ExternalService {
           geometry: this.sanitizeGeometry(row.tree_original_geometry, row.tree_hid),
           lastMeasurementDate: null,
           captureStatus: row.intervention_capture_status,
-          deviceLocation: row.intervention_device_location,
+          deviceLocation: null,
           status: null,
         });
       }
@@ -312,7 +315,9 @@ export class ExternalService {
       geometry: this.sanitizeGeometry(row.intervention_original_geometry, row.intervention_hid),
       lastMeasurementDate: null,
       captureStatus: row.intervention_capture_status,
-      deviceLocation: row.intervention_device_location,
+      // Where the person's phone was, which is nobody else's business. The key
+      // stays, because readers of this payload expect the old shape.
+      deviceLocation: null,
       status: null,
     }));
 

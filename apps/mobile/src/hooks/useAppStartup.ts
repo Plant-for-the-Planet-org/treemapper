@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react'
 import { AppState } from 'react-native'
 import { pruneActivityLogs } from 'src/db/activityLogCleanup'
+import { resumePatrolTrackingOnForeground } from 'src/patrol/patrolTracking'
 import { initializePushNotifications } from 'src/utils/pushNotifications'
 
 interface StartupTask {
@@ -36,6 +37,11 @@ const useAppStartup = (): UseAppStartupResult => {
         execute: async () => {
           pruneActivityLogs()
         },
+      },
+      {
+        // A patrol left open by a reboot or an app update.
+        name: 'PatrolTracking',
+        execute: resumePatrolTrackingOnForeground,
       },
       // Add more startup tasks here as needed
       // Example:
@@ -73,6 +79,7 @@ const useAppStartup = (): UseAppStartupResult => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         pruneActivityLogs()
+        void resumePatrolTrackingOnForeground()
       }
     })
 

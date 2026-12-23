@@ -7,6 +7,7 @@ import {
   Section,
   TreeMark,
 } from '../primitives'
+import { safeHref } from '../types'
 import type { BlockProps } from './types'
 
 /**
@@ -106,6 +107,9 @@ export function DataBlock({ data, copy }: BlockProps) {
 
 export function FooterBlock({ data, copy, spec }: BlockProps) {
   const inverse = spec.variant === 'inverse'
+  // Older projects saved `www.example.org`, which on its own is a link inside
+  // this site.
+  const website = safeHref(data.project.website) ?? safeHref(`https://${data.project.website?.trim() ?? ''}`)
 
   return (
     <footer
@@ -127,8 +131,8 @@ export function FooterBlock({ data, copy, spec }: BlockProps) {
           </span>
         </div>
         <div className="flex flex-wrap gap-6 text-[0.8125rem]">
-          {data.project.website ? (
-            <a href={data.project.website} className="pp-link" rel="noopener noreferrer nofollow">
+          {website ? (
+            <a href={website} className="pp-link" rel="noopener noreferrer nofollow">
               Project website
             </a>
           ) : null}

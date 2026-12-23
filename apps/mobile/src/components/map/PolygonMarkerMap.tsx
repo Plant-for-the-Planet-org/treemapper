@@ -923,7 +923,6 @@ const PolygonMarkerMap = (props: Props) => {
       }
       {!isTracking && <UserlocationMarker high={coordinates.length === 0 && intervention_key === 'multi-tree-registration'} stopAutoFocus={true} active={followUser.following} onLocate={() => setRecenterRequest(n => n + 1)} />
       }
-      {water.modal}
       <AlertModal
         visible={closeLoopModal}
         heading={"Back at corner A"}

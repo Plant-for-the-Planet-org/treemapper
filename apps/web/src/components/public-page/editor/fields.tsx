@@ -396,6 +396,10 @@ export function ImageField({
   const input = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // An upload takes seconds, and people keep typing meanwhile. The handler from
+  // the moment it started would put back the block as it was then.
+  const latestOnChange = useRef(onChange)
+  latestOnChange.current = onChange
   const image = isPublicPageImage(value) ? value : null
   const preview = image ? cdnUrl('project', image) : null
 
@@ -404,7 +408,8 @@ export function ImageField({
     setUploading(true)
     setError(null)
     try {
-      onChange(await uploadPublicPageImage(accessToken, file))
+      const uploaded = await uploadPublicPageImage(accessToken, file)
+      latestOnChange.current(uploaded)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The upload failed. Try again.')
     } finally {

@@ -40,6 +40,11 @@ const MobileAppRedirectInner: React.FC = () => {
   const pathname = usePathname();
 
   useEffect(() => {
+    // Never inside a frame. An embedded widget is not the place for the banner,
+    // and a browser that blocks storage for embedded pages throws on the read
+    // below, which would replace the whole widget with an error.
+    if (window.self !== window.top) return;
+
     // Check if user dismissed banner in this session
     const dismissed = sessionStorage.getItem('treemapper-banner-dismissed');
     if (dismissed) {

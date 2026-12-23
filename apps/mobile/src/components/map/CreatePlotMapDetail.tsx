@@ -332,7 +332,7 @@ const CreatePlotMapDetail = (props: Props) => {
       setPoorCentre({ coords: result.coords, fix })
       return
     }
-    drawPlotAt(result.coords, fix)
+    await water.guard(result.coords, () => drawPlotAt(result.coords, fix))
   }
 
   // The record of how the centre was measured (src/gps/provenance.ts).
@@ -545,7 +545,6 @@ const CreatePlotMapDetail = (props: Props) => {
           />
         </View>
       ) : null}
-      {water.modal}
       <AlertModal
         visible={poorCentre !== null}
         heading={i18next.t('label.poor_accuracy')}

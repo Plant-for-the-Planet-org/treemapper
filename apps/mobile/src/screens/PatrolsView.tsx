@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
@@ -13,8 +13,9 @@ import { RootState } from 'src/store'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { RootStackParamList } from 'src/types/type/navigation.type'
 import { Colors, Typography } from 'src/utils/constants'
-import { createPatrol, durationSeconds, formatDistance, formatDuration } from 'src/patrol/patrolStore'
+import { createPatrol, durationSeconds, formatDistance, formatDuration, ownPatrols } from 'src/patrol/patrolStore'
 import { startPatrolTracking } from 'src/patrol/patrolTracking'
+import { requestPreciseLocation } from 'src/hooks/useLocationPermission'
 import { syncPendingPatrols } from 'src/patrol/patrolSync'
 import PatrolSyncBadge from 'src/components/patrol/PatrolSyncBadge'
 
@@ -29,7 +30,8 @@ const PatrolsView = () => {
     [project],
   )
 
-  const patrols = useQuery(RealmSchema.Patrol, (rows) => rows.sorted('started_at', true))
+  const userId = useSelector((s: RootState) => s.userState.id) || ''
+  const patrols = useQuery(RealmSchema.Patrol, (rows) => ownPatrols(rows, userId).sorted('started_at', true), [userId])
   const active: any = patrols.filtered('status == "ACTIVE"')[0]
   const pendingCount = patrols.filtered('status == "COMPLETED" AND sync_status != "SYNCED"').length
 
@@ -41,17 +43,37 @@ const PatrolsView = () => {
   const [syncing, setSyncing] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
 
-  const start = async () => {
+  const start = () => {
     if (!currentProject.projectId) {
       toast.show(i18next.t('label.patrol_select_project'))
       return
     }
+    // Observers cannot upload a patrol. A question, not a block: the role on the
+    // phone can be out of date, and out in the field it cannot be refreshed.
+    if (project?.role === 'observer') {
+      Alert.alert(i18next.t('label.patrol_view_only_title'), i18next.t('label.patrol_view_only_body'), [
+        { text: i18next.t('label.patrol_cancel'), style: 'cancel' },
+        { text: i18next.t('label.patrol_start_anyway'), onPress: () => void record() },
+      ])
+      return
+    }
+    void record()
+  }
+
+  const record = async () => {
     setStarting(true)
     // Start tracking before the patrol row exists, so a refused permission
     // does not leave an empty ACTIVE patrol behind.
-    const result = await startPatrolTracking()
+    const result = await startPatrolTracking({ requirePrecise: true })
     if (!result.ok) {
       setStarting(false)
+      if (result.reason === 'precise') {
+        Alert.alert(i18next.t('label.patrol_precise_title'), i18next.t('label.gps_precise_off_message'), [
+          { text: i18next.t('label.patrol_cancel'), style: 'cancel' },
+          { text: i18next.t('label.gps_turn_on_precise'), onPress: () => void requestPreciseLocation() },
+        ])
+        return
+      }
       const key =
         result.reason === 'permission'
           ? 'label.patrol_permission_denied'
@@ -63,6 +85,7 @@ const PatrolsView = () => {
     }
     const site = sites.find((s) => s.id === siteId)
     const patrolId = createPatrol({
+      userId,
       projectId: currentProject.projectId,
       projectName: currentProject.projectName,
       siteId: site?.id,
@@ -74,7 +97,7 @@ const PatrolsView = () => {
 
   const syncAll = async () => {
     setSyncing(true)
-    const r = await syncPendingPatrols((done, total) => setProgress({ done, total }))
+    const r = await syncPendingPatrols(userId, (done, total) => setProgress({ done, total }))
     setSyncing(false)
     setProgress(null)
     if (r.failed) {

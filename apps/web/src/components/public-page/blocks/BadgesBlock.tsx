@@ -99,7 +99,7 @@ function earnedBadges(data: BlockProps['data']): Badge[] {
   if (verification.total > 0 && verification.withPhoto / verification.total >= 0.9) {
     badges.push({
       title: 'Photographed',
-      detail: `${fmtPercent(verification.withPhoto, verification.total)} of trees have a photo`,
+      detail: `${fmtPercent(verification.withPhoto, verification.total)} of trees recorded one by one have a photo`,
       tint: 'var(--pp-accent-soft)',
       icon: <CameraIcon />,
     })

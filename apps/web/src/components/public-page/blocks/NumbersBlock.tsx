@@ -33,7 +33,7 @@ export function NumbersBlock({ data, copy, spec }: BlockProps) {
       verification.total > 0
         ? {
             value: fmtPercent(verification.withPhoto, verification.total),
-            label: 'of trees carry a GPS point and a photo',
+            label: 'of trees recorded one by one have a photo',
           }
         : { value: fmtTrees(totals.trees), label: copy.statLabels.trees },
     ].filter(Boolean) as Array<{ value: string; label: string }>

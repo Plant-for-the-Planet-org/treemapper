@@ -59,5 +59,9 @@
   "patrol_sync_done_count": "{{count}} patrols uploaded",
   "patrol_sync_some_failed": "{{failed}} of {{total}} could not upload. Open a patrol to see why.",
   "patrol_upload_hint": "Saved on this phone. Upload it from the Patrols screen.",
-  "patrol_done": "Done"
+  "patrol_done": "Done",
+  "patrol_precise_title": "Precise location needed",
+  "patrol_view_only_title": "You can only view this project",
+  "patrol_view_only_body": "Observers cannot upload patrols. Ask a project admin to make you a contributor, or the patrol stays on this phone.",
+  "patrol_start_anyway": "Start anyway"
 }

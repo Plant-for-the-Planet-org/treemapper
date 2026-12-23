@@ -27,7 +27,7 @@ export class LandmarksController {
   @ProjectRoles('owner', 'admin', 'contributor', 'observer')
   @UseGuards(ProjectPermissionsGuard)
   async getLandmarks(@Membership() membership: ProjectGuardResponse) {
-    return this.landmarksService.getLandmarks(membership.projectId);
+    return this.landmarksService.getLandmarks(membership);
   }
 
   @Post()

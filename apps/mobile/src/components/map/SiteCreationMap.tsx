@@ -561,7 +561,6 @@ const SiteCreationMap = (props: Props) => {
                 onPressPrimaryBtn={() => setRejectReason(null)}
                 showSecondaryButton={false}
             />
-            {water.modal}
             <InfoModal isVisible={showGpsInfo} toggleModal={setShowGpsInfo} />
             <AveragePositionModal
                 visible={showAverage}
