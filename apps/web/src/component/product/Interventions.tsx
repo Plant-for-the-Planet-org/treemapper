@@ -1,45 +1,58 @@
-import { Eyebrow, Section, SectionLead, SectionTitle, ctaPrimary } from './primitives';
+import Image, { type StaticImageData } from 'next/image';
+import fencing from '@/assets/intervention-fencing.jpg';
+import maintenance from '@/assets/intervention-maintenance.jpg';
+import planting from '@/assets/intervention-planting.jpg';
+import { Eyebrow, Pill, Section, SectionLead, SectionTitle, ctaPrimary } from './primitives';
 
-const GROUPS = [
+interface Group {
+  title: string;
+  body: string;
+  types: string[];
+  photo: StaticImageData;
+  alt: string;
+  /** What the photo shows and who took part, from the project's own caption on the platform. */
+  credit: string;
+}
+
+const GROUPS: Group[] = [
   {
-    accent: '#68B030',
     title: 'Planting and seeding',
-    body: 'Single trees, multi-tree areas, direct seeding, enrichment planting, seed rain traps and soil improvement.',
-    count: '6 types',
+    body: 'Record one tree, a whole planted area, or the seed and soil work that comes before it.',
+    types: [
+      'Single Tree Plantation',
+      'Multi Tree Plantation',
+      'Direct Seeding',
+      'Enrichment Planting',
+      'Seed Rain',
+      'Soil Improvement',
+    ],
+    photo: planting,
+    alt: 'People planting young trees between large rocks on a green hillside',
+    credit: 'Community planting day, Burundi. Plant With Purpose',
   },
   {
-    accent: '#F2994A',
     title: 'Protection',
-    body: 'Fire patrol, fire suppression, firebreaks, fencing, stopping harvesting and invasive species removal.',
-    count: '6 types',
+    body: 'Show the work that keeps trees standing: against fire, grazing, cutting and invasive plants.',
+    types: [
+      'Fire Patrol',
+      'Fire Suppression',
+      'Firebreaks',
+      'Fencing',
+      'Stop Tree Harvesting',
+      'Removal of Invasive Species',
+    ],
+    photo: fencing,
+    alt: 'A person unrolls fence wire from a spool beside wooden posts in tall grass',
+    credit: 'Fencing in Córdoba, Argentina. Acción Andina / FAB',
   },
   {
-    accent: '#56CCF2',
     title: 'Regeneration and management',
-    body: 'Marking and liberating regenerants, grass suppression, maintenance, plus a custom Other type.',
-    count: '5 types',
+    body: 'Help trees that came up by themselves, and care for the ones you planted.',
+    types: ['Marking Regenerant', 'Liberating Regenerant', 'Grass Suppression', 'Maintenance', 'Other'],
+    photo: maintenance,
+    alt: 'A man clears plants from around a young tree by hand',
+    credit: "Tree care, DR Congo. Itombwe Génération pour l'Humanité",
   },
-];
-
-/** Each type keeps this colour in the app, on the dashboard map and in exports. */
-const TYPES = [
-  { label: 'Single Tree Plantation', color: '#007A49' },
-  { label: 'Multi Tree Plantation', color: '#68B030' },
-  { label: 'Direct Seeding', color: '#6FCF97' },
-  { label: 'Enrichment Planting', color: '#EB67CE' },
-  { label: 'Seed Rain', color: '#2F80ED' },
-  { label: 'Soil Improvement', color: '#6D4230' },
-  { label: 'Fire Patrol', color: '#F2994A' },
-  { label: 'Fire Suppression', color: '#F2C94C' },
-  { label: 'Firebreaks', color: '#E86F56' },
-  { label: 'Fencing', color: '#48AADD' },
-  { label: 'Stop Tree Harvesting', color: '#4F4F4F' },
-  { label: 'Removal of Invasive Species', color: '#EB5757' },
-  { label: 'Marking Regenerant', color: '#27AE60' },
-  { label: 'Liberating Regenerant', color: '#56CCF2' },
-  { label: 'Grass Suppression', color: '#219653' },
-  { label: 'Maintenance', color: '#6C63FF' },
-  { label: 'Other', color: '#9B51E0' },
 ];
 
 const DOCS = 'https://docs.treemapper.app/en';
@@ -63,48 +76,40 @@ export function Interventions() {
         </a>
       </div>
 
-      <div className="mb-6 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {GROUPS.map(group => (
-          <div key={group.title} className="flex overflow-hidden rounded-[8px] border border-tm-line bg-tm-cream">
-            <div className="w-1.5 shrink-0" style={{ background: group.accent }} />
-            <div className="px-[22px] py-5">
-              <h3 className="mb-[7px] text-base font-extrabold text-tm-ink">{group.title}</h3>
-              <p className="mb-3 text-[13px] leading-[1.6] text-tm-body">{group.body}</p>
-              <div className="text-xs font-extrabold text-tm-muted">{group.count}</div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        {GROUPS.map(({ title, body, types, photo, alt, credit }) => (
+          <div
+            key={title}
+            className="flex flex-col overflow-hidden rounded-[12px] border border-tm-rule bg-white sm:flex-row lg:flex-col"
+          >
+            <figure className="flex flex-col sm:w-[42%] sm:shrink-0 lg:w-auto">
+              <div className="relative aspect-[3/2] sm:aspect-auto sm:flex-1 lg:aspect-[3/2] lg:flex-none">
+                <Image
+                  src={photo}
+                  alt={alt}
+                  fill
+                  sizes="(min-width: 1024px) 374px, (min-width: 640px) 42vw, 100vw"
+                  className="object-cover object-top"
+                />
+              </div>
+              <figcaption className="px-5 pt-2.5 text-[11px] leading-[1.45] text-tm-muted sm:pb-2.5 lg:pb-0">{credit}</figcaption>
+            </figure>
+            <div className="p-5 lg:pt-4">
+              <div className="mb-1.5 flex items-baseline justify-between gap-3">
+                <h3 className="text-base font-extrabold text-tm-ink">{title}</h3>
+                <span className="text-xs font-extrabold whitespace-nowrap text-tm-muted">{types.length} types</span>
+              </div>
+              <p className="mb-4 text-[13px] leading-[1.6] text-tm-body">{body}</p>
+              <ul className="flex flex-wrap gap-2">
+                {types.map(type => (
+                  <li key={type} className="flex">
+                    <Pill className="px-3 py-1.5 font-bold">{type}</Pill>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         ))}
-      </div>
-
-      <div className="rounded-[12px] border border-tm-rule bg-tm-cream p-6">
-        <div className="mb-4 flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-baseline sm:gap-5">
-          <div className="text-[13px] font-extrabold text-tm-ink">
-            Every type, and the colour it keeps in the app, on the dashboard map and in your exports
-          </div>
-          <a
-            href={DOCS}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs font-extrabold whitespace-nowrap text-tm-green hover:underline"
-          >
-            Read what each one records
-          </a>
-        </div>
-
-        <div className="flex flex-wrap gap-2.5">
-          {TYPES.map(type => (
-            <a
-              key={type.label}
-              href={DOCS}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 rounded-full border border-tm-rule bg-white px-[13px] py-2 text-[12.5px] font-bold text-tm-body transition-colors hover:border-tm-green/40"
-            >
-              <span className="size-[9px] rounded-full" style={{ background: type.color }} />
-              {type.label}
-            </a>
-          ))}
-        </div>
       </div>
     </Section>
   );

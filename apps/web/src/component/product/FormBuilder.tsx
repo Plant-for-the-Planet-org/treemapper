@@ -20,33 +20,6 @@ const BUILDER_POINTS = [
   },
 ];
 
-const FAQS = [
-  {
-    q: 'Is TreeMapper free?',
-    a: 'TreeMapper is free to start for anyone, with no card and no trial period, and it stays free for non-profits, small teams, classrooms and every organisation running its restoration work through the Forest Cloud. Large for-profit users take a commercial licence, which funds the development that keeps it free for everyone else. The code itself is open source.',
-  },
-  {
-    q: 'Does TreeMapper work offline?',
-    a: 'Yes. Registrations, measurements and photos are stored on the device and upload automatically once you are back in range, so remote planting sites with no mobile coverage are the normal case rather than an edge case. You can download map areas in advance.',
-  },
-  {
-    q: 'How many people can I invite to a project?',
-    a: 'As many as you need. Invite your whole field team, contractors, volunteers or an entire school classroom to the same project, with roles that control who can register, who can edit and verify, and who only has read access to the dashboard.',
-  },
-  {
-    q: 'Who owns the data collected in TreeMapper?',
-    a: 'You do. Your records stay yours and can be exported in full as GeoJSON or CSV at any time, or pulled through the public API. You decide what is published on your Impact Page and what stays private to your team.',
-  },
-  {
-    q: 'Can TreeMapper track tree survival rate?',
-    a: 'Yes. Set up permanent monitoring plots, remeasure them on a schedule, and TreeMapper calculates survival and growth for you. Paired baseline plots let you show results against a no-intervention comparison rather than a bare planting number.',
-  },
-  {
-    q: 'What can you register besides trees?',
-    a: 'Fourteen intervention types, including fire patrol, firebreaks, fencing, direct seeding, enrichment planting, grass suppression, invasive species removal, soil improvement, liberating regenerants and general maintenance, so protection and management work is documented alongside planting.',
-  },
-];
-
 function FormPreview() {
   const fields = [
     { kind: 'Field 1 · Number', label: 'Height', hint: 'cm', active: true },
@@ -84,7 +57,7 @@ function FormPreview() {
   );
 }
 
-export function FormBuilderAndFaq({ onOpenFormBuilder }: { onOpenFormBuilder: () => void }) {
+export function FormBuilder({ onOpenFormBuilder }: { onOpenFormBuilder: () => void }) {
   return (
     <Section className="bg-white">
       <div className="mb-9 max-w-[720px]">
@@ -96,7 +69,7 @@ export function FormBuilderAndFaq({ onOpenFormBuilder }: { onOpenFormBuilder: ()
         </SectionLead>
       </div>
 
-      <div className="mb-20 grid items-center gap-10 lg:mb-28 lg:grid-cols-[1.05fr_1fr]">
+      <div className="grid items-center gap-10 lg:grid-cols-[1.05fr_1fr]">
         <div>
           <div className="mb-6 flex flex-col gap-4">
             {BUILDER_POINTS.map(point => (
@@ -117,22 +90,6 @@ export function FormBuilderAndFaq({ onOpenFormBuilder }: { onOpenFormBuilder: ()
         </div>
 
         <FormPreview />
-      </div>
-
-      <div className="mb-9 max-w-[720px]">
-        <SectionTitle className="mb-3.5">Frequently asked questions about TreeMapper</SectionTitle>
-        <SectionLead>
-          The questions restoration teams, funders and teachers ask us most often, answered directly.
-        </SectionLead>
-      </div>
-
-      <div className="grid gap-px overflow-hidden rounded-[12px] border border-tm-line bg-tm-line md:grid-cols-2">
-        {FAQS.map(faq => (
-          <div key={faq.q} className="bg-white p-[26px]">
-            <h3 className="mb-2.5 text-[17px] font-extrabold text-tm-ink">{faq.q}</h3>
-            <p className="text-sm leading-[1.7] text-tm-body">{faq.a}</p>
-          </div>
-        ))}
       </div>
     </Section>
   );

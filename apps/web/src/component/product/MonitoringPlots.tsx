@@ -1,4 +1,7 @@
+import Image from 'next/image';
 import { GitCompare, Percent, Ruler } from 'lucide-react';
+import plotGround from '@/assets/product-plot-ground.jpg';
+import plotSatellite from '@/assets/product-plot-satellite.jpg';
 import { Eyebrow, IconTile, Pill, Section, SectionLead, SectionTitle, ctaPrimarySm, ctaSecondarySm } from './primitives';
 
 const PLOT_TAGS = ['Circular plots', 'Rectangular plots', 'Plot Groups', 'Paired baselines', 'Remeasurement schedule'];
@@ -21,65 +24,29 @@ const WHAT_A_PLOT_TELLS = [
   },
 ];
 
-/** Tagged sample trees inside the circular plot: 4 alive, 1 recruit, 1 deceased. */
-const SAMPLE_TREES = [
-  { x: 168, y: 92, s: 0.34, n: 1, fill: '#007A49', text: '#FFFFFF' },
-  { x: 252, y: 100, s: 0.3, n: 2, fill: '#007A49', text: '#FFFFFF' },
-  { x: 160, y: 166, s: 0.28, n: 3, fill: '#007A49', text: '#FFFFFF' },
-  { x: 254, y: 168, s: 0.32, n: 4, fill: '#007A49', text: '#FFFFFF' },
-  { x: 210, y: 60, s: 0.26, n: 5, fill: '#68B030', text: '#2F3336' },
-  { x: 210, y: 192, s: 0.24, n: 6, fill: '#EB5757', text: '#FFFFFF' },
+/**
+ * One plot, seen two ways. The plot outline, tree tags and labels are part of
+ * the pictures, so show them whole: never crop them or draw over them.
+ */
+const PLOT_VIEWS = [
+  {
+    title: 'On the ground',
+    photo: plotGround,
+    alt: 'A man stands by a tree in a planted forest. A line marks the edge of a monitoring plot with a 10 m radius, a flag marks its centre, and four trees carry numbers.',
+    caption: 'You mark the centre once and number the trees, so every visit measures the same ones.',
+  },
+  {
+    title: 'From above',
+    photo: plotSatellite,
+    alt: 'Satellite image of a forest with a small circle on it, shown larger beside it: a monitoring plot with a 10 m radius, its centre, and dots for 13 planted trees and 3 recruits.',
+    caption: 'A small circle in a large forest. Each dot is a tree you measure.',
+    // The dot colours are the ones the app uses for plot trees.
+    legend: [
+      { label: 'Planted', color: '#007A49' },
+      { label: 'Recruit (grew by itself)', color: '#2F80ED' },
+    ],
+  },
 ];
-
-function PlotDiagram() {
-  return (
-    <svg
-      viewBox="0 0 420 250"
-      aria-label="Circular monitoring plot with tagged sample trees"
-      className="absolute inset-0 block h-full w-full"
-    >
-      <rect width="420" height="250" fill="#EAF1E2" />
-      <g fill="#8FB474" opacity=".55">
-        <use href="#tmClump" transform="translate(38,44) scale(.5)" />
-        <use href="#tmClump" transform="translate(372,52) scale(.46)" />
-        <use href="#tmClump" transform="translate(46,214) scale(.44)" />
-        <use href="#tmClump" transform="translate(382,206) scale(.48)" />
-      </g>
-      <circle cx="210" cy="125" r="96" fill="rgba(0,122,73,.10)" stroke="#007A49" strokeWidth="2.5" strokeDasharray="9 6" />
-      <circle cx="210" cy="125" r="52" fill="none" stroke="rgba(0,122,73,.35)" strokeWidth="1.5" />
-      <circle cx="210" cy="125" r="4.5" fill="#007A49" />
-      <path d="M210 125 L306 125" stroke="#007A49" strokeWidth="1.5" strokeDasharray="4 4" />
-      <text x="252" y="118" fontSize="11" fontWeight="700" fill="#007A49">
-        5 m
-      </text>
-      <text x="196" y="146" fontSize="10" fontWeight="700" fill="#4D5153">
-        centre
-      </text>
-
-      <g fill="#7EA468">
-        {SAMPLE_TREES.map(t => (
-          <use key={`s-${t.n}`} href="#tmClump" transform={`translate(${t.x},${t.y}) scale(${t.s})`} />
-        ))}
-      </g>
-      <g fill="#B4D398" transform="translate(0,-4)">
-        {SAMPLE_TREES.map(t => (
-          <use key={`l-${t.n}`} href="#tmClump" transform={`translate(${t.x},${t.y}) scale(${t.s})`} />
-        ))}
-      </g>
-
-      <g fontSize="9" fontWeight="800" textAnchor="middle">
-        {SAMPLE_TREES.map(t => (
-          <g key={`tag-${t.n}`}>
-            <circle cx={t.x} cy={t.y} r="9" fill={t.fill} />
-            <text x={t.x} y={t.y + 3} fill={t.text}>
-              {t.n}
-            </text>
-          </g>
-        ))}
-      </g>
-    </svg>
-  );
-}
 
 export function MonitoringPlots() {
   return (
@@ -94,88 +61,66 @@ export function MonitoringPlots() {
         </SectionLead>
       </div>
 
-      <div className="grid items-start gap-11 lg:grid-cols-[1fr_1.05fr]">
-        <div>
-          <div className="overflow-hidden rounded-[12px] border border-tm-rule bg-white shadow-[0_2px_8px_rgba(0,0,0,.08)]">
-            <div className="flex items-center justify-between gap-3 border-b border-tm-line px-4 py-3.5">
-              <span className="text-[13px] font-extrabold text-tm-ink">Monitoring Plot 14 · Circular, r = 5 m</span>
-              <span className="rounded-full bg-tm-edge px-2.5 py-[5px] text-[10px] font-extrabold whitespace-nowrap text-tm-green">
-                Permanent
-              </span>
-            </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        {PLOT_VIEWS.map(({ title, photo, alt, caption, legend }) => (
+          <figure key={title} className="flex flex-col overflow-hidden rounded-[12px] border border-tm-rule bg-white">
+            <Image src={photo} alt={alt} sizes="(min-width: 1024px) 572px, 100vw" className="h-auto w-full" />
+            <figcaption className="p-5">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                <h3 className="text-[15px] font-extrabold text-tm-ink">{title}</h3>
+                {legend && (
+                  <ul className="flex flex-wrap gap-x-4 gap-y-1">
+                    {legend.map(({ label, color }) => (
+                      <li key={label} className="flex items-center gap-1.5 text-[12px] font-bold text-tm-body">
+                        <span className="size-2.5 rounded-full" style={{ background: color }} />
+                        {label}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <p className="text-[13px] leading-[1.6] text-tm-body">{caption}</p>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
 
-            <div className="relative h-[250px] bg-tm-canopy">
-              <PlotDiagram />
-              <div className="absolute bottom-3.5 left-3.5 flex flex-wrap gap-2">
-                <span className="rounded-full bg-tm-green px-2.5 py-[5px] text-[10px] font-extrabold text-white">Alive 4</span>
-                <span className="rounded-full bg-tm-lime px-2.5 py-[5px] text-[10px] font-extrabold text-[#2F3336]">
-                  New recruit 1
-                </span>
-                <span className="rounded-full bg-[#EB5757] px-2.5 py-[5px] text-[10px] font-extrabold text-white">
-                  Deceased 1
-                </span>
-              </div>
-            </div>
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        {PLOT_TAGS.map(tag => (
+          <Pill key={tag}>{tag}</Pill>
+        ))}
+      </div>
 
-            <div className="grid grid-cols-3 border-t border-tm-line">
-              <div className="border-r border-tm-line p-4">
-                <div className="text-[22px] font-extrabold tracking-[-.5px] text-tm-green">
-                  83<span className="text-sm text-tm-muted">%</span>
-                </div>
-                <div className="mt-0.5 text-[11px] font-bold text-tm-muted">Survival, month 18</div>
-              </div>
-              <div className="border-r border-tm-line p-4">
-                <div className="text-[22px] font-extrabold tracking-[-.5px] text-tm-green">
-                  142<span className="text-sm text-tm-muted"> cm</span>
-                </div>
-                <div className="mt-0.5 text-[11px] font-bold text-tm-muted">Mean height</div>
-              </div>
-              <div className="p-4">
-                <div className="text-[22px] font-extrabold tracking-[-.5px] text-tm-green">4</div>
-                <div className="mt-0.5 text-[11px] font-bold text-tm-muted">Remeasurements</div>
-              </div>
-            </div>
+      <h3 className="mt-12 mb-[18px] text-xl font-extrabold text-tm-ink">What a plot lets you say about the forest</h3>
+      <div className="grid gap-px overflow-hidden rounded-[12px] border border-tm-rule bg-tm-rule md:grid-cols-3">
+        {WHAT_A_PLOT_TELLS.map(({ icon: Icon, title, body }) => (
+          <div key={title} className="bg-white p-5">
+            <IconTile className="mb-3 size-9">
+              <Icon className="size-[18px] text-tm-ink" />
+            </IconTile>
+            <h4 className="mb-1.5 text-sm font-extrabold text-tm-ink">{title}</h4>
+            <p className="text-[13px] leading-[1.6] text-tm-body">{body}</p>
           </div>
+        ))}
+      </div>
 
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            {PLOT_TAGS.map(tag => (
-              <Pill key={tag}>{tag}</Pill>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <h3 className="mb-[18px] text-xl font-extrabold text-tm-ink">What a plot lets you say about the forest</h3>
-          <div className="grid gap-px overflow-hidden rounded-[12px] border border-tm-rule bg-tm-rule">
-            {WHAT_A_PLOT_TELLS.map(({ icon: Icon, title, body }) => (
-              <div key={title} className="bg-white p-5">
-                <IconTile className="mb-3 size-9">
-                  <Icon className="size-[18px] text-tm-ink" />
-                </IconTile>
-                <h4 className="mb-1.5 text-sm font-extrabold text-tm-ink">{title}</h4>
-                <p className="text-[13px] leading-[1.6] text-tm-body">{body}</p>
-              </div>
-            ))}
-          </div>
-
-          <p className="mt-[18px] mb-5 text-sm leading-[1.7] text-tm-body">
-            Plots also give you canopy cover and natural regeneration, remeasurement reminders, and the ground truth a
-            satellite or drone analysis needs to be calibrated against.
-          </p>
-
-          <div className="flex flex-wrap gap-3">
-            <a
-              href="https://docs.treemapper.app/en"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={ctaPrimarySm()}
-            >
-              How monitoring plots work
-            </a>
-            <a href="#dashboard" className={ctaSecondarySm()}>
-              Create your first plot
-            </a>
-          </div>
+      <div className="mt-6 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-11">
+        <p className="max-w-[620px] text-sm leading-[1.7] text-tm-body">
+          Plots also give you canopy cover and natural regeneration, remeasurement reminders, and the ground truth a
+          satellite or drone analysis needs to be calibrated against.
+        </p>
+        <div className="flex shrink-0 flex-wrap gap-3">
+          <a
+            href="https://docs.treemapper.app/en"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={ctaPrimarySm()}
+          >
+            How monitoring plots work
+          </a>
+          <a href="#dashboard" className={ctaSecondarySm()}>
+            Create your first plot
+          </a>
         </div>
       </div>
     </Section>

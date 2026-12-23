@@ -8,13 +8,13 @@ import { useAccessToken } from '@/hooks/useAccessToken';
 import { buildSocialAuthorizeUrl, buildUniversalLoginAuthorizeUrl } from '@/lib/auth/auth0-config';
 import { getSafeRedirectPath } from '@/lib/utils/auth';
 import { Audiences } from './Audiences';
-import { CanopySprite } from './CanopySprite';
 import { DashboardPreview } from './DashboardPreview';
 import { DataExport } from './DataExport';
+import { Faq } from './Faq';
 import { FooterCta } from './FooterCta';
 import { ForestCloud } from './ForestCloud';
 import { productFont } from './font';
-import { FormBuilderAndFaq } from './FormBuilderAndFaq';
+import { FormBuilder } from './FormBuilder';
 import { Hero } from './Hero';
 import { Interventions } from './Interventions';
 import { MonitoringPlots } from './MonitoringPlots';
@@ -108,7 +108,6 @@ export default function ProductPage() {
 
   return (
     <div className={cn(productFont.className, 'min-h-screen bg-tm-cream text-tm-body antialiased')}>
-      <CanopySprite />
       <EmailVerificationModal />
 
       <SiteNav isAuthenticated={isAuthenticated} onSignIn={openSignIn} onOpenDashboard={openDashboard} />
@@ -128,7 +127,8 @@ export default function ProductPage() {
         <Testimonials />
         <SupportBlock />
         <DataExport onOpenDataExplorer={() => goToApp('/')} />
-        <FormBuilderAndFaq onOpenFormBuilder={() => goToApp('/')} />
+        <FormBuilder onOpenFormBuilder={() => goToApp('/')} />
+        <Faq />
         <Pricing onStartFree={openDashboard} />
         <OpenSource />
         <ForestCloud />

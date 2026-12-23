@@ -1,5 +1,6 @@
 'use client';
 
+import NextImage from 'next/image';
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   AnimatePresence,
@@ -26,6 +27,10 @@ import {
   TreePine,
 } from 'lucide-react';
 
+import forestDrone from '@/assets/product-forest-drone.jpg';
+import arcgisLogo from '@/assets/tools/arcgis.svg';
+import esriLogo from '@/assets/tools/esri.svg';
+import qgisLogo from '@/assets/tools/qgis.svg';
 import { cn } from '@/lib/utils';
 
 /**
@@ -40,9 +45,13 @@ import { cn } from '@/lib/utils';
  * that moves for more than 5 seconds needs one), and with reduced motion it
  * does not autoplay and every scene renders in its finished state.
  *
- * The three map screens move: a camera glides over the satellite picture
- * (`useCamera`) while site and plot outlines draw themselves in. Those scenes
- * run longer than the rest (`ms` on the scene) so the move can finish.
+ * The three map screens move. The GPS map zooms out around the blue dot; on
+ * the plot and dashboard maps a camera glides over the satellite picture
+ * (`useCamera`) while the outlines draw themselves in. Those scenes run longer
+ * than the rest (`ms` on the scene) so the move can finish.
+ *
+ * No screen shows a survival rate, on purpose: a plot tree can be marked alive
+ * or dead, but the walkthrough promises no percentage.
  *
  * Colours: only the mobile app's own palette
  * (`apps/mobile/src/utils/constants/colors.ts`), through the `tm-*` tokens.
@@ -65,85 +74,25 @@ const PHOTOS = {
   mahogany: `${TREE_CDN}/1794070358696-tgsgfz.jpg`, // Swietenia macrophylla
   ramon: `${TREE_CDN}/1795714554101-0umdl0.jpg`, // Brosimum alicastrum
   trumpet: `${TREE_CDN}/1795714593073-ff0l1s.jpg`, // Handroanthus chrysanthus
-  field: `${TREE_CDN}/1792408422694-ytqgad.jpg`, // restoration field, used as wallpaper
+  forest: forestDrone.src, // Las Américas 1 from a drone, used as wallpaper
 };
 
 /**
  * Satellite imagery from Esri World Imagery, the same source the dashboard
  * map uses. `imageSR=4326` keeps the picture linear in lon/lat, so the site
- * outlines below are plain projections of the stored polygons. The export
- * refuses extents much tighter than ~0.003 degrees (HTTP 500).
+ * outlines below are plain projections of the stored polygons. Keep the bbox
+ * and the pixel size in the same aspect: when they differ, Esri quietly widens
+ * the extent to fit and every outline drifts off its field. The export
+ * answers HTTP 500 below ~0.003 degrees across, or when asked for more pixels
+ * than it has (finer than ~5.5e-6 degrees each), so open a new URL once.
  */
 const esri = (bbox: string, w: number, h: number) =>
   `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=${w},${h}&format=jpg&f=image`;
 
-/**
- * A satellite picture on the lon/lat grid. With `imageSR=4326` a pixel is the
- * same number of degrees both ways, so a coordinate's place in the picture is
- * plain arithmetic (`toPx`). Keep the bbox and the pixel size in the same
- * aspect: when they differ, Esri quietly widens the extent to fit and every
- * outline drawn over the picture drifts off its field.
- */
-interface GeoImage {
-  src: string;
-  west: number;
-  north: number;
-  pxPerDeg: number;
-  width: number;
-  height: number;
-}
+/** Where the GPS scene drops its pin: the centre of this picture. */
+const GPS_MAP = esri('-90.115175,18.67805,-90.111825,18.68355', 603, 990);
 
-function geoImage(west: number, south: number, east: number, north: number, pxPerDeg: number): GeoImage {
-  const width = Math.round((east - west) * pxPerDeg);
-  const height = Math.round((north - south) * pxPerDeg);
-  return { src: esri(`${west},${south},${east},${north}`, width, height), west, north, pxPerDeg, width, height };
-}
-
-type LonLat = readonly [lon: number, lat: number];
-
-const toPx = (img: GeoImage, [lon, lat]: LonLat) =>
-  [(lon - img.west) * img.pxPerDeg, (img.north - lat) * img.pxPerDeg] as const;
-
-const lineThrough = (img: GeoImage, points: readonly LonLat[]) =>
-  points
-    .map((p, i) => {
-      const [x, y] = toPx(img, p);
-      return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(' ');
-
-/** Where the segment a-b crosses the meridian `lon`. */
-function atLon(a: LonLat, b: LonLat, lon: number): LonLat {
-  const t = (lon - a[0]) / (b[0] - a[0]);
-  return [lon, a[1] + t * (b[1] - a[1])];
-}
-
-/**
- * The walk to the tree in the GPS scene: the north-west arm of Las Américas 6,
- * wide enough for the camera to start back at the site's corner. The picture
- * is the planted field itself; its rows are visible.
- */
-const GPS_MAP = geoImage(-90.1216, 18.7838, -90.1104, 18.8022, 56250);
-/** A planted mahogany in Las Américas 6; the GPS scene ends centred on it. */
-const GPS_TREE: LonLat = [-90.1135, 18.7935];
-/**
- * The corner of Las Américas 6 around the tree, vertices as stored, with both
- * ends cut at the right edge of the camera's opening view, so the line starts
- * drawing on screen rather than off it.
- */
-const LA6_SOUTH: LonLat = [-90.10871, 18.78805];
-const LA6_SW: LonLat = [-90.12004, 18.79021];
-const LA6_NW: LonLat = [-90.11806, 18.79946];
-const LA6_NORTH: LonLat = [-90.08617, 18.79274];
-const GPS_EAST = -90.1112;
-const GPS_SITE_EDGE = lineThrough(GPS_MAP, [
-  atLon(LA6_SW, LA6_SOUTH, GPS_EAST),
-  LA6_SW,
-  LA6_NW,
-  atLon(LA6_NW, LA6_NORTH, GPS_EAST),
-]);
-
-/** The same spot, closer, for the plot scene. */
+/** A planted field in Las Américas 6, for the plot scene. */
 const SAT_PLOT = esri('-90.115021,18.792015,-90.112021,18.795015', 460, 460);
 /**
  * Four Las Américas sites, for the dashboard map. Fetched at 1.6x and drawn
@@ -158,8 +107,6 @@ const SAT_SITES = esri('-90.253,18.657,-90.053,18.807', 1024, 768);
 
 /** Where the camera looks: centre x, centre y and width, in the picture's own units. */
 type Shot = readonly [x: number, y: number, width: number];
-
-const shotAt = (img: GeoImage, point: LonLat, widthDeg: number): Shot => [...toPx(img, point), widthDeg * img.pxPerDeg];
 
 interface CameraMove {
   /** Width over height of the screen the map fills. */
@@ -304,7 +251,7 @@ type SceneId =
   | 'reminder'
   | 'plot'
   | 'map'
-  | 'stats'
+  | 'growth'
   | 'export';
 
 interface Step {
@@ -321,14 +268,14 @@ const STEPS: Step[] = [
     body: 'GPS, species, photo and size, in seconds. No signal needed.',
     device: 'phone',
     scenes: [
-      { id: 'gps', label: 'Lock the GPS point', ms: 4800 },
-      { id: 'species', label: 'Pick the species' },
+      { id: 'gps', label: "Mark the tree's location", ms: 4600 },
+      { id: 'species', label: 'Pick the species', ms: 3800 },
       { id: 'photo', label: 'Take a photo' },
       { id: 'measure', label: 'Add height and diameter' },
     ],
   },
   {
-    title: 'Track survival over time',
+    title: 'Track every tree over time',
     body: 'Data syncs when you are back online. Plots remind you when to measure again.',
     device: 'phone',
     scenes: [
@@ -343,8 +290,8 @@ const STEPS: Step[] = [
     device: 'browser',
     scenes: [
       { id: 'map', label: 'See every site on the map', ms: 6000 },
-      { id: 'stats', label: 'Survival and growth, calculated' },
-      { id: 'export', label: 'Export GeoJSON or CSV' },
+      { id: 'growth', label: 'Growth over time' },
+      { id: 'export', label: 'Export GeoJSON or CSV', ms: 4400 },
     ],
   },
 ];
@@ -421,14 +368,9 @@ function useTweened(from: number, to: number, delay: number, duration: number) {
 }
 
 /** Counts from 0 to `value` once, after `delay` ms. */
-function CountUp({ value, delay = 0, suffix = '' }: { value: number; delay?: number; suffix?: string }) {
+function CountUp({ value, delay = 0 }: { value: number; delay?: number }) {
   const n = useTweened(0, value, delay, 1100);
-  return (
-    <>
-      {Math.round(n).toLocaleString('en-US')}
-      {suffix}
-    </>
-  );
+  return <>{Math.round(n).toLocaleString('en-US')}</>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -491,24 +433,36 @@ function StatusSpacer() {
   return <div className="h-7 shrink-0" />;
 }
 
-function AppHeader({ title }: { title: string }) {
+function AppHeader({ title, right }: { title: string; right?: React.ReactNode }) {
   return (
     <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-tm-line px-3">
       <ChevronLeft className="size-4 text-tm-muted" />
-      <span className="text-[13px] font-extrabold text-tm-ink">{title}</span>
+      <span className="text-[13px] font-extrabold whitespace-nowrap text-tm-ink">{title}</span>
+      {right && <span className="ml-auto">{right}</span>}
     </div>
   );
 }
 
-function PrimaryButton({ label, pressAt }: { label: string; pressAt?: number }) {
-  const pressed = useAfter(pressAt ?? 1e9);
+/** `tap` adds a ripple from the touch point, for a press that ends a scene. */
+function PrimaryButton({ label, pressAt, tap = false }: { label: string; pressAt?: number; tap?: boolean }) {
+  const reduce = useReducedMotion();
+  const due = useAfter(pressAt ?? 1e9);
+  const pressed = due && pressAt !== undefined && !reduce;
   return (
     <motion.div
-      animate={{ scale: pressed && pressAt !== undefined ? [1, 0.94, 1] : 1 }}
+      animate={{ scale: pressed ? [1, 0.94, 1] : 1 }}
       transition={{ duration: 0.3 }}
-      className="mx-3 mb-3 rounded-[10px] bg-tm-green py-2.5 text-center text-[12px] font-extrabold text-white"
+      className="relative mx-3 mb-3 overflow-hidden rounded-[10px] bg-tm-green py-2.5 text-center text-[12px] font-extrabold text-white"
     >
       {label}
+      {tap && pressed && (
+        <motion.span
+          className="absolute left-1/2 top-1/2 -ml-[15px] -mt-[15px] size-[30px] rounded-full bg-white/60"
+          initial={{ opacity: 0.9, scale: 0.3 }}
+          animate={{ opacity: 0, scale: 5 }}
+          transition={{ duration: 0.6, ease: 'easeOut' }}
+        />
+      )}
     </motion.div>
   );
 }
@@ -535,148 +489,86 @@ function Toast({ show, icon, text }: { show: boolean; icon: React.ReactNode; tex
 /* Step 1: register                                                    */
 /* ------------------------------------------------------------------ */
 
-/**
- * The walk in: the camera starts back at the site's corner and follows the
- * user to the tree, the way the app's follow mode keeps the blue dot centred
- * while the map slides under it. The map area is 218x394 CSS pixels.
- */
-const GPS_SHOTS: Shot[] = [
-  shotAt(GPS_MAP, [-90.116, 18.793], 0.0095),
-  shotAt(GPS_MAP, [-90.1146, 18.7928], 0.0068),
-  // Tight enough that no boundary shows at the edges once the pin drops.
-  shotAt(GPS_MAP, GPS_TREE, 0.0044),
-];
-const GPS_CAMERA: CameraMove = {
-  aspect: 218 / 394,
-  bounds: [0, 0, GPS_MAP.width, GPS_MAP.height],
-  screenWidth: 218,
-  delay: 150,
-  duration: 2500,
-};
-
-/**
- * The accuracy pill and ring while the fix settles. Same words and colours as
- * the app's `PinAccuracyBar`: amber from 10 m, green under it.
- */
-function GpsFix() {
-  const accuracy = useTweened(14, 3, 300, 2300);
-  const metres = Math.max(1, Math.round(accuracy));
-  const ring = 10 + accuracy * 4;
-  return (
-    <>
-      <span
-        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#48AADD]/60 bg-[#48AADD]/20"
-        style={{ width: ring, height: ring }}
-      />
-      <div className="absolute left-1/2 top-2 z-[1] flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white py-1 pl-2 pr-2.5 text-[10px] font-bold text-tm-ink tabular-nums shadow-[0_1px_4px_rgba(0,0,0,.15)]">
-        <span
-          className="size-1.5 rounded-full transition-colors duration-300"
-          style={{ background: metres < 10 ? '#007A49' : '#FDD015' }}
-        />
-        GPS ±{metres} m
-      </div>
-    </>
-  );
-}
-
+/** Same words as the app's own location screen. */
 function GpsScene() {
   return (
     <>
       <StatusSpacer />
-      <AppHeader title="New tree" />
+      <AppHeader
+        title="Select Location"
+        right={
+          <span className="flex items-center gap-1 rounded-full bg-tm-green/10 px-2 py-[3px] text-[10px] font-bold whitespace-nowrap text-tm-ink">
+            <span className="size-1.5 rounded-full bg-tm-green" />
+            GPS 3 m
+          </span>
+        }
+      />
       <div className="relative flex-1 overflow-hidden bg-tm-edge">
-        <WhenMapReady src={GPS_MAP.src}>{src => <GpsMap src={src} />}</WhenMapReady>
+        <WhenMapReady src={GPS_MAP}>{src => <GpsMap src={src} />}</WhenMapReady>
+      </div>
+      <div className="bg-white pt-3">
+        <PrimaryButton label="Select location & Continue" pressAt={3300} tap />
       </div>
     </>
   );
 }
 
+/** The dot never leaves the middle: the map zooms out around it, then the pin drops on it. */
 function GpsMap({ src }: { src: string }) {
   const reduce = useReducedMotion();
-  const locked = useAfter(3200);
-  const { viewBox, px } = useCamera(GPS_SHOTS, GPS_CAMERA);
-  const edgeWidth = useTransform(px, v => v * 2);
   return (
     <>
-      <motion.svg viewBox={viewBox} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
-        <image href={src} width={GPS_MAP.width} height={GPS_MAP.height} />
-        {/* The site boundary, a plain white line like the app draws on satellite. */}
-        <motion.path
-          d={GPS_SITE_EDGE}
-          fill="none"
-          stroke="#FFFFFF"
-          strokeWidth={edgeWidth}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          initial={drawIn(reduce)}
-          animate={{ pathLength: 1 }}
-          transition={{ delay: 0.1, duration: 1.4, ease: 'easeInOut' }}
-        />
-      </motion.svg>
+      <motion.div
+        className="absolute inset-0"
+        initial={reduce ? false : { scale: 2.6 }}
+        animate={{ scale: 1 }}
+        transition={{ duration: 2.4, ease: [0.25, 0.8, 0.3, 1] }}
+      >
+        <Photo src={src} className="h-full w-full" />
+      </motion.div>
       <EsriCredit top />
-      <GpsFix />
 
-      {/* GPS dot with a pulsing ring, and the tree pin that drops onto it
-          once the camera has arrived. The camera ends centred on the real
-          tree, so the dot sits at 50%. */}
       <div className="absolute left-1/2 top-1/2">
         <motion.span
-          className="absolute -left-6 -top-6 size-12 rounded-full bg-[#48AADD]"
-          animate={{ scale: [0.4, 1.4], opacity: [0.45, 0] }}
+          className="absolute -left-[17px] -top-[17px] size-[34px] rounded-full bg-[#48AADD]/25"
+          animate={{ scale: [0.4, 1.6], opacity: [1, 0] }}
           transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }}
         />
         <span className="absolute -left-[7px] -top-[7px] size-3.5 rounded-full border-[2.5px] border-white bg-[#48AADD] shadow" />
         <motion.div
           className="absolute bottom-0 left-0 -translate-x-1/2"
-          initial={{ y: -70, opacity: 0 }}
+          initial={reduce ? false : { y: -22, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: reduce ? 0 : 2.75, type: 'spring', stiffness: 320, damping: 18 }}
+          transition={{ delay: reduce ? 0 : 2.5, type: 'spring', stiffness: 320, damping: 18 }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/pins/SingleTreePin.svg" alt="" className="h-9 max-w-none" />
         </motion.div>
       </div>
-
-      <motion.div
-        initial={{ y: '100%' }}
-        animate={{ y: locked ? 0 : '100%' }}
-        transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-        className="absolute inset-x-0 bottom-0 z-[2] rounded-t-[16px] bg-white pt-3 shadow-[0_-4px_16px_rgba(0,0,0,.08)]"
-      >
-        <div className="mb-3 flex items-center gap-2.5 px-4">
-          <span className="flex size-7 items-center justify-center rounded-full bg-tm-edge">
-            <Check className="size-4 text-tm-green" strokeWidth={3} />
-          </span>
-          <div>
-            <div className="text-[12px] font-extrabold text-tm-ink">Location locked</div>
-            <div className="text-[10px] font-semibold text-tm-muted">Accuracy 3 m</div>
-          </div>
-        </div>
-        <PrimaryButton label="Use this point" pressAt={4100} />
-      </motion.div>
     </>
   );
 }
 
 /** The first one is the species in the photo the rest of step 1 uses. */
 const SPECIES = [
-  { name: 'Swietenia macrophylla', local: 'Big-leaf mahogany' },
-  { name: 'Swietenia mahagoni', local: 'West Indian mahogany' },
-  { name: 'Swietenia humilis', local: 'Pacific coast mahogany' },
+  { name: 'Big-leaf mahogany', scientific: 'Swietenia macrophylla' },
+  { name: 'West Indian mahogany', scientific: 'Swietenia mahagoni' },
+  { name: 'Pacific coast mahogany', scientific: 'Swietenia humilis' },
 ];
 
 function SpeciesScene() {
-  const listed = useAfter(1100);
-  const picked = useAfter(1900);
+  // The list appears as the fifth letter lands; the tick follows a second later.
+  const listed = useAfter(800);
+  const picked = useAfter(1800);
   return (
     <>
       <StatusSpacer />
-      <AppHeader title="Species" />
+      <AppHeader title="Select Species" />
       <div className="flex-1 px-3 pt-3">
         <div className="mb-3 flex items-center gap-2 rounded-[10px] border border-tm-rule bg-white px-3 py-2 text-[12px] font-semibold text-tm-ink">
           <Search className="size-3.5 text-tm-muted" />
           <span>
-            <Typed text="Swietenia" delay={150} />
+            <Typed text="Mahog" speed={160} />
           </span>
           <motion.span
             className="-ml-1.5 h-3.5 w-px bg-tm-green"
@@ -684,20 +576,18 @@ function SpeciesScene() {
             transition={{ duration: 0.6, repeat: Infinity }}
           />
         </div>
-        <div className="mb-2 text-[9px] font-extrabold tracking-[1px] text-tm-muted uppercase">
-          From 60,000+ species
-        </div>
+        <div className="mb-2 text-[10px] font-bold text-tm-muted">From 60,000+ species</div>
         <div className="flex flex-col gap-1.5">
           {SPECIES.map((s, i) => {
-            const selected = picked && i === 0;
+            const selected = i === 0;
             return (
               <motion.div
                 key={s.name}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: listed ? 1 : 0, y: listed ? 0 : 6 }}
-                transition={{ delay: i * 0.08 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: listed ? 1 : 0 }}
+                transition={{ delay: i * 0.12, duration: 0.3 }}
                 className={cn(
-                  'flex items-center gap-2.5 rounded-[10px] border px-2.5 py-2 transition-colors',
+                  'flex items-center gap-2.5 rounded-[10px] border px-2.5 py-2',
                   selected ? 'border-tm-green bg-tm-edge' : 'border-tm-line bg-white',
                 )}
               >
@@ -705,10 +595,10 @@ function SpeciesScene() {
                   <TreePine className="size-3.5 text-tm-green" />
                 </span>
                 <div className="flex-1">
-                  <div className="text-[11px] font-extrabold text-tm-ink italic">{s.name}</div>
-                  <div className="text-[9.5px] font-semibold text-tm-muted">{s.local}</div>
+                  <div className="text-[11px] font-extrabold text-tm-ink">{s.name}</div>
+                  <div className="text-[9.5px] font-semibold text-tm-muted italic">{s.scientific}</div>
                 </div>
-                {selected && (
+                {selected && picked && (
                   <motion.span
                     initial={{ scale: 0 }}
                     animate={{ scale: 1 }}
@@ -722,7 +612,7 @@ function SpeciesScene() {
           })}
         </div>
       </div>
-      <PrimaryButton label="Continue" pressAt={2500} />
+      <PrimaryButton label="Continue" pressAt={2900} />
     </>
   );
 }
@@ -805,8 +695,8 @@ function MeasureScene() {
         <div className="mb-3 flex items-center gap-2.5 rounded-[10px] bg-tm-edge px-2.5 py-2">
           <Photo src={PHOTOS.mahogany} className="size-8 rounded-[6px] bg-tm-body" />
           <div>
-            <div className="text-[11px] font-extrabold text-tm-ink italic">Swietenia macrophylla</div>
-            <div className="text-[9.5px] font-semibold text-tm-muted">Single tree · GPS locked</div>
+            <div className="text-[11px] font-extrabold text-tm-ink">Big-leaf mahogany</div>
+            <div className="text-[9.5px] font-semibold text-tm-muted">Single tree</div>
           </div>
         </div>
         <Field label="Height" value="0.6" unit="m" delay={300} />
@@ -814,7 +704,7 @@ function MeasureScene() {
         <Toast
           show={saved}
           icon={<CloudOff className="size-3.5 shrink-0 text-tm-lime" />}
-          text="Saved on this phone. Syncs later."
+          text="Tree saved. Uploads on the next sync."
         />
       </div>
       <PrimaryButton label="Save tree" pressAt={1800} />
@@ -828,9 +718,9 @@ function MeasureScene() {
 
 /** Real records from the Yucatán project, each with the photo taken in the field. */
 const SYNC_ROWS = [
-  { photo: PHOTOS.mahogany, name: 'Swietenia macrophylla', meta: 'Single tree · 0.6 m' },
-  { photo: PHOTOS.ramon, name: 'Brosimum alicastrum', meta: 'Single tree · 0.3 m' },
-  { photo: PHOTOS.trumpet, name: 'Handroanthus chrysanthus', meta: 'Single tree · 0.4 m' },
+  { photo: PHOTOS.mahogany, name: 'Big-leaf mahogany', scientific: 'Swietenia macrophylla', meta: 'Single tree · 0.6 m' },
+  { photo: PHOTOS.ramon, name: 'Maya nut', scientific: 'Brosimum alicastrum', meta: 'Single tree · 0.3 m' },
+  { photo: PHOTOS.trumpet, name: 'Golden trumpet tree', scientific: 'Handroanthus chrysanthus', meta: 'Single tree · 0.4 m' },
 ];
 
 function SyncRow({ row, doneAt }: { row: (typeof SYNC_ROWS)[number]; doneAt: number }) {
@@ -839,8 +729,9 @@ function SyncRow({ row, doneAt }: { row: (typeof SYNC_ROWS)[number]; doneAt: num
     <div className="flex items-center gap-2.5 rounded-[10px] border border-tm-line bg-white px-2.5 py-2">
       <Photo src={row.photo} className="size-9 shrink-0 rounded-[6px] bg-tm-edge" />
       <div className="min-w-0 flex-1">
-        <div className="text-[10.5px] leading-tight font-extrabold text-tm-ink italic">{row.name}</div>
-        <div className="text-[9.5px] font-semibold text-tm-muted">{row.meta}</div>
+        <div className="text-[10.5px] leading-tight font-extrabold text-tm-ink">{row.name}</div>
+        <div className="text-[9px] leading-tight font-semibold text-tm-muted italic">{row.scientific}</div>
+        <div className="text-[9px] font-semibold text-tm-muted">{row.meta}</div>
       </div>
       <span
         className={cn(
@@ -892,8 +783,8 @@ function ReminderScene() {
   const show = useAfter(500);
   return (
     <div className="relative flex flex-1 flex-col">
-      {/* Wallpaper: a real restoration field, darkened so the clock reads */}
-      <Photo src={PHOTOS.field} className="absolute inset-0 h-full w-full bg-tm-green" />
+      {/* Wallpaper: a real forest from above, darkened so the clock reads */}
+      <Photo src={PHOTOS.forest} className="absolute inset-0 h-full w-full bg-tm-green" />
       <div className="absolute inset-0 bg-black/35" />
       <StatusSpacer />
       <div className="relative mt-6 text-center text-white">
@@ -971,7 +862,6 @@ function PlotView({ src }: { src: string }) {
     const timers = PLOT_TREES.map((_, i) => setTimeout(() => setChecked(i + 1), PLOT_CHECKS_AT + i * 280));
     return () => timers.forEach(clearTimeout);
   }, [reduce]);
-  const all = checked === PLOT_TREES.length;
   const alive = PLOT_TREES.slice(0, checked).filter(t => t.alive).length;
   const dead = checked - alive;
 
@@ -1055,7 +945,7 @@ function PlotView({ src }: { src: string }) {
           <EsriCredit />
         </div>
 
-        <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">
+        <div className="mt-3 grid grid-cols-2 gap-1.5 text-center">
           <div className="rounded-[10px] bg-tm-edge py-2">
             <div className="text-[15px] font-extrabold text-tm-green">{alive}</div>
             <div className="text-[9px] font-bold text-tm-muted">Alive</div>
@@ -1063,12 +953,6 @@ function PlotView({ src }: { src: string }) {
           <div className="rounded-[10px] bg-[#FBDDDD] py-2">
             <div className="text-[15px] font-extrabold text-[#EB5757]">{dead}</div>
             <div className="text-[9px] font-bold text-tm-muted">Dead</div>
-          </div>
-          <div className={cn('rounded-[10px] py-2 transition-colors', all ? 'bg-tm-green' : 'bg-tm-line')}>
-            <div className={cn('text-[15px] font-extrabold', all ? 'text-white' : 'text-tm-muted')}>
-              {all ? `${Math.round((alive / PLOT_TREES.length) * 100)}%` : '-'}
-            </div>
-            <div className={cn('text-[9px] font-bold', all ? 'text-white/80' : 'text-tm-muted')}>Survival</div>
           </div>
         </div>
       </div>
@@ -1115,7 +999,7 @@ const MAP_CAMERA: CameraMove = {
   duration: 4400,
 };
 
-/** Planting points inside the sites; the first is the mahogany from step 1. */
+/** Planting points inside the sites; examples, not records. */
 const SITE_POINTS = [
   [446, 43],
   [505, 100],
@@ -1188,37 +1072,54 @@ function MapView({ src }: { src: string }) {
   );
 }
 
-const QUARTERS = [62, 74, 81, 87];
+/** `bar` is the height in percent of the chart, in step with `metres`. */
+const VISITS = [
+  { metres: '0.6 m', bar: 22 },
+  { metres: '1.1 m', bar: 40 },
+  { metres: '1.7 m', bar: 62 },
+  { metres: '2.4 m', bar: 88 },
+];
 
-function StatsScene() {
+function GrowthScene() {
+  const reduce = useReducedMotion();
   return (
     <div className="flex h-full flex-col">
-      <div className="mb-2 text-[12px] font-extrabold text-tm-ink">Survival and growth</div>
+      <div className="mb-2 text-[12px] font-extrabold text-tm-ink">Growth over time</div>
       <div className="mb-3 grid grid-cols-3 gap-2">
         {[
-          { label: 'Trees', value: 12480, suffix: '' },
-          { label: 'Survival', value: 87, suffix: '%' },
-          { label: 'Species', value: 34, suffix: '' },
+          { label: 'Trees', value: 12480 },
+          { label: 'Plots', value: 14 },
+          { label: 'Species', value: 34 },
         ].map((s, i) => (
           <div key={s.label} className="rounded-[8px] border border-tm-line bg-white px-2.5 py-2">
             <div className="text-[9px] font-bold text-tm-muted">{s.label}</div>
             <div className="text-[15px] font-extrabold text-tm-ink">
-              <CountUp value={s.value} suffix={s.suffix} delay={200 + i * 150} />
+              <CountUp value={s.value} delay={200 + i * 150} />
             </div>
           </div>
         ))}
       </div>
       <div className="flex flex-1 flex-col rounded-[8px] border border-tm-line bg-white p-2.5">
-        <div className="mb-2 text-[9px] font-bold text-tm-muted">Survival rate by visit</div>
-        <div className="flex flex-1 items-end gap-2.5">
-          {QUARTERS.map((v, i) => (
-            <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-              <motion.div
-                className={cn('w-full rounded-t-[4px]', i === QUARTERS.length - 1 ? 'bg-tm-green' : 'bg-tm-lime')}
-                initial={{ height: 0 }}
-                animate={{ height: `${v}%` }}
-                transition={{ delay: 0.6 + i * 0.15, duration: 0.6, ease: 'easeOut' }}
-              />
+        <div className="mb-2 text-[9px] font-bold text-tm-muted">Mean height by visit</div>
+        <div className="flex flex-1 gap-2.5">
+          {VISITS.map((v, i) => (
+            <div key={v.metres} className="flex flex-1 flex-col items-center gap-1">
+              {/* The bar gets its own box, so the labels cannot squash the tallest one. */}
+              <div className="relative w-full flex-1">
+                <motion.div
+                  className={cn(
+                    'absolute inset-x-0 bottom-0 rounded-t-[4px]',
+                    i === VISITS.length - 1 ? 'bg-tm-green' : 'bg-tm-lime',
+                  )}
+                  initial={reduce ? false : { height: '0%' }}
+                  animate={{ height: `${v.bar}%` }}
+                  transition={{ delay: 0.1, duration: 0.8, ease: 'easeOut' }}
+                >
+                  <span className="absolute inset-x-0 bottom-full mb-0.5 text-center text-[8.5px] leading-none font-extrabold text-tm-ink">
+                    {v.metres}
+                  </span>
+                </motion.div>
+              </div>
               <span className="text-[8.5px] font-bold text-tm-muted">Visit {i + 1}</span>
             </div>
           ))}
@@ -1284,6 +1185,33 @@ function ExportScene() {
   );
 }
 
+/**
+ * Comes in under the dashboard window once the file is down. It hangs below
+ * the window rather than sharing its row, so the window does not jump.
+ */
+function OtherTools() {
+  const show = useAfter(2500);
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: show ? 1 : 0, y: show ? 0 : 12 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.4 }}
+      className="absolute inset-x-0 top-full mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-[10px] border border-tm-line bg-white px-3 py-[7px]"
+    >
+      <span className="text-[11px] font-extrabold whitespace-nowrap text-tm-ink">Take your data to other tools</span>
+      <span className="flex items-center gap-3.5">
+        <NextImage src={esriLogo} alt="" className="h-[15px] w-auto" />
+        <span className="flex items-center gap-1">
+          <NextImage src={arcgisLogo} alt="" className="h-[15px] w-auto" />
+          <span className="text-[11px] font-bold text-tm-ink">ArcGIS</span>
+        </span>
+        <NextImage src={qgisLogo} alt="" className="h-4 w-auto" />
+      </span>
+    </motion.div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Devices                                                             */
 /* ------------------------------------------------------------------ */
@@ -1300,7 +1228,7 @@ const PHONE_SCENES: Partial<Record<SceneId, () => React.JSX.Element>> = {
 
 const BROWSER_SCENES: Partial<Record<SceneId, () => React.JSX.Element>> = {
   map: MapScene,
-  stats: StatsScene,
+  growth: GrowthScene,
   export: ExportScene,
 };
 
@@ -1346,42 +1274,45 @@ function Phone({ sceneId }: { sceneId: SceneId }) {
 }
 
 const DASH_NAV = ['Overview', 'Interventions', 'Monitoring Plots', 'Species', 'Exports'];
-const NAV_FOR: Partial<Record<SceneId, string>> = { map: 'Overview', stats: 'Monitoring Plots', export: 'Exports' };
+const NAV_FOR: Partial<Record<SceneId, string>> = { map: 'Overview', growth: 'Monitoring Plots', export: 'Exports' };
 
 function Browser({ sceneId }: { sceneId: SceneId }) {
   const Scene = BROWSER_SCENES[sceneId];
   return (
-    <div className="w-full max-w-[460px] overflow-hidden rounded-[12px] border border-tm-rule bg-white shadow-[0_24px_60px_rgba(0,60,30,.18)]">
-      <div className="flex h-8 items-center gap-1.5 border-b border-tm-line bg-tm-cream px-3">
-        <span className="size-2 rounded-full bg-tm-rule" />
-        <span className="size-2 rounded-full bg-tm-rule" />
-        <span className="size-2 rounded-full bg-tm-rule" />
-        <span className="ml-3 rounded-[6px] bg-white px-3 py-0.5 text-[9.5px] font-bold text-tm-muted">
-          TreeMapper dashboard
-        </span>
-      </div>
-      <div className="flex h-[300px]">
-        <div className="hidden w-[118px] shrink-0 flex-col gap-0.5 border-r border-tm-line p-2 sm:flex">
-          {DASH_NAV.map(item => (
-            <span
-              key={item}
-              className={cn(
-                'rounded-[6px] px-2 py-1.5 text-[10px] font-bold transition-colors',
-                NAV_FOR[sceneId] === item ? 'bg-tm-edge text-tm-green' : 'text-tm-muted',
-              )}
-            >
-              {item}
-            </span>
-          ))}
+    <div className="relative w-full max-w-[460px]">
+      <div className="overflow-hidden rounded-[12px] border border-tm-rule bg-white shadow-[0_24px_60px_rgba(0,60,30,.18)]">
+        <div className="flex h-8 items-center gap-1.5 border-b border-tm-line bg-tm-cream px-3">
+          <span className="size-2 rounded-full bg-tm-rule" />
+          <span className="size-2 rounded-full bg-tm-rule" />
+          <span className="size-2 rounded-full bg-tm-rule" />
+          <span className="ml-3 rounded-[6px] bg-white px-3 py-0.5 text-[9.5px] font-bold text-tm-muted">
+            TreeMapper dashboard
+          </span>
         </div>
-        <div className="relative flex-1 overflow-hidden p-3">
-          <AnimatePresence initial={false}>
-            <motion.div key={sceneId} className="absolute inset-3" {...sceneFade}>
-              {Scene && <Scene />}
-            </motion.div>
-          </AnimatePresence>
+        <div className="flex h-[300px]">
+          <div className="hidden w-[118px] shrink-0 flex-col gap-0.5 border-r border-tm-line p-2 sm:flex">
+            {DASH_NAV.map(item => (
+              <span
+                key={item}
+                className={cn(
+                  'rounded-[6px] px-2 py-1.5 text-[10px] font-bold transition-colors',
+                  NAV_FOR[sceneId] === item ? 'bg-tm-edge text-tm-green' : 'text-tm-muted',
+                )}
+              >
+                {item}
+              </span>
+            ))}
+          </div>
+          <div className="relative flex-1 overflow-hidden p-3">
+            <AnimatePresence initial={false}>
+              <motion.div key={sceneId} className="absolute inset-3" {...sceneFade}>
+                {Scene && <Scene />}
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </div>
       </div>
+      <AnimatePresence>{sceneId === 'export' && <OtherTools />}</AnimatePresence>
     </div>
   );
 }
@@ -1427,7 +1358,7 @@ export function AppWalkthrough() {
     Object.values(PHOTOS).forEach(src => {
       new Image().src = src;
     });
-    [GPS_MAP.src, SAT_PLOT, SAT_SITES].forEach(loadMap);
+    [GPS_MAP, SAT_PLOT, SAT_SITES].forEach(loadMap);
   }, [nearView]);
 
   useEffect(() => {
@@ -1512,17 +1443,13 @@ export function AppWalkthrough() {
                                 onClick={() => jump(firstSceneOf(i) + j)}
                                 className={cn(
                                   'flex items-center gap-2 text-[13px] transition-colors',
-                                  at ? 'font-extrabold text-tm-ink' : past ? 'text-tm-body' : 'text-tm-muted',
+                                  at ? 'font-extrabold text-tm-ink' : past ? 'text-tm-ink' : 'text-tm-muted',
                                 )}
                               >
                                 <span
                                   className={cn(
                                     'flex size-4 items-center justify-center rounded-full border transition-colors',
-                                    at
-                                      ? 'border-tm-green bg-tm-green'
-                                      : past
-                                        ? 'border-tm-lime bg-tm-lime'
-                                        : 'border-tm-rule bg-white',
+                                    at || past ? 'border-tm-green bg-tm-green' : 'border-tm-rule bg-white',
                                   )}
                                 >
                                   {past && <Check className="size-2.5 text-white" strokeWidth={4} />}

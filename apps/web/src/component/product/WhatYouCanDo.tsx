@@ -59,7 +59,7 @@ export function WhatYouCanDo() {
         <SectionTitle className="mb-3.5">How does TreeMapper turn every planted tree into proof?</SectionTitle>
         <SectionLead>
           Map each tree in the field, even with no signal. Come back when TreeMapper reminds you to measure it again.
-          Every visit adds up to survival rates, maps and reports you can share with funders.
+          Every visit adds up to maps and reports you can share with funders.
         </SectionLead>
       </div>
 
