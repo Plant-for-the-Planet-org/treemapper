@@ -9,7 +9,7 @@ import {
   CheckSquare, FileText, BarChart2, Trophy, Settings, Building,
   ChevronDown, ChevronRight, Plus,
   UserCog, SlidersHorizontal, UserCheck, LogOut, Grid2x2, Smartphone,
-  Link2, History, Route
+  Link2, History, Route, BookOpen
 } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -32,6 +32,10 @@ import {
 import { subpageFromPath, projectHref } from '@/lib/projectRoutes'
 import { logout } from '@/lib/logout'
 import { canWriteToProject, isProjectAdmin } from '@/lib/projectAccess'
+import { track } from '@/lib/analytics/client'
+
+// The same documentation site the login and product pages link to.
+const DOCS_URL = 'https://docs.treemapper.app/en'
 
 interface SidebarProps {
   createNewProject: () => void
@@ -405,6 +409,26 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
             </SidebarMenu>
           </SidebarGroup>
         ))}
+
+        {/* Help: for every role, so anyone can open the docs at any time. */}
+        <SidebarGroup className="mt-auto">
+          <SidebarGroupLabel>Help</SidebarGroupLabel>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild tooltip="Documentation">
+                <a
+                  href={DOCS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => track('docs_clicked', { source: 'sidebar' })}
+                >
+                  <BookOpen />
+                  <span>Documentation</span>
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
       </SidebarContent>
 
       {/* User Profile */}

@@ -7,8 +7,48 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { BlockList, isIP } from 'node:net';
 import { CacheService } from 'src/cache/cache.service';
 import { resolveClientIp } from '../utils/client-ip';
+
+// PUBLIC_API_BLOCKED_IPS: comma-separated IPs or CIDR ranges refused outright
+// (403) on every route. It is the lever for a caller that keeps polling at the
+// rate limit's edge, when there is no WAF to block it at. main.ts applies it in
+// an onRequest hook, before the request logger, so a refused request writes no
+// log line. Read once at startup, so changing it needs a restart (a Heroku
+// config change restarts the dyno by itself). Bad entries are skipped and
+// logged, never fatal.
+export function parseBlockedIps(raw: string | undefined): { list: BlockList; count: number; invalid: string[] } {
+  const list = new BlockList();
+  const invalid: string[] = [];
+  let count = 0;
+  for (const entry of (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const [addr, bits] = entry.split('/');
+    const family = isIP(addr);
+    if (!family) {
+      invalid.push(entry);
+      continue;
+    }
+    const type = family === 6 ? 'ipv6' : 'ipv4';
+    if (bits === undefined) {
+      list.addAddress(addr, type);
+    } else {
+      const prefix = Number(bits);
+      if (!Number.isInteger(prefix) || prefix < 0 || prefix > (family === 6 ? 128 : 32)) {
+        invalid.push(entry);
+        continue;
+      }
+      list.addSubnet(addr, prefix, type);
+    }
+    count++;
+  }
+  return { list, count, invalid };
+}
+
+export function isBlockedIp(list: BlockList, ip: string): boolean {
+  const family = isIP(ip);
+  return family ? list.check(ip, family === 6 ? 'ipv6' : 'ipv4') : false;
+}
 
 // Reusable per-IP rate limiter for PUBLIC (unauthenticated) endpoints. Mirrors
 // the pattern in analytics/guards/analytics-rate-limit.guard.ts and reuses the

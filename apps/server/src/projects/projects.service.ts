@@ -354,6 +354,47 @@ export class ProjectsService {
   }
 
 
+  /** See ProjectsController.getProjectAccess. Same fields as a list entry. */
+  async getProjectAccessSummary(membership: ProjectGuardResponse) {
+    const [row] = await this.drizzleService.db
+      .select({
+        project: {
+          uid: project.uid,
+          slug: project.slug,
+          name: project.name,
+          type: project.type,
+          target: project.target,
+          description: project.description,
+          createdAt: project.createdAt,
+          updatedAt: project.updatedAt,
+          location: project.originalGeometry,
+        },
+        workspace: {
+          uid: workspace.uid,
+          name: workspace.name,
+          slug: workspace.slug,
+          type: workspace.type,
+        },
+      })
+      .from(project)
+      .innerJoin(workspace, eq(project.workspaceId, workspace.id))
+      .where(and(eq(project.id, membership.projectId), isNull(project.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundException('Project not found');
+    return {
+      message: 'Project access fetched successfully',
+      statusCode: 200,
+      error: null,
+      data: {
+        ...row.project,
+        workspace: row.workspace,
+        userRole: membership.role,
+        viaWorkspaceAdmin: membership.viaWorkspaceAdmin === true,
+      },
+      code: 'project_access_fetched',
+    };
+  }
+
   async findProjectsAndWorkspace(userData: User) {
     try {
       const projectsResult = await this.drizzleService.db

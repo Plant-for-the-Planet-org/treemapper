@@ -29,6 +29,7 @@ import { FormsModule } from './forms/forms.module';
 import { DevicesModule } from './devices/devices.module';
 import { TreeMatchModule } from './treematch/treematch.module';
 import { LandmarksModule } from './landmarks/landmarks.module';
+import { AdminNotificationsModule } from './admin-notifications/admin-notifications.module';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { LandmarksModule } from './landmarks/landmarks.module';
     DevicesModule,
     TreeMatchModule,
     LandmarksModule,
+    AdminNotificationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -10,6 +10,8 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { StartupService } from './startup/startup.service';
+import { isBlockedIp, parseBlockedIps } from './common/guards/ip-rate-limit.guard';
+import { resolveClientIp } from './common/utils/client-ip';
 
 // Node 22 exits the process on an unhandled promise rejection. On a single
 // dyno that turns one forgotten `.catch` anywhere in the codebase into an
@@ -61,6 +63,31 @@ async function bootstrap() {
           }
         });
       }
+    }
+
+    // PUBLIC_API_BLOCKED_IPS: refused here, before the request logger below,
+    // and silently. A blocked caller usually keeps retrying about once a
+    // second, and logging each refusal (request line, filter warning) filled
+    // the log plan in a day. One summary line every 5 minutes instead.
+    const blocked = parseBlockedIps(process.env.PUBLIC_API_BLOCKED_IPS);
+    if (blocked.invalid.length) {
+      logger.warn(`Ignoring invalid PUBLIC_API_BLOCKED_IPS entries: ${blocked.invalid.join(', ')}`);
+    }
+    if (blocked.count) {
+      logger.log(`Blocking ${blocked.count} IP entr${blocked.count === 1 ? 'y' : 'ies'}`);
+      let refused = 0;
+      setInterval(() => {
+        if (!refused) return;
+        logger.warn(`Refused ${refused} requests from blocked addresses in the last 5 minutes`);
+        refused = 0;
+      }, 5 * 60_000).unref();
+      app.getHttpAdapter().getInstance().addHook('onRequest', async (request, reply) => {
+        if (!isBlockedIp(blocked.list, resolveClientIp(request))) return;
+        refused++;
+        return reply.code(403).send({
+          statusCode: 403, message: 'Access from this address is blocked.', error: null, data: null, code: 'forbidden',
+        });
+      });
     }
 
     app.getHttpAdapter().getInstance().addHook('onRequest', async (request, reply) => {

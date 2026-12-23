@@ -1767,3 +1767,13 @@ export const getPublicPagePhotos = async (
   const result = await fetchGetCall(uri, token);
   return result;
 };
+
+/**
+ * One project the caller can open but that is not in their project list (a
+ * workspace owner/admin opening a project of their workspace). Same fields as
+ * a list entry, plus `userRole` as the server's guard resolved it.
+ */
+export const getProjectAccess = async (token: string, projectUid: string) => {
+  const uri = `${getUrlApi.projectAccess}/${encodeURIComponent(projectUid)}/access`
+  return fetchGetCall(uri, token)
+}

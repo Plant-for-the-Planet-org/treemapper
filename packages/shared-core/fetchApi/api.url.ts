@@ -78,6 +78,7 @@ export const postUrlApi = {
 
 export const getUrlApi = {
   health: `${baseUrl}/health`,
+  projectAccess: `${baseUrl}/projects`,
   getProjectImages: `${baseUrl}/projects`,
   me: `${baseUrl}/users/me`,
   checkMigration: `${baseUrl}/migration/check`,
