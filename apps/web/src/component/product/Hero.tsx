@@ -35,9 +35,6 @@ export function Hero({ onOpenDashboard }: { onOpenDashboard: () => void }) {
   return (
     <div id="top" className="relative lg:min-h-[600px] overflow-hidden bg-tm-cream">
       <div className="relative z-[2] max-w-[560px] px-5 py-16 sm:px-8 md:px-14 lg:pt-[88px] lg:pb-20">
-        <div className="mb-3 text-[15px] font-extrabold tracking-[.2px] text-tm-green">
-          The open-source tree monitoring app
-        </div>
         <h1 className="mb-[18px] text-pretty text-4xl leading-[1.02] font-extrabold tracking-[-1.2px] text-tm-ink sm:text-5xl lg:text-[60px] lg:tracking-[-1.8px]">
           Monitor, track and register trees.
         </h1>

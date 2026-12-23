@@ -59,7 +59,7 @@ function Stat({ value, plus, label, start }: (typeof STATS)[number] & { start: b
         {fmt.format(shown)}
         {plus && '+'}
       </div>
-      <div className="mt-2 text-[13px] leading-snug text-tm-canopy/85 sm:text-[15px]">
+      <div className="mt-2 text-[13px] leading-snug text-tm-canopy sm:text-[15px]">
         <span className="sr-only">
           {fmt.format(value)}
           {plus && '+'}{' '}
@@ -85,7 +85,7 @@ function StoryCard({ story, position }: { story: ProjectStory; position: string 
       />
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-[linear-gradient(180deg,transparent_32%,rgba(0,51,51,.72)_66%,rgba(0,51,51,.95)_100%)]"
+        className="absolute inset-0 bg-[linear-gradient(180deg,transparent_32%,rgba(0,61,36,.72)_66%,rgba(0,61,36,.95)_100%)]"
       />
       <div className="relative p-5 sm:p-6">
         <div className="mb-1.5 text-[13px] font-bold text-tm-canopy">
@@ -101,7 +101,7 @@ function StoryCard({ story, position }: { story: ProjectStory; position: string 
 }
 
 const arrowButton =
-  'flex size-10 items-center justify-center rounded-full bg-white text-tm-deep transition-colors hover:bg-tm-canopy disabled:pointer-events-none disabled:opacity-40';
+  'flex size-10 items-center justify-center rounded-full bg-white text-tm-green transition-colors hover:bg-tm-canopy disabled:pointer-events-none disabled:opacity-40';
 
 const AUTOPLAY_MS = 5000;
 
@@ -248,7 +248,7 @@ export function PlatformStats() {
     <section
       ref={ref}
       aria-label="TreeMapper in numbers"
-      className="bg-tm-deep px-5 py-12 sm:px-8 md:px-14 md:py-16"
+      className="bg-tm-green px-5 py-12 sm:px-8 md:px-14 md:py-16"
     >
       <div className="mx-auto grid max-w-[1168px] gap-9 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-14">
         <div>

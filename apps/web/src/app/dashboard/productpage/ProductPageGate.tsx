@@ -1,10 +1,9 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Lock } from 'lucide-react';
 
-import ProductPage from '@/component/product/ProductPage';
 import { productFont } from '@/component/product/font';
 import { ctaPrimary, ctaSecondary } from '@/component/product/primitives';
 import Spinner from '@/component/Spinner';
@@ -14,27 +13,27 @@ import { logout } from '@/lib/logout';
 import { cn } from '@/lib/utils';
 
 /**
- * Team-only gate around the product page POC.
+ * Team-only gate around the product page POC and its feature pages.
  *
  * Not a security boundary: the product page is static marketing markup that
  * ships in the public JS bundle either way, and the email comes off an
  * unverified client-side token read. It exists so the team can review the page
  * on a real URL without it reading as live to anyone who wanders in.
  */
-const PREVIEW_PATH = '/dashboard/productpage';
 const ALLOWED_EMAIL_DOMAIN = '@plant-for-the-planet.org';
 
-export default function ProductPagePreview() {
+export default function ProductPageGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { accessToken, tokenLoading } = useAccessToken();
 
   // Same bounce the dashboard layout does, so an anonymous visitor signs in and
   // lands back here (/dashboard/* is an allowed returnTo root).
   useEffect(() => {
     if (!tokenLoading && !accessToken) {
-      router.replace(`/login?returnTo=${encodeURIComponent(PREVIEW_PATH)}`);
+      router.replace(`/login?returnTo=${encodeURIComponent(pathname)}`);
     }
-  }, [accessToken, tokenLoading, router]);
+  }, [accessToken, tokenLoading, router, pathname]);
 
   if (tokenLoading || !accessToken) {
     return (
@@ -50,7 +49,7 @@ export default function ProductPagePreview() {
     return <RestrictedAccess email={email} accessToken={accessToken} />;
   }
 
-  return <ProductPage />;
+  return children;
 }
 
 function RestrictedAccess({ email, accessToken }: { email?: string; accessToken: string }) {

@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { Menu } from 'lucide-react';
 import tmLogo from '@/assets/tmlogo.png';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -39,23 +40,28 @@ export function SiteNav({
   isAuthenticated,
   onSignIn,
   onOpenDashboard,
+  homePath = '',
 }: {
   isAuthenticated: boolean;
   onSignIn: () => void;
   onOpenDashboard: () => void;
+  /** Path of the product page when the nav is shown on another page. */
+  homePath?: string;
 }) {
+  const toHref = (href: string) => (href.startsWith('#') ? `${homePath}${href}` : href);
+
   return (
     <nav className="relative z-20 flex h-[76px] items-center justify-between border-b border-tm-line bg-white px-5 sm:px-8 md:px-10">
       <div className="flex items-center gap-6">
-        <a href="#top" className="flex items-center gap-[11px]">
+        <Link href={toHref('#top')} className="flex items-center gap-[11px]">
           <Image src={tmLogo} alt="TreeMapper logo" width={32} height={32} className="rounded-[7px]" priority />
           <span className="text-xl font-extrabold tracking-[-.3px] text-tm-ink">TreeMapper</span>
-        </a>
+        </Link>
         <div className="hidden items-center gap-6 text-[13px] font-bold text-tm-body lg:flex">
           {NAV_LINKS.map(link => (
-            <a key={link.label} href={link.href} className="transition-colors hover:text-tm-green">
+            <Link key={link.label} href={toHref(link.href)} className="transition-colors hover:text-tm-green">
               {link.label}
-            </a>
+            </Link>
           ))}
         </div>
       </div>
@@ -106,13 +112,13 @@ export function SiteNav({
             </SheetHeader>
             <div className="flex flex-col gap-1 px-4">
               {NAV_LINKS.map(link => (
-                <a
+                <Link
                   key={link.label}
-                  href={link.href}
+                  href={toHref(link.href)}
                   className="rounded-[8px] px-3 py-3 text-[15px] font-bold text-tm-body hover:bg-tm-mist hover:text-tm-green"
                 >
                   {link.label}
-                </a>
+                </Link>
               ))}
               {!isAuthenticated && (
                 <button
