@@ -25,7 +25,7 @@ import { RootState } from 'src/store'
 import { SCALE_26, SCALE_36 } from 'src/utils/constants/spacing'
 import { AvoidSoftInput, AvoidSoftInputView } from 'react-native-avoid-softinput'
 import { DBHInMeter, meterToFoot, nonISUCountries } from 'src/utils/constants/appConstant'
-import { convertMeasurements, getConvertedDiameter, getConvertedHeight } from 'src/utils/constants/measurements'
+import { convertMeasurements, getConvertedHeight, sizeToStore } from 'src/utils/constants/measurements'
 import i18next from 'i18next'
 import { measurementValidation } from 'src/utils/constants/measurementValidation'
 import AlertModal from 'src/components/common/AlertModal'
@@ -79,8 +79,9 @@ const REMEASURE_RANGE_M = 20
 
 const TreeRemeasurementView = () => {
     const [treeDetails, setTreeDetails] = useState<SampleTree | null>(null)
-    const [height, setHeight] = useState('')
-    const [width, setWidth] = useState('')
+    // What the person typed, in their own unit. Null until they touch the field.
+    const [height, setHeight] = useState<string | null>(null)
+    const [width, setWidth] = useState<string | null>(null)
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
     const dispatch = useDispatch()
     const { addPlantHistory, checkAndUpdatePlantHistory, EditHistory } = useInterventionManagement()
@@ -101,9 +102,6 @@ const TreeRemeasurementView = () => {
     const [heightErrorMessage, setHeightErrorMessage] = useState('')
     const [showOptimalAlert, setShowOptimalAlert] = useState(false)
     const [widthErrorMessage, setWidthErrorMessage] = useState('')
-    const [diameterLabel, setDiameterLabel] = useState<string>(
-        i18next.t('label.measurement_basal_diameter'),
-    );
     const Country = useSelector((state: RootState) => state.userState.country)
     const isNonISUCountry = nonISUCountries.includes(Country)
     const [showSkipModal, setShowSkipModal] = useState(false)
@@ -171,8 +169,6 @@ const TreeRemeasurementView = () => {
 
     const handleSkip = async () => {
         setShowSkipModal(false)
-        const updatedHeight = height.replace(/,/g, '.');
-        const updatedWidth = width.replace(/,/g, '.');
         const { lat, long } = getUserLocation()
         // Weak or stale GPS cannot confirm proximity, so it must not read as "yes".
         const skipProximity = checkProximity()
@@ -183,14 +179,8 @@ const TreeRemeasurementView = () => {
             eventDate: Date.now(),
             imageUrl: imageUri,
             cdnImageUrl: '',
-            diameter: isAlive ? getConvertedDiameter(
-                updatedWidth,
-                isNonISUCountry,
-            ) : treeDetails.specie_diameter,
-            height: isAlive ? getConvertedHeight(
-                updatedHeight,
-                isNonISUCountry,
-            ) : treeDetails.specie_height,
+            diameter: treeDetails.specie_diameter,
+            height: treeDetails.specie_height,
             appMetadata: '',
             status: isAlive ? '' : 'dead',
             statusReason: type.value,
@@ -236,17 +226,9 @@ const TreeRemeasurementView = () => {
         setHeightErrorMessage('');
         const regex = /^(?!0*(\.0+)?$)(\d+(\.\d+)?|\.\d+)$/;
         const updatedHeight = text.replace(/,/g, '.');
-        const isValid = regex.test(updatedHeight)
+        setHeight(updatedHeight);
         // Ensure there is at most one decimal point
-        if (isValid) {
-            setHeight(text);
-            const convertedHeight = height ? getConvertedHeight(updatedHeight, isNonISUCountry) : 0;
-            if (convertedHeight < DBHInMeter) {
-                setDiameterLabel(i18next.t('label.measurement_basal_diameter'));
-            } else {
-                setDiameterLabel(i18next.t('label.measurement_DBH'));
-            }
-        } else {
+        if (!regex.test(updatedHeight)) {
             setHeightErrorMessage('Please provide the correct height.')
         }
     };
@@ -255,10 +237,8 @@ const TreeRemeasurementView = () => {
         setWidthErrorMessage('');
         const regex = /^(?!0*(\.0+)?$)(\d+(\.\d+)?|\.\d+)$/;
         const updatedWidth = text.replace(/,/g, '.');
-        const isValid = regex.test(updatedWidth)
-        if (isValid) {
-            setWidth(updatedWidth);
-        } else {
+        setWidth(updatedWidth);
+        if (!regex.test(updatedWidth)) {
             setWidthErrorMessage('Please provide the correct diameter.')
         }
         // Ensure there is at most one decimal point
@@ -277,6 +257,11 @@ const TreeRemeasurementView = () => {
 
 
 
+    // The stored size as the field shows it. Rounded, because the checks allow
+    // three decimals and a size measured in feet can have more in metres.
+    const shownSize = (stored: number, unit: 'm' | 'cm') =>
+        String(Math.round(Number(convertMeasurements(stored, unit, isNonISUCountry)) * 1000) / 1000)
+
     const validateData = () => {
         setLoading(true)
         if (!isAlive) {
@@ -288,10 +273,11 @@ const TreeRemeasurementView = () => {
             return
         }
 
-        const finalHeight = height || treeDetails.specie_height
-        const finalWidth = width || treeDetails.specie_diameter
-
-        const validationObject = measurementValidation(finalHeight, finalWidth, isNonISUCountry);
+        const validationObject = measurementValidation(
+            height ?? shownSize(treeDetails.specie_height, 'm'),
+            width ?? shownSize(treeDetails.specie_diameter, 'cm'),
+            isNonISUCountry,
+        );
         const { diameterErrorMessage, heightErrorMessage, isRatioCorrect } = validationObject;
         setHeightErrorMessage(heightErrorMessage)
         setWidthErrorMessage(diameterErrorMessage)
@@ -301,6 +287,8 @@ const TreeRemeasurementView = () => {
             } else {
                 setShowOptimalAlert(true);
             }
+        } else {
+            setLoading(false)
         }
     }
 
@@ -317,11 +305,6 @@ const TreeRemeasurementView = () => {
     }
 
     const submitHandler = async (gpsValidated?: boolean) => {
-        const updatedHeight = height.replace(/,/g, '.');
-        const updatedWidth = width.replace(/,/g, '.');
-
-        const finalHeight = updatedHeight || treeDetails.specie_height
-        const finalWidth = updatedWidth || treeDetails.specie_diameter
         const { lat, long } = getUserLocation()
         // Weak or stale GPS cannot confirm proximity, so it must not read as "yes".
         const submitProximity = checkProximity()
@@ -339,14 +322,12 @@ const TreeRemeasurementView = () => {
             eventDate: Date.now(),
             imageUrl: imageUri,
             cdnImageUrl: '',
-            diameter: isAlive ? getConvertedDiameter(
-                finalWidth,
-                isNonISUCountry,
-            ) : treeDetails.specie_diameter,
-            height: isAlive ? getConvertedHeight(
-                finalHeight,
-                isNonISUCountry,
-            ) : treeDetails.specie_height,
+            diameter: isAlive && width !== null
+                ? sizeToStore(width, treeDetails.specie_diameter, 'cm', isNonISUCountry)
+                : treeDetails.specie_diameter,
+            height: isAlive && height !== null
+                ? sizeToStore(height, treeDetails.specie_height, 'm', isNonISUCountry)
+                : treeDetails.specie_height,
             appMetadata: '',
             status: isAlive ? '' : 'dead',
             statusReason: type.value,
@@ -416,6 +397,9 @@ const TreeRemeasurementView = () => {
     }
 
     const imageURL = () => imageUri.length == 0 ? "Continue" : "Save"
+
+    const heightInMeter = height === null ? treeDetails.specie_height : getConvertedHeight(height, isNonISUCountry)
+    const diameterLabel = i18next.t(heightInMeter < DBHInMeter ? 'label.measurement_basal_diameter' : 'label.measurement_DBH')
 
     const acceptAccuracyAlert = () => {
         setShowAccuracyModal(false)
@@ -488,7 +472,7 @@ const TreeRemeasurementView = () => {
                                         height: isNonISUCountry
                                             ? Math.round(DBHInMeter * meterToFoot * 1000) / 1000
                                             : DBHInMeter,
-                                        unit: isNonISUCountry ? i18next.t('label.select_species_inches') : 'm',
+                                        unit: isNonISUCountry ? i18next.t('label.select_species_feet') : 'm',
                                     })}
                                 />
                                 <OutlinedTextInput
@@ -511,7 +495,7 @@ const TreeRemeasurementView = () => {
                                         placeholder={'Comments(Optional)'}
                                         changeHandler={setComment}
                                         keyboardType={'default'}
-                                        defaultValue={width}
+                                        defaultValue={comment}
                                         trailingText={''} errMsg={''} />
                                 </View></>
                         }

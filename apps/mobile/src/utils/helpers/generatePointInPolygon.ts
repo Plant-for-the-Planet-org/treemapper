@@ -43,7 +43,7 @@ export const getRandomPointInPolygon = (polygon) => {
     const randomLat = bounds.minLat + Math.random() * (bounds.maxLat - bounds.minLat);
     
     if (isPointInPolygon([randomLon, randomLat], polygon)) {
-      return [randomLon, randomLat, 0];  // Adding 0 for elevation to match input format
+      return [randomLon, randomLat];
     }
     
     attempts++;
@@ -52,7 +52,6 @@ export const getRandomPointInPolygon = (polygon) => {
   // If we couldn't find a point after max attempts, return center of bounding box
   return [
     (bounds.minLon + bounds.maxLon) / 2,
-    (bounds.minLat + bounds.maxLat) / 2,
-    0
+    (bounds.minLat + bounds.maxLat) / 2
   ];
 };

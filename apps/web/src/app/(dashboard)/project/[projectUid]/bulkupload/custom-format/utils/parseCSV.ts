@@ -1,4 +1,5 @@
 import { readTable } from '@/utils/spreadsheet';
+import { newRowId, plainNumber, treeCount } from '../../utils/bulkRows';
 import { Intervention, Species, ValidationResult } from '../types';
 
 export interface FieldMapping {
@@ -34,6 +35,16 @@ export function validateIntervention(plantDate: string, species: Species[]): Val
 
     if (species.length === 0) {
         errors.push('At least one species with a count > 0 is required');
+    }
+
+    for (const s of species) {
+        if (!s.name.trim()) {
+            errors.push('Every species needs a name');
+        } else if (s.unreadable) {
+            errors.push(`${s.name}: "${s.unreadable}" is not a whole number of trees`);
+        } else if (treeCount(s.count) === null) {
+            errors.push(`${s.name} needs at least 1 tree`);
+        }
     }
 
     return { isValid: errors.length === 0, errors, needsGeoJSON: true };
@@ -165,6 +176,14 @@ export function autoMapFields(headers: string[], sampleRows: Record<string, stri
 
 // ─── Parsing ──────────────────────────────────────────────────────────────────
 
+/** The trees in one species cell, or null for a species that was not planted. */
+function speciesFromCell(name: string, cell: string | undefined): Species | null {
+    const text = (cell ?? '').trim();
+    if (text === '' || /^[-–—]$/.test(text) || plainNumber(text) === 0) return null;
+    const count = treeCount(text);
+    return count === null ? { name, count: 0, unreadable: text } : { name, count };
+}
+
 export async function parseCSVWithMapping(file: File, mapping: FieldMapping): Promise<Intervention[]> {
     const { rows } = await readTable(file, READ_OPTIONS);
     return rows.map((row, i) => {
@@ -173,16 +192,13 @@ export async function parseCSVWithMapping(file: File, mapping: FieldMapping): Pr
 
         const species: Species[] = mapping.speciesColumns
             .filter(col => col)
-            .map(col => ({
-                name: col,
-                count: parseInt(row[col] ?? '0', 10) || 0,
-            }))
-            .filter(s => s.count > 0);
+            .map(col => speciesFromCell(col, row[col]))
+            .filter(s => s !== null);
 
         const validation = validateIntervention(plantDate, species);
 
         return {
-            id: `inv_${i}_${Date.now()}`,
+            id: newRowId(),
             beneficiary,
             plantDate,
             species,

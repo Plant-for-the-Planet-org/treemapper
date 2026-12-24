@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { FlatList, StyleSheet } from 'react-native'
 import { Colors } from 'src/utils/constants'
 import EcosystemCard from './EcosystemCard'
@@ -7,7 +7,7 @@ import CustomButton from '../common/CustomButton'
 import { useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { RootStackParamList } from 'src/types/type/navigation.type'
-import { MonitoringPlot, PlotObservation } from 'src/types/interface/slice.interface'
+import { MonitoringPlot } from 'src/types/interface/slice.interface'
 import EmptyIcon from 'assets/images/svg/EmptyObsIcon.svg'
 import EmptyStaticScreen from '../common/EmptyStaticScreen'
 
@@ -20,24 +20,17 @@ interface Props {
 
 const EcosystemList = ({ plotID, data }: Props) => {
     const [selectedLabel, setSelectedLabel] = useState('all')
-    const [observationData, setObservationData] = useState<PlotObservation[]>([])
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
     const handleNav = () => {
         navigation.navigate('AddObservationForm', { id: plotID })
     }
 
-    useEffect(() => {
-        if (selectedLabel === 'all') {
-            setObservationData(data.observations)
-        }
-        if (selectedLabel === 'canopy') {
-            setObservationData(data.observations.filter(el => el.type === 'CANOPY'))
-        }
-        if (selectedLabel === 'soil_moisture') {
-            setObservationData(data.observations.filter(el => el.type === 'SOIL_MOISTURE'))
-        }
-    }, [selectedLabel, data.observations])
-
+    // Picked while drawing, not kept in state: a corrected or deleted observation is
+    // gone from the database at once, and drawing one that is gone crashes the app.
+    // Each label is the name of its type in small letters.
+    const observationData = selectedLabel === 'all'
+        ? data.observations
+        : data.observations.filter(el => el.type === selectedLabel.toUpperCase())
 
     return (
         <>

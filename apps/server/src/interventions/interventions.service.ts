@@ -1,6 +1,8 @@
 import { IsBoolean, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException, HttpException, HttpStatus, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
-import { safeErrorText } from '../common/utils/safe-error';
+import { isTemporaryDbError, toSyncException } from '../common/utils/db-error';
+import { to2DGeoJSON } from '../common/utils/geojson-2d';
+import { cappedAtNow } from '../common/utils/tree-visits';
 import { and, eq, desc, asc, like, gte, lte, inArray, sql, count, isNull, or, ilike } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
@@ -183,6 +185,40 @@ function chunkRows<T>(rows: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
   return out;
+}
+
+/** One checked row of a bulk upload: the values to insert, table by table. */
+interface BulkRow {
+  uid: string;
+  intervention: any;
+  species: any[];
+  tree: any | null;
+}
+
+interface BulkRowFailure {
+  uid: string;
+  error: string;
+}
+
+interface BulkSaveResult {
+  created: string[];
+  /** Rows that an earlier try had already saved. */
+  existing: string[];
+  failed: BulkRowFailure[];
+}
+
+/** What the tree count columns can hold. */
+const MAX_TREE_COUNT = 2_147_483_647;
+
+const isRowId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[\w-]{4,64}$/.test(value);
+
+/** True when every position of a GeoJSON geometry is a real place on Earth. */
+function hasValidPositions(coordinates: unknown): boolean {
+  if (!Array.isArray(coordinates) || coordinates.length === 0) return false;
+  if (Array.isArray(coordinates[0])) return coordinates.every(hasValidPositions);
+  const [lng, lat] = coordinates;
+  return typeof lng === 'number' && typeof lat === 'number' && Math.abs(lng) <= 180 && Math.abs(lat) <= 90;
 }
 
 @Injectable()
@@ -1422,7 +1458,7 @@ export class InterventionsService {
             treeId: singleResult[0].id,
             recordedById: membership.userId,
             recordType: 'planting',
-            recordedAt: (() => { const d = new Date(createInterventionDto.interventionStartDate); return d > new Date() ? new Date() : d; })(),
+            recordedAt: cappedAtNow(payload.plantingDate),
             height: createInterventionDto.height || null,
             width: createInterventionDto.width || null,
           });
@@ -2393,11 +2429,15 @@ export class InterventionsService {
         .where(eq(project.id, membership.projectId))
         .limit(1);
       const now = new Date();
-      const bulkRequiresApproval = interventionRequiresApproval(projectData, 'bulk');
-
-      const transformedInterventions: any[] = [];
-      const interventionSpeciesData: any[] = [];
-      const singleTreeData: any[] = [];
+      const shared = {
+        userId: membership.userId,
+        projectId: membership.projectId,
+        siteId: projectSiteId,
+        ...(interventionRequiresApproval(projectData, 'bulk') && {
+          reviewStatus: 'pending' as const,
+          submittedAt: now,
+        }),
+      };
 
       // Up to MAX_BULK_ROWS ids at once: draw them already checked against the
       // table, or one clash in thousands fails the whole upload.
@@ -2407,230 +2447,225 @@ export class InterventionsService {
         generateUniqueHids(this.drizzleService.db, 'tree', singleTreeCount),
       ]);
 
+      const rows = new Map<string, BulkRow>();
+      const failed: BulkRowFailure[] = [];
       for (const el of createInterventionDto) {
-        const newHID = bulkInterventionHids.pop() as string;
-        const interventionUid = el.clientId || generateUid('inv');
-
-        const interventionConfig = interventionConfigurationSeedData.find(p => p.interventionType === el.type);
-        if (!interventionConfig) {
-          throw new BadRequestException(`Invalid intervention type: ${el.type}`);
-        }
-
-        if (!el.species || el.species.length === 0) {
-          throw new BadRequestException(`No species data found for intervention: ${interventionUid}`);
-        }
-
-        const geometry = this.getGeoJSONForPostGIS(el.geometry);
-        const locationValue = sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(geometry)}), 4326)`;
-        const treeCount = el.type === 'single-tree-registration' ? 1 : (el.treesPlanted || 1);
-
-        transformedInterventions.push({
-          uid: interventionUid,
-          hid: newHID,
-          userId: membership.userId,
-          idempotencyKey: generateUid('idem'),
-          type: el.type,
-          interventionStartDate: new Date(el.interventionStartDate),
-          interventionEndDate: new Date(el.interventionEndDate),
-          registrationDate: new Date(),
-          captureMode: 'external' as const,
-          captureStatus: CaptureStatus.COMPLETE,
-          location: locationValue,
-          originalGeometry: el.geometry,
-          projectId: membership.projectId,
-          siteId: projectSiteId || null,
-          metadata: el.metadata || null,
-          totalTreeCount: treeCount,
-          totalSampleTreeCount: 0,
-          source: 'bulk',
-          ...(bulkRequiresApproval && {
-            reviewStatus: 'pending',
-            submittedAt: now,
-          }),
-        });
-
-        el.species.forEach(species => {
-          interventionSpeciesData.push({
-            interventionUid: interventionUid,
-            uid: generateUid('invspc'),
-            scientificSpeciesId: null,
-            isUnknown: true,
-            speciesName: species.speciesName || 'Unknown Species',
-            speciesCount: species.speciesCount || species.count || 1,
-          });
-        });
-
-        if (el.type === 'single-tree-registration') {
-          const latlongDetails = this.extractCoordinatesFromPoint(el.geometry);
-          if (!latlongDetails.latitude || !latlongDetails.longitude) {
-            throw new BadRequestException(`Invalid coordinates for single tree intervention: ${interventionUid}`);
-          }
-
-          singleTreeData.push({
-            interventionUid: interventionUid, // Temporary reference
-            speciesIndex: 0, // Will use first species
-            hid: bulkTreeHids.pop() as string,
-            uid: generateUid('tree'),
-            speciesName: el.species[0]?.speciesName || 'Unknown Species',
-            createdById: membership.userId,
-            tag: el.tag || null,
-            treeType: 'single' as const,
-            location: locationValue,
-            latitude: latlongDetails.latitude,
-            longitude: latlongDetails.longitude,
-            height: el.height || null,
-            width: el.width || null,
-            plantingDate: new Date(el.interventionStartDate),
-            metadata: el.metadata || null,
-          });
-        }
-      }
-
-      // In chunks: one INSERT for thousands of rows passes Postgres's 65,535
-      // parameter limit, which used to send every upload over ~3,000 rows to
-      // the one-row-at-a-time fallback. Now only a failing chunk does.
-      const finalInterventionIDMapping: any[] = [];
-      for (const part of chunkRows(transformedInterventions, InterventionsService.BULK_CHUNK)) {
+        const uid = isRowId(el?.clientId) ? el.clientId : generateUid('inv');
         try {
-          const interventionResults = await this.drizzleService.db
-            .insert(intervention)
-            .values(part)
-            .returning({ id: intervention.id, uid: intervention.uid });
-          for (const el of interventionResults) {
-            finalInterventionIDMapping.push({ id: el.id, uid: el.uid, success: true, error: null });
-          }
-        } catch (error) {
-          this.logger.warn(`Bulk intervention chunk failed, inserting one by one: ${error?.message}`);
-          finalInterventionIDMapping.push(...(await this.insertInterventionChunkIndividually(part)));
-        }
-      }
-
-      const successfulInterventions = finalInterventionIDMapping.filter(item => item.success && item.id);
-      // Lookups by uid; `.find` inside these loops was O(n²).
-      const createdByUid = new Map<string, any>(successfulInterventions.map((row) => [row.uid, row]));
-
-      if (successfulInterventions.length === 0) {
-        throw new BadRequestException('No interventions were successfully created');
-      }
-
-      const finalInterventionSpecies: any[] = [];
-      interventionSpeciesData.forEach(speciesItem => {
-        const matchingIntervention = createdByUid.get(speciesItem.interventionUid);
-
-        if (matchingIntervention) {
-          finalInterventionSpecies.push({
-            uid: speciesItem.uid,
-            interventionId: matchingIntervention.id,
-            scientificSpeciesId: speciesItem.scientificSpeciesId,
-            isUnknown: speciesItem.isUnknown,
-            speciesName: speciesItem.speciesName,
-            speciesCount: speciesItem.speciesCount,
+          if (rows.has(uid)) throw new BadRequestException('Two rows of this upload have the same id');
+          const row = this.readBulkRow(el);
+          rows.set(uid, {
+            ...row,
+            uid,
+            intervention: { ...row.intervention, ...shared, uid, hid: bulkInterventionHids.pop() as string },
+            tree: row.tree && { ...row.tree, hid: bulkTreeHids.pop() as string, createdById: membership.userId },
           });
-        }
-      });
-
-      const interventionSpeciesResults: any[] = [];
-      for (const part of chunkRows(finalInterventionSpecies, InterventionsService.BULK_CHUNK)) {
-        try {
-          interventionSpeciesResults.push(...(await this.drizzleService.db
-            .insert(interventionSpecies)
-            .values(part)
-            .returning({ id: interventionSpecies.id, uid: interventionSpecies.uid, interventionId: interventionSpecies.interventionId })));
         } catch (error) {
-          this.logger.warn(`Bulk species chunk failed, inserting one by one: ${error?.message}`);
-          interventionSpeciesResults.push(...(await this.insertSpeciesChunkIndividually(part)));
-        }
-      }
-      // First species row per intervention, as before.
-      const firstSpeciesByIntervention = new Map<number, any>();
-      for (const row of interventionSpeciesResults) {
-        if (row?.id && row.interventionId != null && !firstSpeciesByIntervention.has(row.interventionId)) {
-          firstSpeciesByIntervention.set(row.interventionId, row);
+          failed.push({ uid, error: error instanceof BadRequestException ? error.message : 'This row could not be read' });
         }
       }
 
-      const finalSingleTrees: any[] = [];
-      singleTreeData.forEach(treeItem => {
-        const matchingIntervention = createdByUid.get(treeItem.interventionUid);
-
-        if (matchingIntervention) {
-          const matchingSpecies = firstSpeciesByIntervention.get(matchingIntervention.id);
-
-          if (matchingSpecies) {
-            finalSingleTrees.push({
-              hid: treeItem.hid,
-              uid: treeItem.uid,
-              interventionId: matchingIntervention.id,
-              interventionSpeciesId: matchingSpecies.id,
-              speciesName: treeItem.speciesName,
-              createdById: treeItem.createdById,
-              tag: treeItem.tag,
-              treeType: treeItem.treeType,
-              location: treeItem.location,
-              latitude: treeItem.latitude,
-              longitude: treeItem.longitude,
-              height: treeItem.height,
-              width: treeItem.width,
-              plantingDate: treeItem.plantingDate,
-              metadata: treeItem.metadata,
-            });
-          }
-        }
-      });
-
-      // Insert single trees
-      if (finalSingleTrees.length > 0) {
-        const insertedTrees: { id: number; uid: string }[] = [];
-        for (const part of chunkRows(finalSingleTrees, InterventionsService.BULK_CHUNK)) {
-          try {
-            insertedTrees.push(...(await this.drizzleService.db
-              .insert(tree)
-              .values(part)
-              .returning({ id: tree.id, uid: tree.uid })));
-          } catch (error) {
-            this.logger.warn(`Bulk tree chunk failed, inserting one by one: ${error?.message}`);
-            insertedTrees.push(...(await this.insertTreeChunkIndividually(part)));
-          }
-        }
-
-        // Create planting treeRecord for each inserted tree. Matched by uid:
-        // matching by position went wrong as soon as one tree failed and the
-        // list was filtered, giving later trees their neighbour's height.
-        const treeByUid = new Map<string, any>(finalSingleTrees.map((t) => [t.uid, t]));
-        const treeRecordsToInsert = insertedTrees
-          .filter(t => t?.id != null)
-          .map((t) => {
-            const source = treeByUid.get(t.uid);
-            const planted = source?.plantingDate ?? new Date();
-            return {
-              uid: generateUid('treerec'),
-              treeId: t.id,
-              recordedById: membership.userId,
-              recordType: 'planting' as const,
-              recordedAt: planted > new Date() ? new Date() : planted,
-              height: source?.height ?? null,
-              width: source?.width ?? null,
-            };
-          });
-        for (const part of chunkRows(treeRecordsToInsert, InterventionsService.BULK_CHUNK)) {
-          await this.drizzleService.db.insert(treeRecord).values(part);
-        }
-      }
-
-      const failedInterventions = finalInterventionIDMapping.filter(el => !el.success);
+      const saved = await this.saveBulkRows([...rows.values()], membership);
+      failed.push(...saved.failed);
 
       return {
-        totalProcessed: finalInterventionIDMapping.length,
-        passed: successfulInterventions.length,
-        failed: failedInterventions.length,
-        failedInterventionUid: failedInterventions.map(f => ({ uid: f.uid, error: f.error })),
-        successfulInterventions: successfulInterventions.map(s => s.uid),
+        totalProcessed: createInterventionDto.length,
+        passed: saved.created.length + saved.existing.length,
+        failed: failed.length,
+        failedInterventionUid: failed,
+        successfulInterventions: [...saved.created, ...saved.existing],
+        alreadySaved: saved.existing.length,
       };
 
     } catch (error) {
-      console.error('Bulk intervention upload error:', error);
-      throw new BadRequestException(`Failed to create interventions: ${error.message}`);
+      this.logger.error(`Bulk intervention upload failed: ${error?.cause?.message ?? error?.message}`);
+      throw toSyncException(error, 'Failed to create interventions');
     }
+  }
+
+  /**
+   * One row of a bulk upload as the values to save. Throws a
+   * BadRequestException that names what is wrong with it, so the person can
+   * correct that row while the others are saved.
+   */
+  private readBulkRow(el: any): Omit<BulkRow, 'uid'> {
+    const refuse = (reason: string): never => { throw new BadRequestException(reason); };
+
+    if (!interventionConfigurationSeedData.some((p) => p.interventionType === el?.type)) {
+      refuse('This intervention type is not known');
+    }
+    const isSingle = el.type === 'single-tree-registration';
+
+    const start = new Date(el.interventionStartDate ?? NaN);
+    const end = new Date(el.interventionEndDate ?? NaN);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) refuse('The date is missing or not valid. Use DD/MM/YYYY');
+    if (end < start) refuse('The end date is before the start date');
+
+    const geometry = to2DGeoJSON(this.getGeoJSONForPostGIS(el.geometry));
+    if (!hasValidPositions(geometry?.coordinates)) refuse('The location is missing or not valid');
+    if (isSingle && geometry.type !== 'Point') refuse('A single tree needs one point as its location');
+    const location = sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(geometry)}), 4326)`;
+
+    const species = (Array.isArray(el.species) ? el.species : []).map((s: any) => {
+      const speciesName = s?.speciesName || 'Unknown Species';
+      const speciesCount = Number(s?.speciesCount ?? s?.count ?? 1);
+      if (!Number.isInteger(speciesCount) || speciesCount < 1) {
+        refuse(`The number of trees for ${speciesName} must be a whole number of at least 1`);
+      }
+      return { uid: generateUid('invspc'), scientificSpeciesId: null, isUnknown: true, speciesName, speciesCount };
+    });
+    if (species.length === 0) refuse('Add at least one species');
+    // The record's total is always the sum of its species.
+    const totalTreeCount = species.reduce((sum: number, s: any) => sum + s.speciesCount, 0);
+    if (totalTreeCount > MAX_TREE_COUNT) refuse('The number of trees is too large');
+    if (isSingle && totalTreeCount !== 1) refuse('A single tree record holds exactly one tree');
+
+    const description = typeof el.description === 'string' ? el.description.trim() : '';
+    if (description.length > 2048) refuse('The comment can hold up to 2048 characters');
+
+    return {
+      intervention: {
+        idempotencyKey: generateUid('idem'),
+        type: el.type,
+        interventionStartDate: start,
+        interventionEndDate: end,
+        registrationDate: new Date(),
+        captureMode: 'external',
+        captureStatus: CaptureStatus.COMPLETE,
+        location,
+        originalGeometry: el.geometry,
+        description: description || null,
+        metadata: el.metadata || null,
+        totalTreeCount,
+        totalSampleTreeCount: 0,
+        source: 'bulk',
+      },
+      species,
+      tree: isSingle ? {
+        uid: generateUid('tree'),
+        speciesName: species[0].speciesName,
+        tag: el.tag || null,
+        treeType: 'single',
+        location,
+        latitude: geometry.coordinates[1],
+        longitude: geometry.coordinates[0],
+        altitude: this.readBulkNumber(el.altitude, 'The elevation', -500, 9000)?.toString() ?? null,
+        // 0 means not measured.
+        height: this.readBulkNumber(el.height, 'The height', 0) || null,
+        width: this.readBulkNumber(el.width, 'The diameter', 0) || null,
+        plantingDate: start,
+      } : null,
+    };
+  }
+
+  private readBulkNumber(value: unknown, label: string, min: number, max = Infinity): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    if (!Number.isFinite(number)) throw new BadRequestException(`${label} is not a number`);
+    if (number < min || number > max) throw new BadRequestException(`${label} is outside the possible range`);
+    return number;
+  }
+
+  /**
+   * Saves the rows in chunks. A chunk that fails is halved until the row at
+   * fault stands alone, so one bad row never costs the others.
+   */
+  private async saveBulkRows(rows: BulkRow[], membership: ProjectGuardResponse): Promise<BulkSaveResult> {
+    const result: BulkSaveResult = { created: [], existing: [], failed: [] };
+    const queue = chunkRows(rows, InterventionsService.BULK_CHUNK);
+    while (queue.length) {
+      const part = queue.shift()!;
+      try {
+        const done = await this.saveBulkChunk(part, membership);
+        result.created.push(...done.created);
+        result.existing.push(...done.existing);
+        result.failed.push(...done.failed);
+      } catch (error) {
+        this.logger.warn(`Bulk chunk of ${part.length} rows failed: ${error?.cause?.message ?? error?.message}`);
+        const isClash = (error?.cause?.code ?? error?.code) === '23505';
+        if (isTemporaryDbError(error) && !isClash) {
+          // The database is in trouble, not a row. More tries now would only
+          // keep the person waiting.
+          for (const row of [part, ...queue].flat()) {
+            result.failed.push({ uid: row.uid, error: 'The server could not save this right now. Please try again' });
+          }
+          break;
+        }
+        if (part.length === 1) {
+          result.failed.push({ uid: part[0].uid, error: 'This row could not be saved. Check its values and try again' });
+          continue;
+        }
+        const middle = Math.ceil(part.length / 2);
+        queue.unshift(part.slice(0, middle), part.slice(middle));
+      }
+    }
+    return result;
+  }
+
+  /** A record with its species, tree and first measurement, or nothing of it. */
+  private async saveBulkChunk(rows: BulkRow[], membership: ProjectGuardResponse): Promise<BulkSaveResult> {
+    return this.drizzleService.db.transaction(async (tx) => {
+      // The uid is the client's id for the row, so a row that an earlier try
+      // already saved is skipped here instead of saved twice.
+      const inserted = await tx
+        .insert(intervention)
+        .values(rows.map((row) => row.intervention))
+        .onConflictDoNothing({ target: intervention.uid })
+        .returning({ id: intervention.id, uid: intervention.uid });
+      const idByUid = new Map(inserted.map((row) => [row.uid, row.id]));
+      const created = rows.filter((row) => idByUid.has(row.uid));
+
+      const speciesRows = created.flatMap((row) =>
+        row.species.map((s) => ({ ...s, interventionId: idByUid.get(row.uid)! })));
+      const speciesIdByUid = new Map<string, number>();
+      for (const part of chunkRows(speciesRows, InterventionsService.BULK_CHUNK)) {
+        const done = await tx
+          .insert(interventionSpecies)
+          .values(part)
+          .returning({ id: interventionSpecies.id, uid: interventionSpecies.uid });
+        for (const row of done) speciesIdByUid.set(row.uid, row.id);
+      }
+
+      const trees = created.filter((row) => row.tree).map((row) => ({
+        ...row.tree,
+        interventionId: idByUid.get(row.uid)!,
+        interventionSpeciesId: speciesIdByUid.get(row.species[0].uid)!,
+      }));
+      if (trees.length > 0) {
+        const insertedTrees = await tx.insert(tree).values(trees).returning({ id: tree.id, uid: tree.uid });
+        const treeByUid = new Map(trees.map((t) => [t.uid, t]));
+        await tx.insert(treeRecord).values(insertedTrees.map((t) => {
+          const source = treeByUid.get(t.uid)!;
+          return {
+            uid: generateUid('treerec'),
+            treeId: t.id,
+            recordedById: membership.userId,
+            recordType: 'planting' as const,
+            recordedAt: cappedAtNow(source.plantingDate),
+            height: source.height,
+            width: source.width,
+          };
+        }));
+      }
+
+      const skipped = rows.filter((row) => !idByUid.has(row.uid)).map((row) => row.uid);
+      const own = skipped.length === 0 ? [] : await tx
+        .select({ uid: intervention.uid, deletedAt: intervention.deletedAt })
+        .from(intervention)
+        .where(and(inArray(intervention.uid, skipped), eq(intervention.projectId, membership.projectId)));
+      const deletedAt = new Map(own.map((row) => [row.uid, row.deletedAt]));
+      const existing = skipped.filter((uid) => deletedAt.get(uid) === null);
+      return {
+        created: created.map((row) => row.uid),
+        existing,
+        failed: skipped.filter((uid) => !existing.includes(uid)).map((uid) => ({
+          uid,
+          error: deletedAt.has(uid)
+            ? 'This record was saved before and then deleted. To save it once more, upload a file with only this row'
+            : 'This row id is already in use',
+        })),
+      };
+    });
   }
 
   async customBulkInterventionUpload(
@@ -2642,21 +2677,19 @@ export class InterventionsService {
     }
 
     const transformed = dto.interventions.map(item => {
-      const dateISO = this.parseCustomDate(item.plantDate);
-      const treesPlanted = item.species.reduce((sum, s) => sum + (s.count || 0), 0);
+      const plantDate = this.parseCustomDate(item.plantDate);
 
       return {
-        clientId: generateUid('inv'),
+        clientId: item.clientId || generateUid('inv'),
         type: InterventionType.MULTI_TREE_REGISTRATION,
         geometry: item.geometry,
         registrationDate: new Date().toISOString(),
-        interventionStartDate: dateISO,
-        interventionEndDate: dateISO,
+        interventionStartDate: plantDate,
+        interventionEndDate: plantDate,
         species: item.species.map(s => ({
           speciesName: s.name,
           speciesCount: s.count,
         })),
-        treesPlanted,
         plantProject: membership.projectId,
         plantProjectSite: dto.siteId,
         metadata: { beneficiary: item.beneficiary },
@@ -2668,121 +2701,16 @@ export class InterventionsService {
     return this.bulkInterventionUpload(transformed as unknown as CreateInterventionBulkDto[], membership);
   }
 
-  private parseCustomDate(dateStr: string): string {
-    const parts = (dateStr ?? '').split('/');
-    if (parts.length !== 3) {
-      throw new BadRequestException(`Invalid date format: "${dateStr}". Expected DD/MM/YYYY`);
-    }
-    const [day, month, year] = parts.map(Number);
-    const date = new Date(year, month - 1, day);
-    if (
-      isNaN(date.getTime()) ||
-      date.getFullYear() !== year ||
-      date.getMonth() !== month - 1 ||
-      date.getDate() !== day
-    ) {
-      throw new BadRequestException(`Invalid date: "${dateStr}". Expected DD/MM/YYYY`);
-    }
-    return date.toISOString();
-  }
-
-  private async insertInterventionChunkIndividually(chunk: any[]): Promise<any[]> {
-    const results: any[] = [];
-
-    for (const item of chunk) {
-      try {
-        const result = await this.drizzleService.db
-          .insert(intervention)
-          .values(item)
-          .returning({ id: intervention.id, uid: intervention.uid });
-
-        results.push({
-          id: result[0].id,
-          uid: result[0].uid,
-          success: true,
-          error: null
-        });
-      } catch (error) {
-        this.logger.warn(`Failed to insert intervention ${item.uid}: ${error?.message}`);
-        // The row's uid is the client's id, so a retried upload of a row that
-        // already saved collides here. Say so plainly, and never hand raw
-        // Postgres text back to the client.
-        const pgCode = error?.code ?? error?.cause?.code;
-        const constraint = String(error?.constraint ?? error?.cause?.constraint ?? '');
-        results.push({
-          id: null,
-          uid: item.uid,
-          success: false,
-          error: pgCode === '23505' && constraint.includes('uid')
-            ? 'already_uploaded'
-            : safeErrorText(error?.message, 'Could not save this row'),
-        });
-      }
-    }
-
-    return results;
-  }
-
-  private async insertSpeciesChunkIndividually(chunk: any[]): Promise<any[]> {
-    const results: any[] = [];
-
-    for (const item of chunk) {
-      try {
-        const result = await this.drizzleService.db
-          .insert(interventionSpecies)
-          .values(item)
-          .returning({ id: interventionSpecies.id, uid: interventionSpecies.uid, interventionId: interventionSpecies.interventionId });
-
-        results.push({
-          id: result[0].id,
-          uid: result[0].uid,
-          interventionId: result[0].interventionId,
-          success: true,
-          error: null
-        });
-      } catch (error) {
-        console.error(`Failed to insert species ${item.uid}:`, error);
-        results.push({
-          id: null,
-          uid: item.uid,
-          interventionId: item.interventionId,
-          success: false,
-          error: error.message || 'Unknown error'
-        });
-      }
-    }
-
-    return results;
-  }
-
-  private async insertTreeChunkIndividually(chunk: any[]): Promise<any[]> {
-    const results: any[] = [];
-
-    for (const item of chunk) {
-      try {
-        const result = await this.drizzleService.db
-          .insert(tree)
-          .values(item)
-          .returning({ id: tree.id, uid: tree.uid });
-
-        results.push({
-          id: result[0].id,
-          uid: result[0].uid,
-          success: true,
-          error: null
-        });
-      } catch (error) {
-        console.error(`Failed to insert tree ${item.uid}:`, error);
-        results.push({
-          id: null,
-          uid: item.uid,
-          success: false,
-          error: error.message || 'Unknown error'
-        });
-      }
-    }
-
-    return results;
+  /**
+   * DD/MM/YYYY as noon UTC, which is the same calendar day for almost every
+   * reader. Null when it is not a real date, so only that row is refused.
+   */
+  private parseCustomDate(dateStr: string): string | null {
+    const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((dateStr ?? '').trim());
+    if (!match) return null;
+    const [day, month, year] = match.slice(1).map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day, 12));
+    return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString() : null;
   }
 
   async transferInterventionOwnership(

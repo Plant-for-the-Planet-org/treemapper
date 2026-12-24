@@ -110,6 +110,7 @@
   "plot_refresh": "Refresh plots",
   "plot_refresh_needs_internet": "Refreshing plots needs an internet connection.",
   "plot_refresh_failed": "Could not refresh plots. Please try again.",
+  "plot_refresh_partial": "Some projects could not be refreshed. Please try again.",
   "plot_refresh_up_to_date": "Plots are up to date",
   "plot_refresh_added": "added",
   "plot_refresh_updated": "updated",

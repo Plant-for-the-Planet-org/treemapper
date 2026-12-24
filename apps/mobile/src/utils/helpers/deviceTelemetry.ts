@@ -134,7 +134,7 @@ const getPendingCounts = (): {
     unsynced.forEach((intervention) => {
       if (!intervention.is_complete) {
         snapshot.drafts += 1;
-      } else if (intervention.fix_required !== 'NO') {
+      } else if (!['NO', 'INCOMPLETE_DATA'].includes(intervention.fix_required)) {
         snapshot.fixRequired += 1;
       } else {
         snapshot.queued[queuedBucket(intervention.status)] += 1;

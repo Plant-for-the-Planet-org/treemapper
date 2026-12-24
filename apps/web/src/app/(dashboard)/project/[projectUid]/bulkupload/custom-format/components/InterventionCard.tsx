@@ -60,9 +60,12 @@ const InterventionCard = ({ intervention, onUpdate, onDelete }: Props) => {
     };
 
     const handleSpeciesChange = (index: number, field: keyof Species, value: string) => {
-        setEditSpecies(prev => prev.map((s, i) =>
-            i === index ? { ...s, [field]: field === 'count' ? (parseInt(value, 10) || 0) : value } : s
-        ));
+        setEditSpecies(prev => prev.map((s, i) => {
+            if (i !== index) return s;
+            return field === 'count'
+                ? { name: s.name, count: parseInt(value, 10) || 0 }
+                : { ...s, [field]: value };
+        }));
     };
 
     const addSpecies = () => {
@@ -145,6 +148,13 @@ const InterventionCard = ({ intervention, onUpdate, onDelete }: Props) => {
                 </div>
             )}
 
+            {intervention.uploadError && (
+                <div className="mt-2 flex items-center gap-1.5 text-xs text-red-600">
+                    <AlertCircle className="h-3 w-3 flex-shrink-0" />
+                    <span>Not saved: {intervention.uploadError}</span>
+                </div>
+            )}
+
             {/* View mode */}
             {!editing && (
                 <div className="mt-3 space-y-2 text-sm text-gray-600">
@@ -158,7 +168,7 @@ const InterventionCard = ({ intervention, onUpdate, onDelete }: Props) => {
                         <div className="flex flex-wrap gap-1.5 mt-1">
                             {intervention.species.map((s, i) => (
                                 <span key={i} className="text-xs bg-gray-100 text-gray-700 rounded px-2 py-0.5">
-                                    {s.name.split('(')[0].trim()} × {s.count}
+                                    {s.name.split('(')[0].trim()} × {s.unreadable ?? s.count}
                                 </span>
                             ))}
                         </div>

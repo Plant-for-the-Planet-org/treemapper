@@ -1,5 +1,6 @@
 import { ValidationPipe } from '@nestjs/common';
 import {
+  CreateCustomBulkDto,
   CreatePlannedInterventionDto,
   CreateWebInterventionDto,
   InterventionFieldEditDto,
@@ -67,6 +68,18 @@ describe('web payloads pass the strict DTOs', () => {
       interventionEndDate: now,
       species: [{ uid: 'a', speciesName: 'Unknown', isUnknown: true, speciesCount: 30 }],
     })).resolves.toBeDefined();
+  });
+
+  it('custom bulk upload, with the row id of the page and without one', async () => {
+    const item = {
+      beneficiary: 'A1', plantDate: '04/03/2024', species: [{ name: 'Oak', count: 10 }], geometry: point,
+    };
+    await expect(check(CreateCustomBulkDto, {
+      interventions: [{ clientId: 'inv_0123456789abcdef01234567', ...item }, item],
+    })).resolves.toBeDefined();
+    await expect(check(CreateCustomBulkDto, {
+      interventions: [{ clientId: 'not an id', ...item }],
+    })).rejects.toThrow();
   });
 
   it('refuses an outside image URL and unknown keys on create', async () => {

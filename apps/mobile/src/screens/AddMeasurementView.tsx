@@ -46,9 +46,6 @@ const AddMeasurement = () => {
   const [tagEnable, setTagEnable] = useState(false)
   const [tagId, setTagId] = useState('')
   const { addSampleTrees } = useInterventionManagement()
-  const [diameterLabel, setDiameterLabel] = useState<string>(
-    i18next.t('label.measurement_basal_diameter'),
-  );
   const [heightErrorMessage, setHeightErrorMessage] = useState('')
   const [widthErrorMessage, setWidthErrorMessage] = useState('')
   const [tagIdErrorMessage, setTagIdErrorMessage] = useState('')
@@ -76,17 +73,9 @@ const AddMeasurement = () => {
     setHeightErrorMessage('');
     const regex = /^(?!0*(\.0+)?$)(\d+(\.\d+)?|\.\d+)$/;
     const finalText = text.replace(/,/g, '.');
-    const isValid = regex.test(finalText)
+    setHeight(finalText);
     // Ensure there is at most one decimal point
-    if (isValid) {
-      setHeight(text);
-      const convertedHeight = height ? getConvertedHeight(text, isNonISUCountry) : 0;
-      if (convertedHeight < DBHInMeter) {
-        setDiameterLabel(i18next.t('label.measurement_basal_diameter'));
-      } else {
-        setDiameterLabel(i18next.t('label.measurement_DBH'));
-      }
-    } else {
+    if (!regex.test(finalText)) {
       setHeightErrorMessage('Please provide the correct height.')
     }
   };
@@ -95,10 +84,8 @@ const AddMeasurement = () => {
     setWidthErrorMessage('');
     const regex = /^(?!0*(\.0+)?$)(\d+(\.\d+)?|\.\d+)$/;
     const finalText = text.replace(/,/g, '.');
-    const isValid = regex.test(finalText)
-    if (isValid) {
-      setWidth(text);
-    } else {
+    setWidth(finalText);
+    if (!regex.test(finalText)) {
       setWidthErrorMessage('Please provide the correct diameter.')
     }
     // Ensure there is at most one decimal point
@@ -108,9 +95,7 @@ const AddMeasurement = () => {
 
 
   const onSubmit = () => {
-    const updatedHeight = height.replace(/,/g, '.');
-    const updatedWidth = width.replace(/,/g, '.');
-    const validationObject = measurementValidation(updatedHeight, updatedWidth, isNonISUCountry);
+    const validationObject = measurementValidation(height, width, isNonISUCountry);
     const { diameterErrorMessage, heightErrorMessage, isRatioCorrect } = validationObject;
     setHeightErrorMessage(heightErrorMessage)
     setWidthErrorMessage(diameterErrorMessage)
@@ -154,8 +139,6 @@ const AddMeasurement = () => {
   }
 
   const submitDetails = async () => {
-    const updatedHeight = height.replace(/,/g, '.');
-    const updatedWidth = width.replace(/,/g, '.');
     const { lat, long } = getUserLocation()
     // The accuracy of the reading the tree's pin stands on, not of whatever the
     // GPS says now: this screen comes after the photo and the measurements,
@@ -180,11 +163,11 @@ const AddMeasurement = () => {
       cdn_image_url: '',
       specie_name: SampleTreeData.current_species.scientificName,
       specie_diameter: getConvertedDiameter(
-        updatedWidth,
+        width,
         isNonISUCountry
       ),
       specie_height: getConvertedHeight(
-        updatedHeight,
+        height,
         isNonISUCountry
       ),
       tag_id: tagId,
@@ -240,6 +223,10 @@ const AddMeasurement = () => {
 
 
 
+  const diameterLabel = i18next.t(
+    getConvertedHeight(height, isNonISUCountry) < DBHInMeter ? 'label.measurement_basal_diameter' : 'label.measurement_DBH'
+  )
+
   return (
     <SafeAreaView style={styles.container}>
       <AvoidSoftInputView
@@ -265,7 +252,7 @@ const AddMeasurement = () => {
               height: isNonISUCountry
                 ? Math.round(DBHInMeter * meterToFoot * 1000) / 1000
                 : DBHInMeter,
-              unit: isNonISUCountry ? i18next.t('label.select_species_inches') : 'm',
+              unit: isNonISUCountry ? i18next.t('label.select_species_feet') : 'm',
             })}
           />
           <TagSwitch

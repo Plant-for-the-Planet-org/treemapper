@@ -263,7 +263,7 @@ const SyncMonitoringPlot = ({ isLoggedIn, tokenValid }: Props) => {
                 // The plot carried its photos, so they are stored too. A photo whose
                 // upload failed is not in this list and stays pending.
                 if (uploadedImages.length > 0) await markPlotImagesSynced(uploadedImages)
-                const persisted = await markMonitoringPlotSynced(plotId, result.hid || '', result.id, result.plants || [])
+                const persisted = await markMonitoringPlotSynced(plotId, result.hid || '', result.id, result.plants || [], snapshot)
                 if (!persisted) {
                     addNewLog({ logType: 'DATA_SYNC', message: `Plot uploaded but local mark-synced failed (plot ${plotId})`, logLevel: 'error', statusCode: '' })
                     return { outcome: 'retryable' }
@@ -351,7 +351,7 @@ const SyncMonitoringPlot = ({ isLoggedIn, tokenValid }: Props) => {
             const { response, success, status } = await addPlotPlants(projectUid, body)
             const result = response?.data
             if (success && result?.plants) {
-                const persisted = await markPlotPlantsSynced(plotId, result.plants)
+                const persisted = await markPlotPlantsSynced(plotId, result.plants, snapshot)
                 if (!persisted) {
                     addNewLog({ logType: 'DATA_SYNC', message: `New plants uploaded but local mark-synced failed (plot ${plotId})`, logLevel: 'error', statusCode: '' })
                     return { outcome: 'retryable' }

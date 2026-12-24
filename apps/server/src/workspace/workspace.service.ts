@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { CreateNewWorkspaceDto } from './dto/create-organization.dto';
 import { OrganizationResponseDto, SelectOrganizationDto } from './dto/organization-response.dto';
 import { UpdateWorkspaceDto } from './dto/update-workspace.dto';
-import { project, projectMember, site, user, workspace, workspaceMember, DEFAULT_WORKSPACE_SETTINGS, WorkspaceSettings, ProjectApprovalSettings } from '../database/schema/index';
+import { project, projectMember, site, user, workspace, workspaceMember, DEFAULT_WORKSPACE_SETTINGS, WorkspaceSettings } from '../database/schema/index';
 import { DrizzleService } from 'src/database/drizzle.service';
 import { safeAreaSqm } from 'src/database/geo-area';
 import { generateUid } from 'src/util/uidGenerator';
@@ -14,6 +14,7 @@ import { CACHE_KEYS, CACHE_TTL } from 'src/cache/cache-keys';
 import { User } from 'src/users/entities/user.entity';
 import { ProjectCacheService } from 'src/cache/project-cache.service';
 import { AuditService } from 'src/audit/audit.service';
+import { diffApprovalSettings } from '../approval-board/approval.util';
 
 type WorkspaceSettingsPatch = Omit<Partial<WorkspaceSettings>, 'notifications' | 'approvalSettings'> & {
   notifications?: Partial<WorkspaceSettings['notifications']>;
@@ -24,6 +25,9 @@ type WorkspaceSettingsPatch = Omit<Partial<WorkspaceSettings>, 'notifications' |
 };
 
 const IMPERSONATION_TTL_MS = 30 * 60 * 1000;
+
+const withoutUndefined = <T extends object>(value: T): Partial<T> =>
+  Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 
 /** Workspaces the code identifies by slug. */
@@ -577,17 +581,19 @@ export class WorkspaceService {
   async updateWorkspaceSettings(uid: string, patch: WorkspaceSettingsPatch, userId?: number): Promise<WorkspaceSettings> {
     const current = await this.getWorkspaceSettings(uid);
 
+    // withoutUndefined: a validated body carries every field of its class, and
+    // the ones the client left out are undefined. Those must not erase values.
     const updated: WorkspaceSettings = {
       ...current,
-      ...patch,
+      ...withoutUndefined(patch),
       notifications: {
         ...current.notifications,
-        ...(patch.notifications ?? {}),
+        ...withoutUndefined(patch.notifications ?? {}),
       },
       approvalSettings: {
         sources: {
           ...current.approvalSettings.sources,
-          ...(patch.approvalSettings?.sources ?? {}),
+          ...withoutUndefined(patch.approvalSettings?.sources ?? {}),
         },
         siteApprovalRequired:
           patch.approvalSettings?.siteApprovalRequired ??
@@ -596,19 +602,19 @@ export class WorkspaceService {
     };
 
     // The approval-board parts of the patch are not just defaults for future
-    // projects: a workspace owner changing them expects every existing project
-    // in the workspace to pick up the change too (master switch + main/sub
-    // approval settings). Build the per-project patch from what was actually
-    // changed so we don't clobber unrelated project state.
-    const projectApprovalPatch: Partial<{
-      approvalBoardEnabled: boolean;
-      approvalSettings: ProjectApprovalSettings;
-    }> = {};
-    if (patch.approvalBoardEnabled !== undefined) {
+    // projects: a workspace owner changing them expects the existing projects
+    // in the workspace to pick up the change too. Only the values that really
+    // differ from what the workspace had are written. A client may send the
+    // whole settings object, and a value that did not change must not overwrite
+    // what a project chose for itself.
+    const projectApprovalPatch: Record<string, unknown> = {};
+    if (updated.approvalBoardEnabled !== current.approvalBoardEnabled) {
       projectApprovalPatch.approvalBoardEnabled = updated.approvalBoardEnabled;
     }
-    if (patch.approvalSettings !== undefined) {
-      projectApprovalPatch.approvalSettings = updated.approvalSettings;
+    const changedApproval = diffApprovalSettings(current.approvalSettings, updated.approvalSettings);
+    if (changedApproval) {
+      const { sources, ...rest } = changedApproval;
+      projectApprovalPatch.approvalSettings = sql`${project.approvalSettings} || ${JSON.stringify(rest)}::jsonb || jsonb_build_object('sources', coalesce(${project.approvalSettings}->'sources', '{}'::jsonb) || ${JSON.stringify(sources)}::jsonb)`;
     }
 
     const result = await this.drizzle.db.transaction(async (tx) => {
@@ -624,7 +630,13 @@ export class WorkspaceService {
         await tx
           .update(project)
           .set(projectApprovalPatch)
-          .where(and(eq(project.workspaceId, updatedWorkspace[0].id), isNull(project.deletedAt)));
+          .where(and(
+            eq(project.workspaceId, updatedWorkspace[0].id),
+            // A personal project has no team to review it, and new ones never
+            // take these settings either.
+            eq(project.isPersonal, false),
+            isNull(project.deletedAt),
+          ));
       }
 
       return updatedWorkspace;

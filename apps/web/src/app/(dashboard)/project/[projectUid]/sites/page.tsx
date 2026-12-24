@@ -86,18 +86,11 @@ const SiteManagementPage = () => {
         const date = new Date(dateString);
         return date.toISOString().split('T')[0];
       };
-
-      const truncateDescription = (desc) => {
-        if (!desc) return '';
-        const sentences = desc.split(/[.!?]+/);
-        return sentences.length > 2
-          ? sentences.slice(0, 2).join('. ').trim() + '.'
-          : desc;
-      };
       return {
         name: item.name,
         id: item.uid,
-        description: truncateDescription(item.description),
+        // Always the full text: this value is what the edit form starts from.
+        description: item.description || '',
         status: item.status,
         createdBy: item.createdBy?.displayName || item.createdBy?.name || null,
         createdAt: formatDate(item.createdAt),
@@ -141,8 +134,19 @@ const SiteManagementPage = () => {
   const handleSave = async () => {
     if (editedSite) {
 
-      // Check if geometry was updated by comparing JSON strings
-      const geometryChanged = JSON.stringify(editedSite.geometry) !== JSON.stringify(selectedSite.geometry);
+      // Send only what the person changed, so a save can never write back a
+      // value nobody touched.
+      const original = sites.find(site => site.id === editedSite.id) ?? selectedSite;
+      const geometryChanged = JSON.stringify(editedSite.geometry) !== JSON.stringify(original.geometry);
+      const updatePayload = {
+        ...(editedSite.name !== original.name && { name: editedSite.name }),
+        ...(editedSite.description !== original.description && { description: editedSite.description }),
+        ...(geometryChanged && { geoJSON: editedSite.geometry }),
+      };
+      if (Object.keys(updatePayload).length === 0) {
+        handleCancel();
+        return;
+      }
 
       // Recalculate area if geometry was updated
       const updatedArea = geometryChanged
@@ -167,14 +171,6 @@ const SiteManagementPage = () => {
       setIsEditing(false);
       setEditedSite(null);
 
-      // Prepare update payload
-      const updatePayload = {
-        name: editedSite.name,
-        description: editedSite.description,
-        ...(geometryChanged && {
-          geoJSON: editedSite.geometry
-        })
-      };
       const result = await updateDashboardSite(accessToken, updatePayload, selectedProject?.uid, editedSite.id);
       if (!isApiOk(result)) {
         setSites(previousSites);

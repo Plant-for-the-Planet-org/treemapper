@@ -4,6 +4,7 @@ import React, { useState, useRef } from 'react'
 import { Upload, Download, FileText, CheckCircle, AlertCircle, X, Layers, ArrowRight, ChevronRight } from 'lucide-react'
 import { readTable, isSpreadsheetFile, isLegacyExcelFile, SPREADSHEET_ACCEPT } from '@/utils/spreadsheet'
 import { downloadTreeMapperTemplate } from '@/utils/bulktemplate'
+import { newRowId, ROW_ID } from '../utils/bulkRows'
 import { useRouter, useParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -67,10 +68,10 @@ const InfoSection = ({ setFileData, updateStep, selectedProject, selectedSite }:
       const { rows } = await readTable(file, {
         dateFormat: 'dayFirst',
         transformHeader: (header) => header.trim(),
-        transformValue: (value, header) => (header === 'TYPE' ? value.toLowerCase() : value),
+        transformValue: (value, header) => (header === 'TYPE' ? value.trim().toLowerCase() : value.trim()),
       })
       if (rows.length === 0) throw new Error('That file has no data rows')
-      setFileData(rows)
+      setFileData(rows.map((row) => ({ ...row, [ROW_ID]: newRowId() })))
       track('bulk_upload_step_completed', { step: 'upload', flow: 'template' })
       updateStep(2)
     } catch (err: any) {

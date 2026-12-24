@@ -159,6 +159,67 @@ export const toPlant = (plant: ServerPlotPlant): PlantedPlotSpecies => ({
   server_tree_id: plant.uid,
 }) as PlantedPlotSpecies
 
+/** Whether a plant holds a visit (size, photo, found dead) not sent yet. */
+export const hasUnsentMeasurement = (plant: PlantedPlotSpecies): boolean =>
+  [...plant.timeline].some(entry => entry.sync_status !== 'SYNCED')
+
+const copyTimelineEntry = (entry: PlantTimeLine): PlantTimeLine => ({
+  timeline_id: entry.timeline_id,
+  status: entry.status,
+  length: entry.length,
+  width: entry.width,
+  date: entry.date,
+  length_unit: entry.length_unit,
+  width_unit: entry.width_unit,
+  image: entry.image,
+  sync_status: entry.sync_status,
+}) as PlantTimeLine
+
+/**
+ * The server's plants with this device's unsent work put back on top.
+ *
+ * A plant the device already has keeps its own id, because an open screen looks
+ * it up by that id. A plant the server no longer lists stays only while it
+ * holds an unsent visit.
+ *
+ * The device can hold a plant twice for a while: the upload arrived but its
+ * answer did not, then a refresh brought the server's version, and the next sync
+ * gave both the same server id. They become one again here, with the visits of
+ * both.
+ */
+export const mergePlants = (
+  local: PlantedPlotSpecies[],
+  server: ServerPlotPlant[],
+): PlantedPlotSpecies[] => {
+  const serverIds = new Set(server.map(p => p.uid))
+
+  const merged = server.map(serverPlant => {
+    const fresh = toPlant(serverPlant)
+    const twins = local.filter(p => p.server_tree_id === serverPlant.uid)
+    const known = twins[twins.length - 1]
+    if (!known) return fresh
+
+    const unsent = twins
+      .flatMap(p => [...p.timeline].filter(entry => entry.sync_status !== 'SYNCED').map(copyTimelineEntry))
+      .sort((a, b) => a.date - b.date)
+    const last = unsent[unsent.length - 1]
+    return {
+      ...fresh,
+      plot_plant_id: known.plot_plant_id,
+      // A photo that never reached the server exists only here.
+      image: fresh.image || known.image,
+      timeline: [...fresh.timeline, ...unsent],
+      ...(last && {
+        is_alive: last.status !== 'DECEASED',
+        details_updated_at: known.details_updated_at,
+      }),
+    } as PlantedPlotSpecies
+  })
+
+  const kept = local.filter(p => !p.server_tree_id || (!serverIds.has(p.server_tree_id) && hasUnsentMeasurement(p)))
+  return [...merged, ...kept]
+}
+
 export const toObservation = (observation: ServerPlotObservation): PlotObservation => ({
   obs_id: observation.uid,
   type: observation.type || '',

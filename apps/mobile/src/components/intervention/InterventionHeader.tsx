@@ -14,7 +14,9 @@ import useInterventionManagement from 'src/hooks/realm/useInterventionManagement
 import InventoryMigration from '../common/InventoryMigration';
 import { RootState } from 'src/store';
 import { useDispatch, useSelector } from 'react-redux';
+import { useNavigation } from '@react-navigation/native';
 import { clearImageSize, updateNewIntervention } from 'src/store/slice/appStateSlice';
+import { clearCarouselData } from 'src/store/slice/displayMapSlice';
 import { updateFilePath } from 'src/utils/helpers/fileSystemHelper';
 import { getMobileInterventions } from 'src/api/api.fetch';
 import { convertInventoryToIntervention } from 'src/utils/helpers/interventionHelper/legacyInventoryIntervention';
@@ -29,6 +31,7 @@ const InterventionHeader = () => {
     const { refreshSyncedIntervention } = useInterventionManagement()
     const { dataMigrated, imageSize } = useSelector((state: RootState) => state.appState)
     const dispatch = useDispatch()
+    const navigation = useNavigation()
     const [isRefreshing, setIsRefreshing] = useState(false)
     const convertBytesToMb = () => {
         if (imageSize === 0) {
@@ -109,7 +112,12 @@ const InterventionHeader = () => {
                         })
                         continue
                     }
-                    const result = await refreshSyncedIntervention(element)
+                    const result = await refreshSyncedIntervention(element, {
+                        clientId: items[index].idempotencyKey,
+                        // Asked every time: the user may open a record while
+                        // the pages are still loading.
+                        dropCopy: navigation.isFocused(),
+                    })
                     if (result === 'added') {
                         added += 1
                     } else if (result === 'updated') {
@@ -122,6 +130,8 @@ const InterventionHeader = () => {
                 page += 1
             }
             if (added > 0 || updated > 0) {
+                // The card open on the map shows a record as it was before.
+                dispatch(clearCarouselData())
                 dispatch(updateNewIntervention())
             }
             toast.show(`Refreshed: ${added} added, ${updated} updated`)

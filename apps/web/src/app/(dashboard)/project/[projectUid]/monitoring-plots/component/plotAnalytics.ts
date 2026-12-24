@@ -113,6 +113,10 @@ export const STATUS_COLOR: Record<string, string> = {
 // Forest-green-led series palette for species composition (matches app charts).
 export const SPECIES_COLORS = ['#007A49', '#3f9d6f', '#7bbf9a', '#b9d9c6', '#d97706', '#2563eb', '#9333ea', '#0891b2'];
 
+// 0 is no measurement: the app sends it for a tree found dead, and older rows
+// still hold it. Counting it would pull every average towards zero.
+const isMeasured = (n: number | null | undefined): n is number => n != null && n > 0;
+
 const norm = (s?: string | null) => (s || 'unknown').toLowerCase();
 
 /** Shannon diversity index H' from per-species counts. */
@@ -178,8 +182,8 @@ export function plotMetrics(p: PlotDetail): PlotMetrics {
   const density = area ? alive / (area / 10000) : null;
 
   const specCounts = p.species.map((s) => s.speciesCount);
-  const heights = p.plants.map((t) => t.height).filter((h): h is number => h != null);
-  const widths = p.plants.map((t) => t.width).filter((w): w is number => w != null);
+  const heights = p.plants.map((t) => t.height).filter(isMeasured);
+  const widths = p.plants.map((t) => t.width).filter(isMeasured);
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
   return {
@@ -216,8 +220,8 @@ export function cohortGrowth(p: PlotDetail): GrowthPoint[] {
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       if (!buckets.has(key)) buckets.set(key, { h: [], w: [] });
       const b = buckets.get(key)!;
-      if (e.height != null) b.h.push(e.height);
-      if (e.width != null) b.w.push(e.width);
+      if (isMeasured(e.height)) b.h.push(e.height);
+      if (isMeasured(e.width)) b.w.push(e.width);
     });
   });
   const mean = (xs: number[]) => (xs.length ? +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2) : null);

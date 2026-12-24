@@ -1,6 +1,8 @@
 export interface Species {
     name: string;
     count: number;
+    /** The text of a cell that is not a whole number. The count is 0 until someone corrects it. */
+    unreadable?: string;
 }
 
 export interface ValidationResult {
@@ -10,6 +12,7 @@ export interface ValidationResult {
 }
 
 export interface Intervention {
+    /** Also the id the server saves the record under, so sending it twice is safe. */
     id: string;
     beneficiary: string;
     plantDate: string;
@@ -18,6 +21,8 @@ export interface Intervention {
     geojsonFileName: string | null;
     isEdited: boolean;
     validation: ValidationResult;
+    /** Why the last upload did not save this record. */
+    uploadError?: string;
 }
 
 export interface UploadProgress {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Save, X, Edit3, MapPin, Calendar, Clock, FileText, UsersRound, LandPlot, User, Plus, ChevronLeft, RefreshCw, CheckCircle2, Grid3x3, Maximize2 } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { columnLabel } from '@/lib/siteGrid'
@@ -197,9 +197,7 @@ export const SiteDetails = ({
               className="resize-none"
             />
           ) : (
-            <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
-              {site.description || <span className="text-muted-foreground/60 italic">No description provided</span>}
-            </p>
+            <SiteDescription key={site.id} text={site.description} />
           )}
         </div>
 
@@ -254,6 +252,38 @@ export const SiteDetails = ({
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+// A long text is only folded on screen. Never shorten the value itself: the edit
+// form starts from it, and a save would then store the short one.
+const SiteDescription = ({ text }: { text?: string }) => {
+  const [open, setOpen] = useState(false)
+  const [isCut, setIsCut] = useState(false)
+  const textRef = useRef<HTMLParagraphElement>(null)
+
+  // Only the browser knows whether five lines are enough: it depends on the
+  // width. The observer also reports once at the start.
+  useEffect(() => {
+    const el = textRef.current
+    if (!el || open) return
+    const observer = new ResizeObserver(() => setIsCut(el.scrollHeight > el.clientHeight + 1))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [text, open])
+
+  if (!text) return <p className="text-sm text-muted-foreground/60 italic">No description provided</p>
+  return (
+    <>
+      <p ref={textRef} className={cn('text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap break-words', !open && 'line-clamp-5')}>
+        {text}
+      </p>
+      {isCut && (
+        <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="h-7 -ml-2 mt-1 text-xs text-muted-foreground">
+          {open ? 'Show less' : 'Show more'}
+        </Button>
+      )}
+    </>
   )
 }
 

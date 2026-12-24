@@ -39,7 +39,7 @@ import RemeasurementIconScalable from 'assets/images/svg/RemeasurementIconScalab
 import PlantHistory from './PlantHistoryView'
 import SyncIcon from 'assets/images/svg/CloudSyncIcon.svg';
 import { ctaHaptic } from 'src/utils/helpers/hapticFeedbackHelper'
-import { convertMeasurements, getConvertedDiameter, getConvertedHeight } from 'src/utils/constants/measurements'
+import { convertMeasurements, sizeToStore } from 'src/utils/constants/measurements'
 import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 
 
@@ -178,7 +178,7 @@ const ReviewTreeDetails = () => {
             if (isValid) {
                 const validationObject = measurementValidation(
                     updatedHeight,
-                    treeDetails.specie_diameter,
+                    convertMeasurements(treeDetails.specie_diameter, 'cm', isNonISUCountry),
                     isNonISUCountry,
                 );
                 setInputErrorMessage(validationObject.heightErrorMessage);
@@ -189,10 +189,7 @@ const ReviewTreeDetails = () => {
                         setShowIncorrectRatioAlert(true);
                         hasError = true
                     } else {
-                        finalDetails.specie_height = getConvertedHeight(
-                            Number(updatedHeight),
-                            isNonISUCountry
-                        )
+                        finalDetails.specie_height = sizeToStore(updatedHeight, treeDetails.specie_height, 'm', isNonISUCountry)
                     }
                 }
             } else {
@@ -208,7 +205,7 @@ const ReviewTreeDetails = () => {
             const isValid = regex.test(updatedWidth)
             if (isValid) {
                 const validationObject = measurementValidation(
-                    treeDetails.specie_height,
+                    convertMeasurements(treeDetails.specie_height, 'm', isNonISUCountry),
                     updatedWidth,
                     isNonISUCountry,
                 );
@@ -220,10 +217,7 @@ const ReviewTreeDetails = () => {
                         setShowIncorrectRatioAlert(true);
                         hasError = true
                     } else {
-                        finalDetails.specie_diameter = getConvertedDiameter(
-                            Number(updatedWidth),
-                            isNonISUCountry
-                        )
+                        finalDetails.specie_diameter = sizeToStore(updatedWidth, treeDetails.specie_diameter, 'cm', isNonISUCountry)
                     }
                 }
             } else {
@@ -249,20 +243,14 @@ const ReviewTreeDetails = () => {
         switch (openEditModal.label) {
             case 'height':
                 if (!validate) {
-                    finalDetails.specie_height = getConvertedHeight(
-                        Number(openEditModal.value),
-                        isNonISUCountry
-                    )
+                    finalDetails.specie_height = sizeToStore(openEditModal.value, treeDetails.specie_height, 'm', isNonISUCountry)
                 } else {
                     handleHeightValidation()
                 }
                 break;
             case 'diameter':
                 if (!validate) {
-                    finalDetails.specie_diameter = getConvertedDiameter(
-                        Number(openEditModal.value),
-                        isNonISUCountry
-                    )
+                    finalDetails.specie_diameter = sizeToStore(openEditModal.value, treeDetails.specie_diameter, 'cm', isNonISUCountry)
                 } else {
                     handleDiameterValidation()
                 }
@@ -370,7 +358,9 @@ const ReviewTreeDetails = () => {
         ctaHaptic()
         navigation.replace('TreeRemeasurement', {
             interventionId: treeDetails.intervention_id,
-            treeId: treeDetails.sloc_id
+            // The phone's own id. `sloc_id` is the server's, and a tree
+            // recorded on this phone is not stored under it.
+            treeId: treeDetails.tree_id
         }
         )
     }

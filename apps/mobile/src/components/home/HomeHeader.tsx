@@ -209,7 +209,7 @@ const HomeHeader = (props: Props) => {
             })
             continue
           }
-          await addNewIntervention(element)
+          await addNewIntervention(element, items[index].idempotencyKey)
           addedCount += 1
         }
         // A partial page means there are no more pages, so the scan is done.
@@ -278,7 +278,7 @@ const HomeHeader = (props: Props) => {
           }
           const element = convertInventoryToIntervention(raw)
           if (element) {
-            await addNewIntervention(element)
+            await addNewIntervention(element, raw.idempotencyKey)
             addedCount += 1
           }
         }

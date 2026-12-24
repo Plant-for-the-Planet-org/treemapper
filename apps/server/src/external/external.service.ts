@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
-import { and, eq, isNull, inArray } from 'drizzle-orm';
+import { and, eq, isNull, inArray, notInArray } from 'drizzle-orm';
 import { DrizzleService } from '../database/drizzle.service';
 import {
   project,
@@ -11,7 +11,7 @@ import {
   tree,
 } from 'src/database/schema';
 import { CacheService } from 'src/cache/cache.service';
-import { publishedInterventionFilter } from '../approval-board/approval.util';
+import { countedInterventionFilter } from '../approval-board/approval.util';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 const MULTI_TREE_TYPES = ['multi-tree-registration', 'enrichment-planting'];
@@ -69,15 +69,23 @@ export class ExternalService {
   }
 
   private async buildProjectInterventions(projectUid: string, cacheKey: string): Promise<any[]> {
-    // Only projects that are meant to be seen: public, in the platform
-    // workspace (the same rule as ProjectsService.isPlatformProject). Anything
-    // else answers exactly like a missing project, so the endpoint cannot be
-    // used to tell a private project from one that does not exist.
+    // Only projects that are meant to be seen: public, not suspended or
+    // disabled, and in the platform workspace (the same rule as
+    // ProjectsService.isPlatformProject). Anything else answers exactly like a
+    // missing project, so the endpoint cannot be used to tell a private project
+    // from one that does not exist.
     const projectRow = await this.drizzleService.db
       .select({ uid: project.uid, slug: workspace.slug, type: workspace.type })
       .from(project)
       .innerJoin(workspace, eq(project.workspaceId, workspace.id))
-      .where(and(eq(project.uid, projectUid), isNull(project.deletedAt), eq(project.isPublic, true)))
+      .where(
+        and(
+          eq(project.uid, projectUid),
+          isNull(project.deletedAt),
+          eq(project.isPublic, true),
+          notInArray(project.status, ['suspended', 'disabled']),
+        ),
+      )
       .limit(1);
 
     const isPlatform =
@@ -143,8 +151,9 @@ export class ExternalService {
         and(
           eq(project.uid, projectUid),
           isNull(intervention.deletedAt),
-          // Only publish approved (or never-gated) interventions externally
-          publishedInterventionFilter(),
+          // Approved or never gated, and really done: a plan is not a planting,
+          // and readers of this payload cannot tell the two apart
+          countedInterventionFilter(),
           // Monitoring plots are not interventions and must not be published here
           fieldInterventionsOnly(),
         ),

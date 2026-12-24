@@ -110,6 +110,7 @@
   "plot_refresh": "Actualiser les placettes",
   "plot_refresh_needs_internet": "Actualiser les placettes demande une connexion Internet.",
   "plot_refresh_failed": "Impossible d'actualiser les placettes. Veuillez réessayer.",
+  "plot_refresh_partial": "Certains projets n'ont pas pu être actualisés. Veuillez réessayer.",
   "plot_refresh_up_to_date": "Les placettes sont à jour",
   "plot_refresh_added": "ajoutée(s)",
   "plot_refresh_updated": "mise(s) à jour",

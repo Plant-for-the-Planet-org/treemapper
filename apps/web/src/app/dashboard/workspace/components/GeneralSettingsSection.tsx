@@ -11,6 +11,7 @@ import { useToken } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import type { WorkspaceSettings, ApprovalGatedSource } from '../types';
 import { DEFAULT_WORKSPACE_SETTINGS, normalizeApprovalSettings } from '../types';
+import { changedWorkspaceSettings } from '../settingsDiff';
 import {
   Button,
   Card,
@@ -119,11 +120,19 @@ export function GeneralSettingsSection() {
   const [isSaving, setIsSaving] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  // The settings as the server holds them, null until they have loaded. A save
+  // sends only what differs from these.
+  const [stored, setStored] = useState<WorkspaceSettings | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!accessToken || !workspaceUid) return;
+    let active = true;
     // Reset to defaults so a previous workspace's settings never linger while loading.
     setSettings(DEFAULT_WORKSPACE_SETTINGS);
+    setStored(null);
+    setSaveError('');
     setProjects([]);
     setIsLoading(true);
     Promise.all([
@@ -131,15 +140,26 @@ export function GeneralSettingsSection() {
       getWorkspaceProjectsApi(accessToken, workspaceUid),
     ])
       .then(([settingsRes, projectsRes]) => {
+        if (!active) return;
         if (settingsRes?.data && !settingsRes.error) {
-          setSettings({ ...DEFAULT_WORKSPACE_SETTINGS, ...settingsRes.data });
+          const loaded = { ...DEFAULT_WORKSPACE_SETTINGS, ...settingsRes.data };
+          setSettings(loaded);
+          setStored(loaded);
         }
         if (Array.isArray(projectsRes)) {
           setProjects(projectsRes.map((p: { uid: string; name: string }) => ({ uid: p.uid, name: p.name })));
         }
       })
-      .finally(() => setIsLoading(false));
-  }, [accessToken, workspaceUid]);
+      .catch(() => {
+        // Nothing was loaded: `stored` stays null and the page says so.
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, workspaceUid, reloadKey]);
 
   const patch = (update: Partial<WorkspaceSettings>) =>
     setSettings((prev) => ({ ...prev, ...update }));
@@ -179,19 +199,24 @@ export function GeneralSettingsSection() {
     patchNotifications({ interventionProjectWhitelist: next });
   };
 
+  const changes = stored ? changedWorkspaceSettings(stored, settings) : null;
+  const changesApproval = !!(
+    changes && ('approvalBoardEnabled' in changes || 'approvalSettings' in changes)
+  );
+
   const confirmSave = async () => {
-    if (!workspaceUid) return;
+    if (!workspaceUid || !changes) return;
     setIsSaving(true);
-    const result = await updateWorkspaceSettings(
-      accessToken,
-      workspaceUid,
-      settings,
-    );
+    setSaveError('');
+    const result = await updateWorkspaceSettings(accessToken, workspaceUid, changes);
     setIsSaving(false);
     setShowSaveModal(false);
     if (result && !result.error) {
+      setStored(settings);
       setSavedOk(true);
       setTimeout(() => setSavedOk(false), 3000);
+    } else {
+      setSaveError(result?.message || 'Could not save the settings. Please try again.');
     }
   };
 
@@ -201,6 +226,17 @@ export function GeneralSettingsSection() {
     return (
       <Card>
         <CardContent className="p-6 text-sm text-gray-500">Loading settings...</CardContent>
+      </Card>
+    );
+  }
+
+  if (!stored) {
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-between gap-4 p-6 text-sm text-gray-500">
+          The settings could not be loaded.
+          <Button onClick={() => setReloadKey((k) => k + 1)}>Try again</Button>
+        </CardContent>
       </Card>
     );
   }
@@ -221,7 +257,7 @@ export function GeneralSettingsSection() {
             <SectionHeader icon={CheckSquare} title="Approval Board" />
             <SettingRow
               label="Auto-enable approval board"
-              description="Turns the approval board on for every project in this workspace, including existing ones, and enables it by default for new projects."
+              description="Changing this turns the approval board on or off for all existing projects in this workspace and for new ones. Personal projects are left out."
             >
               <Toggle
                 checked={settings.approvalBoardEnabled}
@@ -236,8 +272,8 @@ export function GeneralSettingsSection() {
                     Require approval for interventions from
                   </p>
                   <p className="mb-1 text-xs text-gray-500">
-                    Applies to every project in this workspace. Only the sources you turn on need
-                    approval. Others are published right away.
+                    A change here also applies to all existing projects, except personal ones. Only
+                    the sources you turn on need approval. Others are published right away.
                   </p>
                   <div className="divide-y divide-gray-100">
                     <SubToggleRow
@@ -404,7 +440,8 @@ export function GeneralSettingsSection() {
         {savedOk && (
           <span className="text-sm font-medium text-[#007A49]">Settings saved.</span>
         )}
-        <Button onClick={() => setShowSaveModal(true)} disabled={isSaving}>
+        {saveError && <span className="text-sm font-medium text-red-600">{saveError}</span>}
+        <Button onClick={() => setShowSaveModal(true)} disabled={isSaving || !changes}>
           <Save className="mr-2 h-4 w-4" />
           {isSaving ? 'Saving…' : 'Save Changes'}
         </Button>
@@ -415,7 +452,11 @@ export function GeneralSettingsSection() {
         onClose={() => setShowSaveModal(false)}
         onConfirm={confirmSave}
         title="Save Workspace Settings"
-        description="Are you sure you want to save these settings? They will apply to all new projects and members in this workspace."
+        description={
+          changesApproval
+            ? 'Your approval changes will also apply to all existing projects in this workspace, except personal ones. Approval settings you did not change stay as each project has them.'
+            : 'Save these settings for this workspace? Existing projects keep their own settings.'
+        }
         confirmText="Save"
       />
     </>

@@ -11,6 +11,8 @@ import { getType } from '@turf/invariant';
 import { DrizzleService } from '../database/drizzle.service';
 import { AuditService } from '../audit/audit.service';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
+import { isTemporaryDbError, toSyncException } from '../common/utils/db-error';
+import { TreeStatus, latestVisit, lockTreeHistory, newestValues, visitDate } from '../common/utils/tree-visits';
 import { generateUid } from 'src/util/uidGenerator';
 import { generateParentHID } from 'src/util/hidGenerator';
 import {
@@ -34,6 +36,7 @@ import {
   MonitoringPlotUploadResponseDto,
   PlotPlantDto,
   PlotImageDto,
+  RemeasurePlantDto,
   UploadRemeasurementsDto,
   RemeasurementResultDto,
   AddPlotPlantsDto,
@@ -43,8 +46,6 @@ import {
   UpdateMonitoringPlotDto,
   UpdatePlotGroupDto,
 } from './dto/monitoring-plots.dto';
-
-type TreeStatus = 'alive' | 'dead' | 'unknown' | 'removed' | 'sick';
 
 /**
  * Words that mean the plant was standing when it was recorded.
@@ -60,6 +61,17 @@ const STANDING_STATUS_WORDS = [
   'planted',
   'recruit',
 ];
+
+/**
+ * A size as it may be stored, or null when nothing was measured. The app has no
+ * empty number, so it sends 0 for a tree found dead without being measured, and
+ * every version already out there keeps doing that. Writing the 0 would replace
+ * the last real size of the tree.
+ */
+export function measuredSize(status: string | null, value: number | null | undefined): number | null {
+  if (value == null) return null;
+  return status === 'dead' && value === 0 ? null : value;
+}
 
 /** The image.type enum. An unknown word from a client falls back to 'overview'. */
 const IMAGE_TYPES = [
@@ -139,6 +151,7 @@ export class MonitoringPlotsService {
           .where(eq(intervention.idempotencyKey, dto.clientId))
           .limit(1);
         if (existing.length > 0) {
+          await this.addWhatIsNew(existing[0], dto, membership);
           return this.buildExistingResult(existing[0].id, existing[0].uid, existing[0].hid);
         }
       }
@@ -404,6 +417,8 @@ export class MonitoringPlotsService {
       });
 
       if (result.replayed) {
+        // Without photos: the first request may still be storing its own.
+        await this.addWhatIsNew(result.intervention, { ...dto, images: [] }, membership);
         return this.buildExistingResult(
           result.intervention.id,
           result.intervention.uid,
@@ -441,7 +456,7 @@ export class MonitoringPlotsService {
     } catch (error) {
       if (error?.status) throw error;
       this.logger.error(`Failed to upload monitoring plot: ${error?.message}`, error?.stack);
-      throw new BadRequestException(`Failed to upload monitoring plot: ${error?.message}`);
+      throw toSyncException(error, 'Failed to upload monitoring plot');
     }
   }
 
@@ -497,7 +512,7 @@ export class MonitoringPlotsService {
       try {
         // The tree must exist, belong to this project, and be a plot tree.
         const [treeRow] = await this.drizzleService.db
-          .select({ id: tree.id, status: tree.status, image: tree.image })
+          .select({ id: tree.id, image: tree.image })
           .from(tree)
           .innerJoin(intervention, eq(tree.interventionId, intervention.id))
           .where(
@@ -517,42 +532,34 @@ export class MonitoringPlotsService {
         }
 
         const measurements = p.measurements ?? [];
-        const clientIds = measurements.map((m) => m.clientId).filter((c): c is string => !!c);
-        // Which of these measurements are already persisted?
-        const existing = clientIds.length
-          ? await this.drizzleService.db
-              .select({ cid: sql<string>`${treeRecord.metadata}->>'clientId'` })
-              .from(treeRecord)
-              .where(
-                and(
-                  eq(treeRecord.treeId, treeRow.id),
-                  inArray(sql`${treeRecord.metadata}->>'clientId'`, clientIds),
-                ),
-              )
-          : [];
-        const seen = new Set(existing.map((e) => e.cid));
-
-        const now = new Date();
-        let prevStatus = (treeRow.status as TreeStatus) ?? 'alive';
         let inserted = 0;
         let skipped = 0;
-        let lastHeight: number | null = null;
-        let lastWidth: number | null = null;
-        let lastMeasuredAt: Date | null = null;
         // One photo per visit, stored after the transaction commits.
         const visitPhotos: ImageRowInput[] = [];
 
         await this.drizzleService.db.transaction(async (tx) => {
-          for (const entry of measurements) {
-            if (entry.clientId && seen.has(entry.clientId)) { skipped++; continue; }
+          const { now, visits, clientIds, ...before } = await lockTreeHistory(tx, treeRow.id);
+          let status = before.status;
+          let lastVisit: Date | null = null;
+          const changes: Partial<typeof tree.$inferInsert> = {};
 
-            const recordedAtRaw = entry.date ? new Date(entry.date) : now;
-            const recordedAt = recordedAtRaw > now ? now : recordedAtRaw;
+          for (const entry of measurements) {
+            // Saved by an earlier try whose answer never reached the phone.
+            if (entry.clientId && clientIds.has(entry.clientId)) { skipped++; continue; }
+
+            const recordedAt = visitDate(entry.date, now);
             if (entry.image) {
               visitPhotos.push({ filename: entry.image, capturedAt: entry.date });
             }
             const mapped = this.mapStatus(entry.status);
-            const changed = mapped !== null && mapped !== prevStatus;
+            const height = measuredSize(mapped, entry.length);
+            const width = measuredSize(mapped, entry.width);
+            const visit = { recordedAt, height, width, image: entry.image || null };
+            const newest = newestValues(visit, visits);
+            // The app only says "standing" or "dead". Standing is no news for a tree
+            // set to sick or removed on the dashboard, or once a newer visit is in.
+            const plainVisit = mapped === 'alive' && (!newest.status || status === 'sick' || status === 'removed');
+            const changed = mapped !== null && mapped !== status && !plainVisit;
 
             await tx.insert(treeRecord).values({
               uid: generateUid('treerec'),
@@ -560,38 +567,33 @@ export class MonitoringPlotsService {
               recordedById: membership.userId,
               recordType: 'measurement',
               recordedAt,
-              height: entry.length ?? null,
-              width: entry.width ?? null,
-              previousStatus: changed ? prevStatus : null,
+              height,
+              width,
+              previousStatus: changed ? status : null,
               newStatus: changed ? mapped : null,
               image: entry.image || null,
               metadata: { clientId: entry.clientId || null, lengthUnit: entry.lengthUnit || null, widthUnit: entry.widthUnit || null },
             });
 
-            if (changed) prevStatus = mapped;
-            if (entry.length != null) lastHeight = entry.length;
-            if (entry.width != null) lastWidth = entry.width;
-            if (!lastMeasuredAt || recordedAt > lastMeasuredAt) lastMeasuredAt = recordedAt;
+            if (newest.height) changes.height = height;
+            if (newest.width) changes.width = width;
+            if (changed && newest.status) {
+              status = mapped;
+              changes.status = mapped;
+              changes.statusChangedAt = recordedAt;
+              // dead_tree_has_reason check: a dead tree must carry a reason.
+              changes.statusReason = mapped === 'dead' ? 'Reported dead on device' : null;
+            }
+            if (!lastVisit || recordedAt > lastVisit) lastVisit = recordedAt;
+            visits.push(visit);
+            if (entry.clientId) clientIds.add(entry.clientId);
             inserted++;
           }
 
-          // Reflect the latest reading on the tree itself (only if we added rows).
-          if (inserted > 0) {
-            const statusChanged = prevStatus !== (treeRow.status as TreeStatus);
+          if (lastVisit) {
             await tx
               .update(tree)
-              .set({
-                remeasured: true,
-                ...(lastHeight != null && { height: lastHeight }),
-                ...(lastWidth != null && { width: lastWidth }),
-                ...(lastMeasuredAt && { lastMeasurementDate: lastMeasuredAt }),
-                ...(statusChanged && {
-                  status: prevStatus,
-                  statusChangedAt: now,
-                  // dead_tree_has_reason check: a dead tree must carry a reason.
-                  statusReason: prevStatus === 'dead' ? 'Reported dead on device' : null,
-                }),
-              })
+              .set({ ...changes, remeasured: true, lastMeasurementDate: latestVisit(lastVisit) })
               .where(eq(tree.id, treeRow.id));
           }
         });
@@ -615,6 +617,9 @@ export class MonitoringPlotsService {
         results.push({ treeUid: p.treeUid, inserted, skipped, found: true });
       } catch (error) {
         this.logger.error(`Failed to remeasure tree ${p.treeUid}: ${error?.message}`, error?.stack);
+        // "Not found" makes the app say the tree is gone from the server. Trees
+        // already saved in this loop are skipped when the whole upload repeats.
+        if (isTemporaryDbError(error)) throw toSyncException(error, 'Failed to save the measurements');
         results.push({ treeUid: p.treeUid, inserted: 0, skipped: 0, found: false });
       }
     }
@@ -660,27 +665,6 @@ export class MonitoringPlotsService {
       }
       const interventionId = plotIntervention.id;
 
-      // Idempotency: plants already created for this plot (matched by the mobile
-      // plot id stored on the planting record) are returned, not recreated.
-      const clientIds = plants.map((p) => p.clientId).filter((c): c is string => !!c);
-      const alreadyCreated = clientIds.length
-        ? await this.drizzleService.db
-            .select({ treeUid: tree.uid, treeHid: tree.hid, cid: sql<string>`${treeRecord.metadata}->>'clientId'` })
-            .from(treeRecord)
-            .innerJoin(tree, eq(treeRecord.treeId, tree.id))
-            .where(
-              and(
-                eq(tree.interventionId, interventionId),
-                eq(treeRecord.recordType, 'planting'),
-                inArray(sql`${treeRecord.metadata}->>'clientId'`, clientIds),
-              ),
-            )
-        : [];
-      const existingByClient = new Map(alreadyCreated.map((r) => [r.cid, r]));
-
-      const toCreate = plants.filter((p) => !p.clientId || !existingByClient.has(p.clientId));
-      const speciesByKey = await this.resolvePlotSpecies(toCreate);
-
       const now = new Date();
       const startDate = now;
       const resolvedKey = (s: { scientificSpeciesId: number | null; speciesName: string }) =>
@@ -693,8 +677,32 @@ export class MonitoringPlotsService {
       // the new plants down with it.
       const pendingImages: PendingImages[] = [];
 
-      await this.drizzleService.db.transaction(async (tx) => {
-        // Existing intervention_species for this plot, keyed for reuse.
+      const existingByClient = await this.drizzleService.db.transaction(async (tx) => {
+        await this.lockPlot(tx, interventionId);
+
+        // Idempotency: plants already created for this plot (matched by the mobile
+        // plot id stored on the planting record) are returned, not recreated.
+        const clientIds = plants.map((p) => p.clientId).filter((c): c is string => !!c);
+        const alreadyCreated = clientIds.length
+          ? await tx
+              .select({ treeUid: tree.uid, treeHid: tree.hid, cid: sql<string>`${treeRecord.metadata}->>'clientId'` })
+              .from(treeRecord)
+              .innerJoin(tree, eq(treeRecord.treeId, tree.id))
+              .where(
+                and(
+                  eq(tree.interventionId, interventionId),
+                  eq(treeRecord.recordType, 'planting'),
+                  inArray(sql`${treeRecord.metadata}->>'clientId'`, clientIds),
+                ),
+              )
+          : [];
+        const alreadyByClient = new Map(alreadyCreated.map((r) => [r.cid, r]));
+
+        const toCreate = plants.filter((p) => !p.clientId || !alreadyByClient.has(p.clientId));
+        const speciesByKey = await this.resolvePlotSpecies(toCreate, tx);
+
+        // Existing intervention_species for this plot, keyed for reuse. A retired
+        // row counts nowhere, so a tree on it would be missing from the totals.
         const existingSpecies = await tx
           .select({
             id: interventionSpecies.id,
@@ -703,7 +711,10 @@ export class MonitoringPlotsService {
             speciesCount: interventionSpecies.speciesCount,
           })
           .from(interventionSpecies)
-          .where(eq(interventionSpecies.interventionId, interventionId));
+          .where(and(
+            eq(interventionSpecies.interventionId, interventionId),
+            sql`${interventionSpecies.deletedAt} IS NULL`,
+          ));
         const speciesIdByResolvedKey = new Map<string, number>(
           existingSpecies.map((s) => [resolvedKey({ scientificSpeciesId: s.scientificSpeciesId, speciesName: s.speciesName || '' }), s.id]),
         );
@@ -766,9 +777,17 @@ export class MonitoringPlotsService {
             .set({ totalTreeCount: sql`${intervention.totalTreeCount} + ${toCreate.length}` })
             .where(eq(intervention.id, interventionId));
         }
+        return alreadyByClient;
       });
 
       await this.storeImages(pendingImages, 'mobile', membership.userId);
+      await this.addNewVisits(
+        interventionId,
+        plants
+          .filter((p) => p.clientId && existingByClient.has(p.clientId))
+          .map((p) => ({ treeUid: existingByClient.get(p.clientId as string)!.treeUid, measurements: p.timeline ?? [] })),
+        membership,
+      );
 
       // Merge freshly-created with already-existing (replayed) plants.
       const replayed = plants
@@ -779,7 +798,7 @@ export class MonitoringPlotsService {
     } catch (error) {
       if (error?.status) throw error;
       this.logger.error(`Failed to add plot plants: ${error?.message}`, error?.stack);
-      throw new BadRequestException(`Failed to add plot plants: ${error?.message}`);
+      throw toSyncException(error, 'Failed to add plot plants');
     }
   }
 
@@ -820,40 +839,44 @@ export class MonitoringPlotsService {
       }
       const interventionId = plotIntervention.id;
 
-      // Idempotency: observations already stored for this plot (matched on the
-      // mobile obs id in metadata) are returned, not re-inserted.
-      const clientIds = observations.map((o) => o.clientId).filter((c): c is string => !!c);
-      const alreadyCreated = clientIds.length
-        ? await this.drizzleService.db
-            .select({ uid: plotObservation.uid, cid: sql<string>`${plotObservation.metadata}->>'clientId'` })
-            .from(plotObservation)
-            .where(
-              and(
-                eq(plotObservation.interventionId, interventionId),
-                inArray(sql`${plotObservation.metadata}->>'clientId'`, clientIds),
-              ),
-            )
-        : [];
-      const existingByClient = new Map(alreadyCreated.map((r) => [r.cid, r.uid]));
-
-      const toCreate = observations.filter((o) => !o.clientId || !existingByClient.has(o.clientId));
-
       const created: { clientId: string; uid: string }[] = [];
-      if (toCreate.length > 0) {
-        const rows = toCreate.map((o) => ({
-          uid: generateUid('plobs'),
-          interventionId,
-          type: o.type,
-          observedAt: new Date(o.observedAt),
-          unit: o.unit || null,
-          value: o.value ?? null,
-          metadata: o.clientId ? { clientId: o.clientId } : null,
-        }));
-        await this.drizzleService.db.insert(plotObservation).values(rows);
-        toCreate.forEach((o, i) => {
-          if (o.clientId) created.push({ clientId: o.clientId, uid: rows[i].uid });
-        });
-      }
+      const existingByClient = await this.drizzleService.db.transaction(async (tx) => {
+        await this.lockPlot(tx, interventionId);
+
+        // Idempotency: observations already stored for this plot (matched on the
+        // mobile obs id in metadata) are returned, not re-inserted.
+        const clientIds = observations.map((o) => o.clientId).filter((c): c is string => !!c);
+        const alreadyCreated = clientIds.length
+          ? await tx
+              .select({ uid: plotObservation.uid, cid: sql<string>`${plotObservation.metadata}->>'clientId'` })
+              .from(plotObservation)
+              .where(
+                and(
+                  eq(plotObservation.interventionId, interventionId),
+                  inArray(sql`${plotObservation.metadata}->>'clientId'`, clientIds),
+                ),
+              )
+          : [];
+        const alreadyByClient = new Map(alreadyCreated.map((r) => [r.cid, r.uid]));
+
+        const toCreate = observations.filter((o) => !o.clientId || !alreadyByClient.has(o.clientId));
+        if (toCreate.length > 0) {
+          const rows = toCreate.map((o) => ({
+            uid: generateUid('plobs'),
+            interventionId,
+            type: o.type,
+            observedAt: new Date(o.observedAt),
+            unit: o.unit || null,
+            value: o.value ?? null,
+            metadata: o.clientId ? { clientId: o.clientId } : null,
+          }));
+          await tx.insert(plotObservation).values(rows);
+          toCreate.forEach((o, i) => {
+            if (o.clientId) created.push({ clientId: o.clientId, uid: rows[i].uid });
+          });
+        }
+        return alreadyByClient;
+      });
 
       // Merge freshly-created with already-existing (replayed) observations.
       const replayed = observations
@@ -864,7 +887,7 @@ export class MonitoringPlotsService {
     } catch (error) {
       if (error?.status) throw error;
       this.logger.error(`Failed to add plot observations: ${error?.message}`, error?.stack);
-      throw new BadRequestException(`Failed to add plot observations: ${error?.message}`);
+      throw toSyncException(error, 'Failed to add plot observations');
     }
   }
 
@@ -956,7 +979,7 @@ export class MonitoringPlotsService {
     } catch (error) {
       if (error?.status) throw error;
       this.logger.error(`Failed to add plot images: ${error?.message}`, error?.stack);
-      throw new BadRequestException(`Failed to add plot images: ${error?.message}`);
+      throw toSyncException(error, 'Failed to add plot images');
     }
   }
 
@@ -1028,7 +1051,7 @@ export class MonitoringPlotsService {
     } catch (error) {
       if (error?.status) throw error;
       this.logger.error(`Failed to create plot group: ${error?.message}`, error?.stack);
-      throw new BadRequestException(`Failed to create plot group: ${error?.message}`);
+      throw toSyncException(error, 'Failed to create plot group');
     }
   }
 
@@ -1188,7 +1211,8 @@ export class MonitoringPlotsService {
         .where(
           and(
             inArray(tree.interventionId, plotIds),
-            sql`${treeRecord.height} IS NOT NULL`,
+            // 0 is no measurement: older rows hold it for trees found dead.
+            sql`${treeRecord.height} > 0`,
             sql`${treeRecord.deletedAt} IS NULL`,
           ),
         )
@@ -2199,10 +2223,72 @@ export class MonitoringPlotsService {
     return { id: uid, hid, plotUid: '', treeCount: 0, observationCount: 0 };
   }
 
+  /**
+   * The phone sent this plot before, but the answer never reached it. What was
+   * noted since then comes only with this copy, because after our answer the
+   * phone counts all of it as sent. Plants and visits follow with addPlotPlants.
+   */
+  private async addWhatIsNew(
+    plot: typeof intervention.$inferSelect,
+    dto: CreateMonitoringPlotDto,
+    membership: ProjectGuardResponse,
+  ): Promise<void> {
+    if (plot.deletedAt || plot.projectId !== membership.projectId) return;
+
+    const observations = (dto.observations ?? []).filter((o) => o.clientId);
+    if (observations.length > 0) {
+      await this.addPlotObservations({ plotUid: plot.uid, observations }, membership);
+    }
+
+    // A photo gets a new file name each time it is sent, so only the moment it
+    // was taken (see storeImages) tells whether it is here already.
+    const photos = (dto.images ?? []).filter((i) => i.capturedAt);
+    if (photos.length === 0) return;
+    const stored = await this.drizzleService.db
+      .select({ takenAt: image.createdAt })
+      .from(image)
+      .where(and(eq(image.entityType, 'intervention'), eq(image.entityId, plot.id)));
+    const known = new Set(stored.map((s) => s.takenAt.getTime()));
+    const images = photos.filter((i) => !known.has(new Date(i.capturedAt as string).getTime()));
+    if (images.length > 0) await this.addPlotImages({ plotUid: plot.uid, images }, membership);
+  }
+
+  /** The same for plants that were sent before: saves the visits noted since then. */
+  private async addNewVisits(
+    interventionId: number,
+    plants: RemeasurePlantDto[],
+    membership: ProjectGuardResponse,
+  ): Promise<void> {
+    if (plants.length === 0) return;
+    const saved = await this.drizzleService.db
+      .select({ clientId: sql<string | null>`${treeRecord.metadata}->>'clientId'` })
+      .from(treeRecord)
+      .innerJoin(tree, eq(treeRecord.treeId, tree.id))
+      .where(eq(tree.interventionId, interventionId));
+    const known = new Set(saved.map((s) => s.clientId));
+    const unsaved = plants
+      .map((p) => ({ ...p, measurements: p.measurements.filter((m) => m.clientId && !known.has(m.clientId)) }))
+      .filter((p) => p.measurements.length > 0);
+    if (unsaved.length > 0) await this.addRemeasurements({ plants: unsaved }, membership);
+  }
+
   /** A stable key that groups plants of the same species. */
   private speciesKey(plant: PlotPlantDto): string {
     if (plant.scientificSpecies) return `sci:${plant.scientificSpecies}`;
     return `unknown:${(plant.speciesName || '').toLowerCase().trim()}`;
+  }
+
+  /**
+   * One request at a time for a plot. A phone may send the same plants again
+   * while its first request still runs. The second one waits here, and then finds
+   * what the first one saved.
+   */
+  private async lockPlot(tx: any, interventionId: number): Promise<void> {
+    await tx
+      .select({ id: intervention.id })
+      .from(intervention)
+      .where(eq(intervention.id, interventionId))
+      .for('update');
   }
 
   /**
@@ -2211,6 +2297,7 @@ export class MonitoringPlotsService {
    */
   private async resolvePlotSpecies(
     plants: PlotPlantDto[],
+    db: any = this.drizzleService.db,
   ): Promise<Map<string, { key: string; scientificSpeciesId: number | null; isUnknown: boolean; speciesName: string; commonName: string | null; speciesCount: number }>> {
     const map = new Map<string, { key: string; scientificSpeciesUid: string | null; speciesName: string; commonName: string | null; speciesCount: number }>();
 
@@ -2235,8 +2322,8 @@ export class MonitoringPlotsService {
     const uids = Array.from(map.values())
       .map((s) => s.scientificSpeciesUid)
       .filter((u): u is string => !!u);
-    const found = uids.length
-      ? await this.drizzleService.db
+    const found: { id: number; uid: string; scientificName: string }[] = uids.length
+      ? await db
           .select({ id: scientificSpecies.id, uid: scientificSpecies.uid, scientificName: scientificSpecies.scientificName })
           .from(scientificSpecies)
           .where(inArray(scientificSpecies.uid, uids))
@@ -2281,7 +2368,6 @@ export class MonitoringPlotsService {
     const hasLocation = plant.latitude != null && plant.longitude != null;
     const pointGeo = hasLocation ? { type: 'Point', coordinates: [plant.longitude, plant.latitude] } : null;
     const pointSQL = pointGeo ? sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(pointGeo)}), 4326)` : null;
-    const latest = this.latestTimeline(plant);
     const plantingDate = plant.plantingDate ? new Date(plant.plantingDate) : startDate;
     const treeUid = generateUid('tree');
     const treeHid = generateParentHID();
@@ -2303,8 +2389,8 @@ export class MonitoringPlotsService {
         originalGeometry: pointGeo,
         latitude: plant.latitude ?? null,
         longitude: plant.longitude ?? null,
-        height: latest?.length ?? null,
-        width: latest?.width ?? null,
+        height: this.latestSize(plant, 'length'),
+        width: this.latestSize(plant, 'width'),
         // The plant's own photo, so the dashboard tree row shows one without
         // reading the image table.
         image: plant.image || null,
@@ -2354,8 +2440,8 @@ export class MonitoringPlotsService {
         recordedById: userId,
         recordType: 'measurement',
         recordedAt: recordedAt > now ? now : recordedAt,
-        height: entry.length ?? null,
-        width: entry.width ?? null,
+        height: measuredSize(mapped, entry.length),
+        width: measuredSize(mapped, entry.width),
         previousStatus: changed ? prevStatus : null,
         newStatus: changed ? mapped : null,
         image: entry.image || null,
@@ -2380,15 +2466,18 @@ export class MonitoringPlotsService {
     };
   }
 
-  /** Pick the most recent timeline entry by date (used to seed tree height/width). */
-  private latestTimeline(plant: PlotPlantDto) {
-    const timeline = plant.timeline ?? [];
-    if (timeline.length === 0) return null;
-    return [...timeline].sort((a, b) => {
+  /** The most recent size in a plant's timeline (used to seed tree height/width). */
+  private latestSize(plant: PlotPlantDto, key: 'length' | 'width'): number | null {
+    const newestFirst = [...(plant.timeline ?? [])].sort((a, b) => {
       const da = a.date ? new Date(a.date).getTime() : 0;
       const db = b.date ? new Date(b.date).getTime() : 0;
       return db - da;
-    })[0];
+    });
+    for (const entry of newestFirst) {
+      const size = measuredSize(this.mapStatus(entry.status), entry[key]);
+      if (size !== null) return size;
+    }
+    return null;
   }
 
   /**

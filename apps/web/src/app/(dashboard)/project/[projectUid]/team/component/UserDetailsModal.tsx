@@ -98,7 +98,8 @@ const UserDetailsModal = ({ isOpen, onClose, user, handleRefresh, isImpersonatin
 
   const handleRoleChange = (value: string) => {
     setCurrentRole(value)
-    setIsEdited(value !== user.role)
+    // user.role is capitalised for display, the select values are not.
+    setIsEdited(value !== user.role?.toLowerCase())
     setSaveSuccess(false)
   }
 

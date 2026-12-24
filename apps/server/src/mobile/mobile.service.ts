@@ -10,6 +10,11 @@ import { CaptureStatus } from 'src/interventions/interventions.service';
 import { project, projectMember, workspace, site, scientificSpecies, intervention, tree, interventionSpecies, user, auditLog, workspaceMember, projectSpecies, notifications, migrationRequest, treeRecord, image, feedback } from 'src/database/schema';
 import { CreateFeedbackDto } from './dto/feedback.dto';
 import { RecordPlannedInterventionDto } from './dto/record-planned-intervention.dto';
+import { clientTreeUid } from './client-tree-uid';
+import { effectiveExtraPermissions } from '../projects/extra-permissions.util';
+import { isTemporaryDbError, toSyncException } from '../common/utils/db-error';
+import { cappedAtNow, latestVisit, lockTreeHistory, newestValues, visitDate } from '../common/utils/tree-visits';
+import { to2DGeoJSON } from '../common/utils/geojson-2d';
 import { readTreeLocationAccuracy } from './location-accuracy';
 import { interventionRequiresApproval, siteRequiresApproval } from '../approval-board/approval.util';
 import { assertSiteAccess } from '../common/site-access';
@@ -60,7 +65,14 @@ export interface RemeasurementDto {
   eventDate?: string | Date;
   metadata?: any;
   imageFilename?: string; // Filename of uploaded image for tree record
+  clientId?: string; // The phone's own id of this visit (not sent up to app 3.0.9)
 }
+
+// An earlier try saved this visit, but its answer never reached the phone.
+const VISIT_ALREADY_SAVED = { success: true, message: 'This visit is already saved' };
+
+const visitMetadata = ({ metadata, clientId }: RemeasurementDto) =>
+  clientId ? { ...metadata, clientId } : metadata || null;
 
 export interface InterventionResponseItem {
   nextMeasurementDate: null;
@@ -557,6 +569,8 @@ export class MobileService {
       if (error instanceof ForbiddenException || error instanceof NotFoundException || error instanceof BadRequestException) {
         throw error;
       }
+      // The photo is already in storage. Answering "done" here would lose it.
+      if (isTemporaryDbError(error)) throw toSyncException(error, 'Failed to attach the photo');
       console.log(error)
       return false;
     }
@@ -629,15 +643,7 @@ export class MobileService {
       this.logger.log(`[recordPlanned] step2 species id=${speciesRow.id} name=${speciesRow.speciesName} unknown=${speciesRow.isUnknown}`);
 
       // 3. Does a single tree already exist for this plan? (upsert)
-      const [existingTree] = await this.drizzleService.db
-        .select({ id: tree.id, uid: tree.uid, hid: tree.hid, createdById: tree.createdById })
-        .from(tree)
-        .where(and(
-          eq(tree.interventionId, interventionRow.id),
-          eq(tree.treeType, 'single'),
-          isNull(tree.deletedAt),
-        ))
-        .limit(1);
+      const existingTree = await this.findPlannedTree(this.drizzleService.db, interventionRow.id);
 
       this.logger.log(`[recordPlanned] step3 existingTree=${existingTree ? existingTree.id : 'none'}`);
 
@@ -688,21 +694,37 @@ export class MobileService {
         const latlng = this.extractLatLngFromPoint(geometry); // validates Point
         latitude = latlng.latitude;
         longitude = latlng.longitude;
-        locationValue = sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(cleanGeometry)}), 4326)`;
+        locationValue = sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(to2DGeoJSON(cleanGeometry))}), 4326)`;
       }
 
+      // Until the plan is recorded, its start date is the day it was planned,
+      // which is not the day the tree was planted.
       const plantingDate = dto.plantingDate
         ? new Date(dto.plantingDate)
-        : new Date(interventionRow.interventionStartDate);
+        : isPlan
+          ? new Date()
+          : new Date(interventionRow.interventionStartDate);
       this.logger.log(`[recordPlanned] step4 geometryPresent=${!!geometry} lat=${latitude} lng=${longitude} plantingDate=${plantingDate?.toISOString?.() ?? plantingDate}`);
 
       this.logger.log(`[recordPlanned] step5 opening transaction`);
       const recorded = await this.drizzleService.db.transaction(async (tx) => {
+        // The phone may try again while its first request still runs. The second
+        // one waits here and then finds the tree of the first.
+        await tx
+          .select({ id: intervention.id })
+          .from(intervention)
+          .where(eq(intervention.id, interventionRow.id))
+          .for('update');
+        const savedTree = existingTree ?? await this.findPlannedTree(tx, interventionRow.id);
+        if (savedTree && !existingTree && !isManager && savedTree.createdById !== membership.userId) {
+          throw new ForbiddenException('This plan is already recorded. Ask a project admin to change it.');
+        }
+
         let treeId: number;
         let treeUid: string;
-        let treeHid: string | null = existingTree?.hid ?? null;
+        let treeHid: string | null = savedTree?.hid ?? null;
 
-        if (existingTree) {
+        if (savedTree) {
           // Update only the fields that were provided.
           const updateSet: Record<string, any> = { updatedAt: new Date() };
           if (locationValue !== undefined) {
@@ -721,10 +743,10 @@ export class MobileService {
           // so it must never be attached to coordinates it was not taken at.
           if (locationValue !== undefined) updateSet.accuracy = readTreeLocationAccuracy(dto.metadata);
 
-          this.logger.log(`[recordPlanned] tx updating existing tree id=${existingTree.id} set=${JSON.stringify(Object.keys(updateSet))}`);
-          await tx.update(tree).set(updateSet).where(eq(tree.id, existingTree.id));
-          treeId = existingTree.id;
-          treeUid = existingTree.uid;
+          this.logger.log(`[recordPlanned] tx updating existing tree id=${savedTree.id} set=${JSON.stringify(Object.keys(updateSet))}`);
+          await tx.update(tree).set(updateSet).where(eq(tree.id, savedTree.id));
+          treeId = savedTree.id;
+          treeUid = savedTree.uid;
           this.logger.log(`[recordPlanned] tx tree updated id=${treeId}`);
         } else {
           // First recording: the plan never had a tree, so create it.
@@ -760,14 +782,13 @@ export class MobileService {
           treeHid = created.hid;
           this.logger.log(`[recordPlanned] tx tree inserted id=${treeId} uid=${treeUid} hid=${treeHid}`);
 
-          const recordedAt = plantingDate > new Date() ? new Date() : plantingDate;
-          this.logger.log(`[recordPlanned] tx inserting treeRecord recordedAt=${recordedAt?.toISOString?.() ?? recordedAt}`);
+          this.logger.log(`[recordPlanned] tx inserting treeRecord`);
           await tx.insert(treeRecord).values({
             uid: generateUid('treerec'),
             treeId: created.id,
             recordedById: membership.userId,
             recordType: 'planting',
-            recordedAt,
+            recordedAt: cappedAtNow(plantingDate),
             height: dto.measurements?.height ?? null,
             width: dto.measurements?.width ?? null,
           });
@@ -872,14 +893,7 @@ export class MobileService {
         `[recordPlanned] FAILED uid=${interventionUid}: ${error?.message}`,
         error?.stack,
       );
-      if (
-        error instanceof ForbiddenException ||
-        error instanceof NotFoundException ||
-        error instanceof BadRequestException
-      ) {
-        throw error;
-      }
-      throw new BadRequestException(`Failed to record planned intervention: ${error.message}`);
+      throw toSyncException(error, 'Failed to record planned intervention');
     }
   }
 
@@ -1091,7 +1105,7 @@ export class MobileService {
           // write it cannot make (creating a form, for example) is hidden
           // instead of failing with a 403 after the user has done the work.
           role: pm.projectRole,
-          extraPermissions: pm.extraPermissions ?? [],
+          extraPermissions: effectiveExtraPermissions(pm.projectRole, pm.extraPermissions),
           createdById: proj.createdById,
           workspaceId: proj.workspaceId,
           slug: proj.slug,
@@ -1984,6 +1998,29 @@ export class MobileService {
     };
   }
 
+  /** The tree a plan was recorded with. Undefined while it is only a plan. */
+  private async findPlannedTree(db: any, interventionId: number) {
+    const [row]: { id: number; uid: string; hid: string; createdById: number | null }[] = await db
+      .select({ id: tree.id, uid: tree.uid, hid: tree.hid, createdById: tree.createdById })
+      .from(tree)
+      .where(and(
+        eq(tree.interventionId, interventionId),
+        eq(tree.treeType, 'single'),
+        isNull(tree.deletedAt),
+      ))
+      .limit(1);
+    return row;
+  }
+
+  private async findTreeByUid(uid: string): Promise<{ id: string; hid: string } | null> {
+    const [row] = await this.drizzleService.db
+      .select({ uid: tree.uid, hid: tree.hid })
+      .from(tree)
+      .where(eq(tree.uid, uid))
+      .limit(1);
+    return row ? { id: row.uid, hid: row.hid } : null;
+  }
+
   async createNewInterventionMobile(createInterventionDto: any, membership: ProjectGuardResponse): Promise<any> {
     try {
       let newHID = generateParentHID();
@@ -1999,7 +2036,8 @@ export class MobileService {
         }
         siteId = siteData[0].id;
       }
-      const geometry = this.getGeoJSONForPostGIS(createInterventionDto.geometry);
+      const geometry = to2DGeoJSON(this.getGeoJSONForPostGIS(createInterventionDto.geometry));
+      const originalGeometry = to2DGeoJSON(createInterventionDto.geometry);
       const locationValue = sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(geometry)}), 4326)`;
       let flag = false;
       let flagReason: any[] = []
@@ -2025,7 +2063,13 @@ export class MobileService {
           .where(and(eq(intervention.uid, createInterventionDto.parent), eq(intervention.projectId, membership.projectId)))
           .limit(1);
         if (existingParent.length === 0) {
-          throw new Error('No Parent found');
+          throw new BadRequestException('No Parent found');
+        }
+        // A repeat of a tree that was saved while its answer got lost.
+        const repeatUid = clientTreeUid(existingParent[0].uid, createInterventionDto.clientId);
+        if (repeatUid) {
+          const saved = await this.findTreeByUid(repeatUid);
+          if (saved) return saved;
         }
         let sampleSpeciesData = {
           id: 0,
@@ -2043,7 +2087,7 @@ export class MobileService {
             ))
             .limit(1);
           if (!interventionSpeciesData || interventionSpeciesData.length === 0) {
-            throw ''
+            throw new BadRequestException('The species of this tree is not in its planting record');
           } else {
             sampleSpeciesData.id = interventionSpeciesData[0].id
             sampleSpeciesData.name = interventionSpeciesData[0].speciesName || ''
@@ -2060,7 +2104,7 @@ export class MobileService {
             ))
             .limit(1);
           if (!interventionSpeciesData || interventionSpeciesData.length === 0) {
-            throw ''
+            throw new BadRequestException('The species of this tree is not in its planting record');
           } else {
             sampleSpeciesData.id = interventionSpeciesData[0].id
             sampleSpeciesData.name = interventionSpeciesData[0].speciesName || ''
@@ -2069,12 +2113,12 @@ export class MobileService {
         }
         const latlongDetails = this.extractLatLngFromPoint(createInterventionDto.geometry)
         if (!latlongDetails.latitude || !latlongDetails.longitude) {
-          throw 'Location issue'
+          throw new BadRequestException('Location issue');
         }
 
         const payload = {
           hid: generateParentHID(),
-          uid: generateUid('tree'),
+          uid: repeatUid ?? generateUid('tree'),
           interventionId: existingParent[0].id,
           interventionSpeciesId: sampleSpeciesData.id,
           speciesName: sampleSpeciesData.name,
@@ -2088,33 +2132,35 @@ export class MobileService {
           location: locationValue,
           latitude: latlongDetails.latitude,
           longitude: latlongDetails.longitude,
-          originalGeometry: createInterventionDto.geometry,
+          originalGeometry,
           height: createInterventionDto.measurements.height,
           width: createInterventionDto.measurements.width,
           plantingDate: new Date(createInterventionDto.interventionStartDate),
           metadata: createInterventionDto.metadata || null,
         }
-        const sampleResult = await this.drizzleService.db
-          .insert(tree)
-          .values(payload)
-          .returning();
-        if (!sampleResult) {
-          throw new Error('Failed to create singleResult intervention');
-        }
-        const sampleRecordedAt = new Date(createInterventionDto.interventionStartDate);
-        await this.drizzleService.db.insert(treeRecord).values({
-          uid: generateUid('treerec'),
-          treeId: sampleResult[0].id,
-          recordedById: membership.userId,
-          recordType: 'planting',
-          recordedAt: sampleRecordedAt > new Date() ? new Date() : sampleRecordedAt,
-          height: createInterventionDto.measurements?.height ?? null,
-          width: createInterventionDto.measurements?.width ?? null,
+        const sampleTree = await this.drizzleService.db.transaction(async (tx) => {
+          const [inserted] = await tx
+            .insert(tree)
+            .values(payload)
+            .onConflictDoNothing({ target: tree.uid })
+            .returning({ id: tree.id, uid: tree.uid, hid: tree.hid });
+          if (!inserted) return null;
+          await tx.insert(treeRecord).values({
+            uid: generateUid('treerec'),
+            treeId: inserted.id,
+            recordedById: membership.userId,
+            recordType: 'planting',
+            recordedAt: cappedAtNow(payload.plantingDate),
+            height: createInterventionDto.measurements?.height ?? null,
+            width: createInterventionDto.measurements?.width ?? null,
+          });
+          return { id: inserted.uid, hid: inserted.hid };
         });
-        return {
-          id: sampleResult[0].uid,
-          hid: sampleResult[0].hid
-        }
+        // Nothing inserted: the same tree arrived twice at once and the other
+        // request won.
+        const result = sampleTree ?? await this.findTreeByUid(payload.uid);
+        if (!result) throw new Error('Failed to save the sample tree');
+        return result;
       }
       // Idempotency check: if client sent a stable local ID, use it to deduplicate.
       // This is the fast path for sequential retries (first request already finished).
@@ -2156,7 +2202,7 @@ export class MobileService {
         interventionStartDate: new Date(createInterventionDto.interventionStartDate),
         interventionEndDate: new Date(createInterventionDto.interventionEndDate),
         location: locationValue,
-        originalGeometry: createInterventionDto.geometry,
+        originalGeometry,
         captureMode: createInterventionDto.captureMode,
         captureStatus: CaptureStatus.COMPLETE,
         deviceLocation: createInterventionDto.deviceLocation,
@@ -2171,98 +2217,86 @@ export class MobileService {
           submittedAt: now,
         }),
       }
-      const result = await this.drizzleService.db
-        .insert(intervention)
-        .values(interventionData)
-        .onConflictDoNothing({ target: intervention.idempotencyKey })
-        .returning();
-      // Empty result means a concurrent request won the race on the same
-      // idempotencyKey. Fetch and return the row it created instead of erroring,
-      // and skip the species/tree inserts below (they already exist).
-      if (result.length === 0) {
-        const [existing] = await this.drizzleService.db
-          .select()
-          .from(intervention)
-          .where(eq(intervention.idempotencyKey, interventionData.idempotencyKey))
-          .limit(1);
-        if (existing) {
-          return this.buildExistingInterventionResult(existing);
-        }
-        throw new Error('Failed to create intervention');
-      }
-      let interventionSpeciesData: any[] = [];
-      if (tranformedSpecies.length > 0) {
-        const seededInterventionSpecies = tranformedSpecies.map(el => ({ ...el, interventionId: result[0].id }))
-        interventionSpeciesData = await this.drizzleService.db
-          .insert(interventionSpecies)
-          .values(seededInterventionSpecies)
+      // All or nothing. Saved one by one, a fault in between left a record
+      // without its species or its tree, and the repeat check above would then
+      // report it as done.
+      const created = await this.drizzleService.db.transaction(async (tx) => {
+        const [saved] = await tx
+          .insert(intervention)
+          .values(interventionData)
+          .onConflictDoNothing({ target: intervention.idempotencyKey })
           .returning();
-        if (!interventionSpeciesData || interventionSpeciesData.length === 0) {
-          throw new Error('Failed to create intervention species');
-        }
-      }
+        // A concurrent request won the race on the same idempotencyKey.
+        if (!saved) return null;
 
-      let singleTreeResult: { id: string | null, hid: string | null } = {
-        id: null,
-        hid: null
-      }
+        let interventionSpeciesData: any[] = [];
+        if (tranformedSpecies.length > 0) {
+          interventionSpeciesData = await tx
+            .insert(interventionSpecies)
+            .values(tranformedSpecies.map(el => ({ ...el, interventionId: saved.id })))
+            .returning();
+        }
 
-      if (createInterventionDto.type === 'single-tree-registration') {
-        const latlongDetails = this.extractLatLngFromPoint(createInterventionDto.geometry)
-        if (!latlongDetails.latitude || !latlongDetails.longitude) {
-          throw 'Location issue'
-        }
-        const payload = {
-          hid: generateParentHID(),
-          uid: generateUid('tree'),
-          interventionId: result[0].id,
-          interventionSpeciesId: interventionSpeciesData[0].id,
-          speciesName: interventionSpeciesData[0].speciesName,
-          isUnknown: interventionSpeciesData[0].isUnknown,
-          createdById: membership.userId,
-          tag: createInterventionDto.tag,
-          treeType: createInterventionDto.type === 'single-tree-registration' ? 'single' as 'single' : 'sample' as 'sample',
-          altitude: null,
-          image: null,
-          accuracy: readTreeLocationAccuracy(createInterventionDto.metadata),
-          location: locationValue,
-          originalGeometry: createInterventionDto.geometry,
-          plantingDate: new Date(createInterventionDto.interventionStartDate),
-          metadata: createInterventionDto.metadata || null,
-          latitude: latlongDetails.latitude,
-          longitude: latlongDetails.longitude,
-          height: createInterventionDto.measurements.height,
-          width: createInterventionDto.measurements.width,
-        }
-        const singleResult = await this.drizzleService.db
-          .insert(tree)
-          .values(payload)
-          .returning();
-        if (!singleResult) {
-          throw new Error('Failed to create singleResult intervention');
-        } else {
-          singleTreeResult['id'] = singleResult[0].uid
-          singleTreeResult['hid'] = singleResult[0].hid
-          const singleRecordedAt = new Date(createInterventionDto.interventionStartDate);
-          await this.drizzleService.db.insert(treeRecord).values({
+        const singleTreeResult: { id: string | null, hid: string | null } = { id: null, hid: null };
+
+        if (createInterventionDto.type === 'single-tree-registration') {
+          const latlongDetails = this.extractLatLngFromPoint(createInterventionDto.geometry)
+          if (!latlongDetails.latitude || !latlongDetails.longitude) {
+            throw new BadRequestException('Location issue');
+          }
+          if (!interventionSpeciesData[0]) {
+            throw new BadRequestException('A single tree needs a species');
+          }
+          const [savedTree] = await tx
+            .insert(tree)
+            .values({
+              hid: generateParentHID(),
+              uid: generateUid('tree'),
+              interventionId: saved.id,
+              interventionSpeciesId: interventionSpeciesData[0].id,
+              speciesName: interventionSpeciesData[0].speciesName,
+              isUnknown: interventionSpeciesData[0].isUnknown,
+              createdById: membership.userId,
+              tag: createInterventionDto.tag,
+              treeType: 'single' as const,
+              altitude: null,
+              image: null,
+              accuracy: readTreeLocationAccuracy(createInterventionDto.metadata),
+              location: locationValue as any,
+              originalGeometry,
+              plantingDate: new Date(createInterventionDto.interventionStartDate),
+              latitude: latlongDetails.latitude,
+              longitude: latlongDetails.longitude,
+              height: createInterventionDto.measurements.height,
+              width: createInterventionDto.measurements.width,
+            })
+            .returning();
+          singleTreeResult.id = savedTree.uid;
+          singleTreeResult.hid = savedTree.hid;
+          await tx.insert(treeRecord).values({
             uid: generateUid('treerec'),
-            treeId: singleResult[0].id,
+            treeId: savedTree.id,
             recordedById: membership.userId,
             recordType: 'planting',
-            recordedAt: singleRecordedAt > new Date() ? new Date() : singleRecordedAt,
+            recordedAt: cappedAtNow(interventionData.interventionStartDate),
             height: createInterventionDto.measurements?.height ?? null,
             width: createInterventionDto.measurements?.width ?? null,
           });
         }
-      }
 
-      return {
-        id: result[0].uid,
-        hid: result[0].hid,
-        singleTreeResult: singleTreeResult
-      }
+        return { id: saved.uid, hid: saved.hid, singleTreeResult };
+      });
+      if (created) return created;
+
+      const [existing] = await this.drizzleService.db
+        .select()
+        .from(intervention)
+        .where(eq(intervention.idempotencyKey, interventionData.idempotencyKey))
+        .limit(1);
+      if (!existing) throw new Error('Failed to create intervention');
+      return this.buildExistingInterventionResult(existing);
     } catch (error) {
-      throw new BadRequestException(`Failed to create intervention: ${error.message}`);
+      throw toSyncException(error, 'Failed to create intervention');
     }
   }
 
@@ -2301,10 +2335,6 @@ export class MobileService {
       await this.authzService.assertCanWriteRecord(membership, treeRow.projectId, treeRow.siteId ?? null);
 
       const currentTree = treeRow.tree;
-      const now = new Date();
-      const recordedAt = remeasurementDTO.eventDate
-        ? (() => { const d = new Date(remeasurementDTO.eventDate); return d > now ? now : d; })()
-        : now;
 
       // Generate UID for tree record
       const treeRecordUid = generateUid('treerec');
@@ -2314,25 +2344,20 @@ export class MobileService {
           currentTree,
           remeasurementDTO,
           membership,
-          treeRecordUid,
-          recordedAt
+          treeRecordUid
         );
       } else if (remeasurementDTO.type === 'status') {
         return await this.handleStatusRecord(
           currentTree,
           remeasurementDTO,
           membership,
-          treeRecordUid,
-          recordedAt
+          treeRecordUid
         );
       }
 
       throw new BadRequestException('Invalid remeasurement type');
     } catch (error) {
-      if (error instanceof NotFoundException || error instanceof BadRequestException || error instanceof ForbiddenException) {
-        throw error;
-      }
-      throw new BadRequestException(`Failed to process remeasurement: ${error.message}`);
+      throw toSyncException(error, 'Failed to process remeasurement');
     }
   }
 
@@ -2340,10 +2365,13 @@ export class MobileService {
     currentTree: any,
     remeasurementDTO: RemeasurementDto,
     membership: number,
-    treeRecordUid: string,
-    recordedAt: Date
+    treeRecordUid: string
   ) {
     return await this.drizzleService.db.transaction(async (tx) => {
+      const { now, visits, clientIds } = await lockTreeHistory(tx, currentTree.id);
+      if (clientIds.has(remeasurementDTO.clientId!)) return VISIT_ALREADY_SAVED;
+      const recordedAt = visitDate(remeasurementDTO.eventDate, now);
+
       // Create tree record for measurement
       const newTreeRecord = {
         uid: treeRecordUid,
@@ -2353,7 +2381,7 @@ export class MobileService {
         recordedAt: recordedAt,
         height: remeasurementDTO.height !== undefined ? remeasurementDTO.height : null,
         width: remeasurementDTO.width !== undefined ? remeasurementDTO.width : null,
-        metadata: remeasurementDTO.metadata || null,
+        metadata: visitMetadata(remeasurementDTO),
         image: remeasurementDTO.imageFilename || null,
       };
 
@@ -2381,19 +2409,20 @@ export class MobileService {
       // Update tree table with new measurements
       const treeUpdateData: any = {
         updatedAt: new Date(),
-        lastMeasurementDate: recordedAt,
+        lastMeasurementDate: latestVisit(recordedAt),
         remeasured: true,
       };
 
-      if (remeasurementDTO.height !== undefined) {
+      const newest = newestValues(newTreeRecord, visits);
+      if (newest.height) {
         treeUpdateData.height = remeasurementDTO.height;
       }
-      if (remeasurementDTO.width !== undefined) {
+      if (newest.width) {
         treeUpdateData.width = remeasurementDTO.width;
       }
 
       // Update tree's image to show the latest image if provided
-      if (remeasurementDTO.imageFilename) {
+      if (newest.image) {
         treeUpdateData.image = remeasurementDTO.imageFilename;
       }
 
@@ -2416,10 +2445,13 @@ export class MobileService {
     currentTree: any,
     remeasurementDTO: RemeasurementDto,
     membership: number,
-    treeRecordUid: string,
-    recordedAt: Date
+    treeRecordUid: string
   ) {
     return await this.drizzleService.db.transaction(async (tx) => {
+      const { now, visits, clientIds, status: previousStatus } = await lockTreeHistory(tx, currentTree.id);
+      if (clientIds.has(remeasurementDTO.clientId!)) return VISIT_ALREADY_SAVED;
+      const recordedAt = visitDate(remeasurementDTO.eventDate, now);
+
       // Determine record type based on status
       // Use 'death' record type if status is 'dead', otherwise use 'status_change'
       const recordType = remeasurementDTO.status === 'dead'
@@ -2433,10 +2465,10 @@ export class MobileService {
         recordedById: membership,
         recordType: recordType,
         recordedAt: recordedAt,
-        previousStatus: currentTree.status,
+        previousStatus,
         newStatus: remeasurementDTO.status,
         statusReason: remeasurementDTO.statusReason || null,
-        metadata: remeasurementDTO.metadata || null,
+        metadata: visitMetadata(remeasurementDTO),
         image: remeasurementDTO.imageFilename || null,
       };
 
@@ -2462,15 +2494,18 @@ export class MobileService {
       }
 
       // Update tree table with new status
+      const newest = newestValues({ ...newTreeRecord, height: null, width: null }, visits);
       const treeUpdateData: any = {
-        status: remeasurementDTO.status,
-        statusReason: remeasurementDTO.statusReason || null,
-        statusChangedAt: recordedAt,
         updatedAt: new Date(),
       };
+      if (newest.status) {
+        treeUpdateData.status = remeasurementDTO.status;
+        treeUpdateData.statusReason = remeasurementDTO.statusReason || null;
+        treeUpdateData.statusChangedAt = recordedAt;
+      }
 
       // Update tree's image to show the latest image if provided
-      if (remeasurementDTO.imageFilename) {
+      if (newest.image) {
         treeUpdateData.image = remeasurementDTO.imageFilename;
       }
 
@@ -2482,7 +2517,9 @@ export class MobileService {
 
       return {
         success: true,
-        message: `Tree status updated to ${remeasurementDTO.status} successfully`,
+        message: newest.status
+          ? `Tree status updated to ${remeasurementDTO.status} successfully`
+          : 'Visit saved. The tree keeps its status, because a newer visit is already in',
         treeRecord: insertedRecord[0],
         updatedTree: updatedTree[0],
       };
@@ -2510,10 +2547,7 @@ export class MobileService {
 
       return await this.doRemeasurement(remeasurementDTO, userId);
     } catch (error) {
-      if (error instanceof NotFoundException || error instanceof BadRequestException || error instanceof ForbiddenException) {
-        throw error;
-      }
-      throw new BadRequestException(`Failed to mark tree as dead: ${error.message}`);
+      throw toSyncException(error, 'Failed to mark tree as dead');
     }
   }
 
@@ -2573,14 +2607,8 @@ export class MobileService {
       if (isNaN(eventDate.getTime())) {
         throw new BadRequestException('Invalid event date format');
       }
-
-      // Don't allow future dates (compare by date only, not time, to handle timezone differences)
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      tomorrow.setHours(0, 0, 0, 0);
-      if (eventDate >= tomorrow) {
-        throw new BadRequestException('Event date cannot be in the future');
-      }
+      // A date ahead of our clock is not refused. visitDate() stores it as now:
+      // the app would park the visit as "Fix Required", and nobody can fix a date.
     }
   }
 
@@ -3169,6 +3197,9 @@ export class MobileService {
 
       return finalSpeciesArray
     } catch (error) {
+      // Never "no species" for a fault of ours: the record would be saved
+      // without them.
+      if (isTemporaryDbError(error)) throw error;
       console.error('Error in transformSpecies:', error);
       return []
     }

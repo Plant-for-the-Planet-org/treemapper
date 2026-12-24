@@ -77,6 +77,11 @@ const PlotView = () => {
       return
     }
 
+    if (result.reason === 'partial') {
+      toast.show(i18next.t('label.plot_refresh_partial'), { textStyle: { textAlign: 'center' } })
+      return
+    }
+
     const changed = result.added + result.updated + result.removed
     if (changed === 0) {
       toast.show(i18next.t('label.plot_refresh_up_to_date'))

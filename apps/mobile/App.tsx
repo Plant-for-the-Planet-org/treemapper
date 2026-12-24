@@ -92,6 +92,12 @@ export default function App() {
                         autocapture={{
                           captureScreens: false,
                           captureTouches: true,
+                          // Only names we write ourselves. By default the
+                          // library also sends 'children', the text under the
+                          // finger, which can be an email, a name or a note.
+                          // Accessibility labels stay out too: they are
+                          // translated and can hold live values.
+                          propsToCapture: ['testID', 'ph-label'],
                         }}>
                         <RootNavigator />
                         {/* Needs PostHog and the rehydrated store, so it sits here. */}

@@ -1,4 +1,4 @@
-import { KeyboardType, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { KeyboardType, Platform, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import React, { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native'
@@ -27,12 +27,16 @@ import { updateImageDetails } from 'src/store/slice/takePictureSlice'
 import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import { nonISUCountries } from 'src/utils/constants/appConstant'
 import { measurementValidation } from 'src/utils/constants/measurementValidation'
-import { convertMeasurements, getConvertedDiameter, getConvertedHeight } from 'src/utils/constants/measurements'
+import { convertMeasurements, sizeToStore } from 'src/utils/constants/measurements'
 import { ctaHaptic } from 'src/utils/helpers/hapticFeedbackHelper'
 import getDistanceBetween, { formatDistance } from 'src/utils/helpers/getDistanceBetween'
 import SatelliteIconWrapper from 'src/components/map/SatelliteIconWrapper'
 import SatelliteLayer from 'assets/mapStyle/satelliteView'
 import { useToast } from 'react-native-toast-notifications'
+import i18next from 'src/locales/index'
+import CustomDatePicker from 'src/components/common/CustomDatePicker'
+import { timestampToBasicDate } from 'src/utils/helpers/appHelper/dataAndTimeHelper'
+import { plannedTreePlantingDate } from 'src/utils/helpers/interventionHelper/plannedTreeDate'
 import PenIcon from 'assets/images/svg/PenIcon.svg'
 import HeightIcon from 'assets/images/svg/HeightIcon.svg'
 import WidthIcon from 'assets/images/svg/WidthIcon.svg'
@@ -66,6 +70,10 @@ const PlannedTreeEditView = () => {
   const [showInputError, setShowInputError] = useState(false)
   const [inputErrorMessage, setInputErrorMessage] = useState('')
   const [showIncorrectRatioAlert, setShowIncorrectRatioAlert] = useState(false)
+  // Written to the tree on Save. The date the plan came with is the day it was
+  // made on the web, so a plan opens on today instead.
+  const [plantingDate, setPlantingDate] = useState(() => plannedTreePlantingDate(Intervention, tree))
+  const [showDatePicker, setShowDatePicker] = useState(false)
 
   const cameraRef = useRef<CameraRef>(null)
   const [liveLocation, setLiveLocation] = useState<[number, number] | null>(null)
@@ -203,7 +211,7 @@ const PlannedTreeEditView = () => {
         setShowInputError(!!validationObject.heightErrorMessage)
         hasError = validationObject.heightErrorMessage.length > 0
         if (!hasError) {
-          finalDetails.specie_height = getConvertedHeight(Number(updatedHeight), isNonISUCountry)
+          finalDetails.specie_height = sizeToStore(updatedHeight, tree.specie_height, 'm', isNonISUCountry)
         }
       } else {
         setInputErrorMessage('Please input correct height')
@@ -221,7 +229,7 @@ const PlannedTreeEditView = () => {
         setShowInputError(!!validationObject.diameterErrorMessage)
         hasError = validationObject.diameterErrorMessage.length > 0
         if (!hasError) {
-          finalDetails.specie_diameter = getConvertedDiameter(Number(updatedWidth), isNonISUCountry)
+          finalDetails.specie_diameter = sizeToStore(updatedWidth, tree.specie_diameter, 'cm', isNonISUCountry)
         }
       } else {
         setInputErrorMessage('Please input correct diameter')
@@ -271,6 +279,14 @@ const PlannedTreeEditView = () => {
     handleValidation(false)
   }
 
+  const handleDateSelection = (date: number) => {
+    // 0 means the picker was closed without a choice.
+    if (date) setPlantingDate(date)
+    // iOS reports every turn of a wheel, so there the picker stays open until
+    // the user taps outside it.
+    if (!date || Platform.OS === 'android') setShowDatePicker(false)
+  }
+
   const handleSave = async () => {
     if (!hasLocation) {
       toast.show('Please set the tree location')
@@ -284,6 +300,7 @@ const PlannedTreeEditView = () => {
       toast.show('Please add height and width')
       return
     }
+    await updateSampleTreeDetails({ ...baseDetails(), plantation_date: plantingDate })
     await saveIntervention(interventionId)
     dispatch(updateNewIntervention())
     navigation.goBack()
@@ -402,6 +419,15 @@ const PlannedTreeEditView = () => {
           </View>
         </View>
 
+        {/* Planting date */}
+        <View style={styles.metaWrapper}>
+          <Text style={styles.title}>{i18next.t('label.planting_date')}</Text>
+          <Pressable style={styles.metaSectionWrapper} onPress={() => setShowDatePicker(true)}>
+            <Text style={styles.valueLabel}>{timestampToBasicDate(plantingDate)}</Text>
+            <PenIcon style={styles.editIconWrapper} />
+          </Pressable>
+        </View>
+
         {/* Tag */}
         <View style={styles.metaWrapper}>
           <Text style={styles.title}>Tree Tag</Text>
@@ -417,6 +443,10 @@ const PlannedTreeEditView = () => {
       </ScrollView>
 
       <CustomButton label="Save" pressHandler={handleSave} containerStyle={styles.btnContainer} />
+
+      {showDatePicker && (
+        <CustomDatePicker cb={handleDateSelection} selectedData={Date.now()} value={plantingDate} />
+      )}
 
       <EditInputModal
         value={openEditModal.value}

@@ -33,6 +33,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { track } from '@/lib/analytics/client';
+import { ROW_ID, parseSpecies, plainNumber, speciesForType, totalTrees, treeCount } from '../utils/bulkRows';
 
 const DataValidation = ({ fileData, onBack, onNext }) => {
   const [isValidating, setIsValidating] = useState(true);
@@ -42,8 +43,6 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
   const [filterType, setFilterType] = useState('all');
   const [showErrorModal, setShowErrorModal] = useState(false);
   const [selectedCardErrors, setSelectedCardErrors] = useState([]);
-
-  console.log("CSV Data:", fileData);
 
   // Parse a DD/MM/YYYY string into a Date. JS `new Date('DD/MM/YYYY')` would
   // read slashes as US (MM/DD), so we build the date from explicit parts and
@@ -101,9 +100,9 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
       return { isValid: !isRequired, errors };
     }
 
-    const num = parseFloat(value);
-    if (isNaN(num)) {
-      errors.push(`${fieldName} must be a valid number`);
+    const num = plainNumber(value);
+    if (num === null) {
+      errors.push(`${fieldName} must be a plain number like 2.5, without a comma or unit`);
       return { isValid: false, errors };
     }
 
@@ -125,9 +124,9 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
       return { isValid: !isRequired, errors };
     }
 
-    const num = parseFloat(value);
-    if (isNaN(num)) {
-      errors.push(`${fieldName} must be a valid decimal number`);
+    const num = plainNumber(value);
+    if (num === null) {
+      errors.push(`${fieldName} must be a number with a dot, like 40.7128`);
       return { isValid: false, errors };
     }
 
@@ -142,51 +141,6 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
     }
 
     return { isValid: true, errors };
-  };
-
-  const parseSpeciesData = (speciesStr, treesPlanted = 0, plantationType = null) => {
-    console.log("Parsing species:", speciesStr, "Trees:", treesPlanted, "Type:", plantationType);
-    
-    if (!speciesStr || speciesStr.trim() === '') {
-      return [];
-    }
-
-    // Clean the species string - remove quotes and extra whitespace
-    let cleanedSpeciesStr = String(speciesStr)
-      .replace(/^["']|["']$/g, '') // Remove leading/trailing quotes
-      .trim();
-
-    console.log("Cleaned species string:", cleanedSpeciesStr);
-
-    const speciesArray = cleanedSpeciesStr
-      .split(',')
-      .map(s => s.trim())
-      .filter(s => s.length > 0)
-      .map(s => s.replace(/^["']|["']$/g, '')); // Remove quotes from individual species
-
-    console.log("Species array:", speciesArray);
-
-    // For single plantations, always return one species with count 1
-    if (plantationType === 'single') {
-      return [{ name: speciesArray[0] || '', count: 1 }];
-    }
-
-    // For single species (but not Single plantation type), use the full tree count
-    if (speciesArray.length === 1) {
-      return [{ name: speciesArray[0], count: treesPlanted || 1 }];
-    }
-
-    // For multiple species, distribute trees evenly initially
-    const countPerSpecies = Math.floor(treesPlanted / speciesArray.length);
-    const remainder = treesPlanted % speciesArray.length;
-
-    const result = speciesArray.map((species, index) => ({
-      name: species,
-      count: countPerSpecies + (index < remainder ? 1 : 0)
-    }));
-
-    console.log("Final species data:", result);
-    return result;
   };
 
   const validateSpeciesData = (speciesData, plantationType, isRequired = true) => {
@@ -224,8 +178,7 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
       }
     }
 
-    const totalTrees = speciesData.reduce((sum, species) => sum + species.count, 0);
-    if (plantationType === 'multi' && totalTrees <= 1) {
+    if (plantationType === 'multi' && totalTrees(speciesData) <= 1) {
       errors.push('Multi plantation must have more than 1 tree total');
       return { isValid: false, errors };
     }
@@ -318,7 +271,7 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
     }
 
     // Species validation with new structure
-    const speciesData = row['SPECIES_DATA'] || parseSpeciesData(row['SPECIES'], row['TREES PLANTED'], typeVal);
+    const speciesData = row['SPECIES_DATA'] || parseSpecies(row['SPECIES'], row['TREES PLANTED'], typeVal);
     const speciesResult = validateSpeciesData(speciesData, typeVal, true);
     if (!speciesResult.isValid) {
       errors.push(...speciesResult.errors);
@@ -326,12 +279,28 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
     }
 
     // Calculate total trees from species data
-    const calculatedTreesPlanted = speciesData.reduce((sum, species) => sum + (species.count || 0), 0);
+    const calculatedTreesPlanted = totalTrees(speciesData);
+
+    // The record holds the species counts, so a different number in the file
+    // would be lost without a word.
+    const treesInFile = String(row['TREES PLANTED'] ?? '').trim();
+    if (treesInFile && treeCount(treesInFile) === null) {
+      errors.push(`Trees Planted must be a whole number like 1200, not "${treesInFile}"`);
+      hasErrors = true;
+    } else if (treesInFile && speciesData.length > 0 && Number(treesInFile) !== calculatedTreesPlanted) {
+      errors.push(
+        typeVal.toLowerCase() === 'single'
+          ? `Single means 1 tree, but the file says ${treesInFile}. Change the type to Multi to keep them all`
+          : `The file says ${treesInFile} trees, but the species add up to ${calculatedTreesPlanted}`
+      );
+      hasErrors = true;
+    }
 
     // Optional validations
-    const elevationResult = validatePositiveNumber(row['ELEVATION'], 'Elevation', false);
-    if (!elevationResult.isValid) {
-      errors.push(...elevationResult.errors);
+    const elevationText = String(row['ELEVATION'] ?? '').trim();
+    const elevation = plainNumber(elevationText);
+    if (elevationText && (elevation === null || elevation < -500 || elevation > 9000)) {
+      errors.push('Elevation must be a number in metres between -500 and 9000');
       hasErrors = true;
     }
 
@@ -384,7 +353,8 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
       // Process each row and add species data structure
       const processedFileData = fileData.map(row => ({
         ...row,
-        'SPECIES_DATA': parseSpeciesData(row['SPECIES'], row['TREES PLANTED'] || 1, row['TYPE'])
+        // Rows that come back from the upload step keep the counts set here.
+        'SPECIES_DATA': row['SPECIES_DATA'] || parseSpecies(row['SPECIES'], row['TREES PLANTED'], row['TYPE'])
       }));
 
       const results = processedFileData.map((row, index) => validateRow(row, index));
@@ -433,27 +403,10 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
   const handleFieldChange = (index, fieldName, value) => {
     const newData = { ...data[index], [fieldName]: value };
     
-    // Handle type change logic
     if (fieldName === 'TYPE') {
-      if (value.toLowerCase() === 'single') {
-        // For single plantation, ensure only one species with count 1
-        if (newData['SPECIES_DATA'] && newData['SPECIES_DATA'].length > 0) {
-          newData['SPECIES_DATA'] = [{ 
-            name: newData['SPECIES_DATA'][0].name, 
-            count: 1 
-          }];
-        } else {
-          newData['SPECIES_DATA'] = [{ name: '', count: 1 }];
-        }
-      } else if (value.toLowerCase() === 'multi') {
-        // For multi plantation, ensure at least 2 species
-        if (!newData['SPECIES_DATA'] || newData['SPECIES_DATA'].length < 2) {
-          newData['SPECIES_DATA'] = [
-            { name: '', count: 1 },
-            { name: '', count: 1 }
-          ];
-        }
-      }
+      const rowInFile = fileData.find((row) => row[ROW_ID] === newData[ROW_ID]) ?? newData;
+      newData['SPECIES_DATA'] = speciesForType(data[index], rowInFile, value);
+      newData['TREES PLANTED'] = totalTrees(newData['SPECIES_DATA']);
     }
 
     autoSaveChanges(index, newData);
@@ -464,28 +417,29 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
     const newSpeciesData = [...newData['SPECIES_DATA']];
     
     if (field === 'name') {
-      newSpeciesData[speciesIndex].name = value;
+      newSpeciesData[speciesIndex] = { ...newSpeciesData[speciesIndex], name: value };
     } else if (field === 'count') {
       const count = parseInt(value) || 0;
-      newSpeciesData[speciesIndex].count = Math.max(0, count);
+      newSpeciesData[speciesIndex] = { ...newSpeciesData[speciesIndex], count: Math.max(0, count) };
     }
     
     newData['SPECIES_DATA'] = newSpeciesData;
     
-    // Auto-calculate total trees
-    const totalTrees = newSpeciesData.reduce((sum, species) => sum + species.count, 0);
-    newData['TREES PLANTED'] = totalTrees;
+    // Only a new count changes the total. After a new name the number of the
+    // file must stay, or its warning about lost trees would go away.
+    if (field === 'count') newData['TREES PLANTED'] = totalTrees(newSpeciesData);
     
     autoSaveChanges(rowIndex, newData);
   };
 
   const addSpecies = (rowIndex) => {
     const newData = { ...data[rowIndex] };
-    newData['SPECIES_DATA'] = [...newData['SPECIES_DATA'], { name: '', count: 1 }];
+    // The first species of a row takes all the trees the file gave it.
+    const count = newData['SPECIES_DATA'].length === 0 ? treeCount(newData['TREES PLANTED']) ?? 1 : 1;
+    newData['SPECIES_DATA'] = [...newData['SPECIES_DATA'], { name: '', count }];
     
     // Auto-calculate total trees
-    const totalTrees = newData['SPECIES_DATA'].reduce((sum, species) => sum + species.count, 0);
-    newData['TREES PLANTED'] = totalTrees;
+    newData['TREES PLANTED'] = totalTrees(newData['SPECIES_DATA']);
     
     autoSaveChanges(rowIndex, newData);
   };
@@ -495,8 +449,7 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
     newData['SPECIES_DATA'] = newData['SPECIES_DATA'].filter((_, index) => index !== speciesIndex);
     
     // Auto-calculate total trees
-    const totalTrees = newData['SPECIES_DATA'].reduce((sum, species) => sum + species.count, 0);
-    newData['TREES PLANTED'] = totalTrees;
+    newData['TREES PLANTED'] = totalTrees(newData['SPECIES_DATA']);
     
     autoSaveChanges(rowIndex, newData);
   };
@@ -750,7 +703,7 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
                           <div className="flex items-center justify-between text-sm">
                             <span className="text-foreground font-medium">Total Trees:</span>
                             <span className="font-bold text-foreground">
-                              {data[result.index]['SPECIES_DATA']?.reduce((sum, species) => sum + species.count, 0) || 0}
+                              {totalTrees(data[result.index]['SPECIES_DATA'] || [])}
                             </span>
                           </div>
                         </div>
@@ -1008,7 +961,7 @@ const DataValidation = ({ fileData, onBack, onNext }) => {
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {data[result.index]['LATITUDE'] && data[result.index]['LONGITUDE']
-                              ? `${parseFloat(data[result.index]['LATITUDE']).toFixed(4)}, ${parseFloat(data[result.index]['LONGITUDE']).toFixed(4)}`
+                              ? `${plainNumber(data[result.index]['LATITUDE'])?.toFixed(4) ?? data[result.index]['LATITUDE']}, ${plainNumber(data[result.index]['LONGITUDE'])?.toFixed(4) ?? data[result.index]['LONGITUDE']}`
                               : 'Coordinates missing'}
                           </p>
                         </div>

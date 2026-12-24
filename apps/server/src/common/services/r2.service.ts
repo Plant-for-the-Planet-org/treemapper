@@ -105,8 +105,13 @@ export class R2Service {
 
       // Ten minutes to start the upload (it was 30, while the comment said 5).
       const expiresIn = 600;
+      // The type is part of the signature: storage refuses an upload that sends
+      // another Content-Type than the one asked for. The SDK leaves it out
+      // unless told, so keep it in this list. Clients must send exactly the
+      // `fileType` they asked for ('image/jpg' stays 'image/jpg').
       const uploadUrl = await getSignedUrl(this.s3Client, command, {
         expiresIn,
+        signableHeaders: new Set(['content-type']),
       });
 
       const fileUrl = `${this.publicUrl}/${key}`;

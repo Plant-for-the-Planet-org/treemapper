@@ -106,3 +106,22 @@ export function convertMeasurements(value, unit, isNonISUCountry) {
   }
   return `${value}`;
 }
+
+/**
+ * The size to store, always in metres or centimetres. Only what the person
+ * typed is in their own unit. A field that still shows the stored size keeps
+ * the stored number as it is: it is metric already, and converting it again
+ * made a 3 m tree 0.91 m for people who measure in feet.
+ */
+export const sizeToStore = (
+  typed: string,
+  stored: number,
+  unit: 'm' | 'cm',
+  isNonISUCountry: boolean = false,
+): number => {
+  const text = typed.replace(/,/g, '.');
+  if (text === convertMeasurements(stored, unit, isNonISUCountry)) return stored;
+  return unit === 'm'
+    ? getConvertedHeight(text, isNonISUCountry)
+    : getConvertedDiameter(text, isNonISUCountry);
+};

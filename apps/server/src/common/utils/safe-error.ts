@@ -11,8 +11,8 @@
  * error string through `safeErrorText`, so one place covers all those call
  * sites. The full text still goes to the server log.
  *
- * The status code is left alone on purpose: changing a 400 into a 500 would
- * change how the mobile app retries, and mobile is out of scope for now.
+ * The status code is left alone here. The mobile app decides from it whether to
+ * send a record again, and `db-error.ts` picks it where the record is saved.
  */
 
 // Text that only ever appears in a driver, database or runtime error.

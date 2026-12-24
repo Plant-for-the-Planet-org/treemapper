@@ -6,6 +6,7 @@ import { RealmSchema } from "src/types/enum/db.enum";
 import { FormElement } from "src/types/interface/form.interface";
 import { updateFilePath } from "./fileSystemHelper";
 import { parseAccuracy } from "src/gps/provenance";
+import { plannedTreePlantingDate } from "./interventionHelper/plannedTreeDate";
 
 
 const postTimeConvertor = (t: number) => {
@@ -31,6 +32,12 @@ const treeNotUploaded = (d: SampleTree | null): BodyPayload | null => {
     return null
 }
 
+
+// What the sync sends, and what waits for a person. INCOMPLETE_DATA only says that
+// a downloaded record has gaps, so a visit on it goes out like any other.
+const UNSENT = 'status != "SYNCED" AND is_complete == true'
+export const SENDABLE_FILTER = `${UNSENT} AND (fix_required == "NO" OR fix_required == "INCOMPLETE_DATA")`
+export const NEEDS_FIX_FILTER = `${UNSENT} AND fix_required != "NO" AND fix_required != "INCOMPLETE_DATA"`
 
 export const postDataConvertor = (d: InterventionData[]) => {
     const quae: QuaeBody[] = []
@@ -129,7 +136,10 @@ export const postDataConvertor = (d: InterventionData[]) => {
                         p2Id: trees.tree_id,
                     })
                 }
-                if (el.status === 'PENDING_SAMPLE_TREE' && el.hid !== '' && trees.sloc_id === '') {
+                // Measuring one tree sets the whole record to PENDING_REMEASUREMENT_SYNC,
+                // also when a tree next to it still has to be uploaded.
+                if ((el.status === 'PENDING_SAMPLE_TREE' || el.status === 'PENDING_REMEASUREMENT_SYNC')
+                    && el.hid !== '' && trees.sloc_id === '') {
                     quae.push({
                         type: 'sampleTree',
                         priority: 2,
@@ -312,6 +322,10 @@ export const convertTreeToBody = (i: InterventionData, d: SampleTree): BodyPaylo
             }
         }
         const postData: any = {
+            // The same on every try, so the server can tell a repeat from a new
+            // tree when its answer got lost. A single tree is one record on the
+            // server, a sample tree is a row of its own.
+            clientId: d.tree_type === 'sample' ? d.tree_id : i.intervention_id,
             type: i.intervention_type === 'single-tree-registration' ? 'single-tree-registration' : 'sample-tree-registration',
             captureMode: "on-site",
             deviceLocation: metaData.app.deviceLocation,
@@ -393,7 +407,9 @@ export const convertPlannedTreeToBody = (i: InterventionData, d: SampleTree): Bo
                 height: d.specie_height,
                 width: d.specie_diameter,
             },
-            plantingDate: new Date(d.plantation_date || i.intervention_date || Date.now()).toISOString(),
+            // The day alone, like every other record: the server sends a time back
+            // without its zone, which moved an early morning in Asia to the day before.
+            plantingDate: postTimeConvertor(plannedTreePlantingDate(i, d)),
             metadata: withTreeLocationAccuracy(finalMeta, d),
         }
         if (d.tag_id) {
@@ -481,9 +497,10 @@ export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPaylo
         const postData: any = {
             "type": "measurement",
             "eventDate": postTimeConvertor(getHistory.eventDate),
+            // The size noted at this visit. The tree itself can have a newer one by now.
             "measurements": {
-                "height": d.specie_height,
-                "width": d.specie_diameter,
+                "height": getHistory.height || d.specie_height,
+                "width": getHistory.diameter || d.specie_diameter,
             },
             "metadata": getHistory.additionalDetails.length > 0 ? {
                 "public": {

@@ -2,17 +2,18 @@
 
 // TODO: shadcn migration — follow apps/web/UI_MIGRATION_GUIDE.md (sibling /bulkupload main flow already migrated)
 import React from 'react';
-import { CheckCircle, XCircle, AlertCircle, RotateCcw, LayoutDashboard } from 'lucide-react';
+import { CheckCircle, XCircle, AlertCircle, RotateCcw, LayoutDashboard, RefreshCw } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { UploadResult } from '../types';
 
 interface Props {
     result: UploadResult;
+    onReviewFailed: () => void;
     onStartOver: () => void;
     onGoToDashboard: () => void;
 }
 
-const ResultsStep = ({ result, onStartOver, onGoToDashboard }: Props) => {
+const ResultsStep = ({ result, onReviewFailed, onStartOver, onGoToDashboard }: Props) => {
     const allSucceeded = result.successCount > 0 && result.errorCount === 0;
     const allFailed = result.successCount === 0 && result.errorCount > 0;
     const partial = result.successCount > 0 && result.errorCount > 0;
@@ -74,7 +75,7 @@ const ResultsStep = ({ result, onStartOver, onGoToDashboard }: Props) => {
             </motion.div>
 
             {/* Failed record details */}
-            {result.errorRecords.length > 0 && !allFailed && (
+            {result.errorRecords.length > 0 && (
                 <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -91,6 +92,21 @@ const ResultsStep = ({ result, onStartOver, onGoToDashboard }: Props) => {
                         ))}
                     </div>
                 </motion.div>
+            )}
+
+            {result.errorCount > 0 && (
+                <div className="space-y-1.5">
+                    <button
+                        onClick={onReviewFailed}
+                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 border border-[#007A49] text-[#007A49] rounded-lg text-sm font-medium hover:bg-green-50 transition-colors"
+                    >
+                        <RefreshCw className="h-4 w-4" />
+                        Check and send the failed records again
+                    </button>
+                    <p className="text-xs text-gray-500 text-center">
+                        Uploading the whole file again can save records twice.
+                    </p>
+                </div>
             )}
 
             {/* Actions */}

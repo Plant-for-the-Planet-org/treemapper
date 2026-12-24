@@ -110,6 +110,7 @@
   "plot_refresh": "Havaozina ny plot",
   "plot_refresh_needs_internet": "Mila fifandraisana aterineto ny fanavaozana ny plot.",
   "plot_refresh_failed": "Tsy voavao ny plot. Andramo indray.",
+  "plot_refresh_partial": "Nisy tetikasa tsy voavao. Andramo indray.",
   "plot_refresh_up_to_date": "Efa vaovao ny plot",
   "plot_refresh_added": "nampiana",
   "plot_refresh_updated": "nohavaozina",

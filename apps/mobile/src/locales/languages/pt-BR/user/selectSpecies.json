@@ -56,7 +56,7 @@
   "species_sync_might_take_time": "Sincronizando espécies. Isso pode levar algum tempo.",
   "all_species_synced": "Todas as espécies estão sincronizadas.",
   "sync_required_message": "Suas espécies não foram totalmente sincronizadas online!\n\nSair removerá essas espécies, portanto, considere sincronizá-las primeiro.",
-  "measurement_diameter_info": "Se uma árvore tiver mais de {{altura}} {{unidade}} de altura, meça o diâmetro do caule a {{altura}} {{unidade}} (DAP). Caso contrário, meça o diâmetro do caule na base da árvore (Diâmetro Basal)",
+  "measurement_diameter_info": "Se uma árvore tiver mais de {{height}} {{unit}} de altura, meça o diâmetro do caule a {{height}} {{unit}} (DAP). Caso contrário, meça o diâmetro do caule na base da árvore (Diâmetro Basal)",
   "check_again": "Verifique novamente",
   "not_optimal_ratio": "Proporção não ideal",
   "not_optimal_ratio_message": "A proporção altura/diâmetro não está dentro da faixa de proporção ideal, que é entre 2:1 (altura mínima:diâmetro) e 160:1 (altura máxima:diâmetro). Tem certeza de que deseja continuar?",

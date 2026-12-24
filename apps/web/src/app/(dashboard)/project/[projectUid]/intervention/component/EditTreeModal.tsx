@@ -343,10 +343,9 @@ export default function EditTreeModal({
     setIsRemDirty(true);
   };
 
-  const toMeters = (value: string, unit: 'm' | 'cm'): number | undefined => {
+  const parseSize = (value: string): number | undefined => {
     const n = parseFloat(value);
-    if (isNaN(n) || n < 0) return undefined;
-    return unit === 'cm' ? n / 100 : n;
+    return isNaN(n) || n < 0 ? undefined : n;
   };
 
   const handleSaveRemeasurement = async () => {
@@ -374,9 +373,11 @@ export default function EditTreeModal({
       };
 
       if (remStatus === 'alive') {
-        const h = toMeters(remHeight, remUnit);
-        const w = toMeters(remWidth, remUnit);
-        if (h !== undefined) payload.height = h;
+        // Stored in metres for the height and centimetres for the width, here
+        // and everywhere else. The unit switch is for the height only.
+        const h = parseSize(remHeight);
+        const w = parseSize(remWidth);
+        if (h !== undefined) payload.height = remUnit === 'cm' ? h / 100 : h;
         if (w !== undefined) payload.width = w;
       }
 
@@ -858,7 +859,7 @@ export default function EditTreeModal({
                 {remStatus === 'alive' && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700">Measurements</span>
+                      <span className="text-sm font-medium text-gray-700">Height unit</span>
                       <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
                         <button
                           type="button"
@@ -897,13 +898,13 @@ export default function EditTreeModal({
                       </div>
                       <div>
                         <label className="block text-sm text-gray-600 mb-1">
-                          Width ({remUnit})
+                          Width/DBH (cm)
                         </label>
                         <input
                           type="number"
                           value={remWidth}
                           min="0"
-                          step={remUnit === 'cm' ? '1' : '0.01'}
+                          step="0.01"
                           onChange={(e) => { setRemWidth(e.target.value); setIsRemDirty(true); }}
                           placeholder="0"
                           className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-[#007A49] focus:border-transparent"

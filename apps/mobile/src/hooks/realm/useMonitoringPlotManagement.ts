@@ -1,5 +1,6 @@
 import { useRealm, Realm } from '@realm/react'
 import NetInfo from '@react-native-community/netinfo'
+import Bugsnag from '@bugsnag/expo'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { MonitoringPlot, PlantTimeLine, PlantedPlotSpecies, PlotGroups, PlotObservation } from 'src/types/interface/slice.interface'
 import { FIX_REQUIRED, PLOT_PLANT_STATUS } from 'src/types/type/app.type'
@@ -12,15 +13,16 @@ import {
   fetchProjectPlots,
 } from 'src/api/api.fetch'
 import {
+  hasUnsentMeasurement,
+  mergePlants,
   ServerPlot,
   toImageRecord,
   toMonitoringPlot,
   toObservation,
-  toPlant,
 } from 'src/utils/helpers/monitoringPlotHelper/plotPullHelper'
 import { ProjectInterface } from 'src/types/interface/app.interface'
 import { inspectPlot } from 'src/utils/helpers/monitoringPlotHelper/plotRepairHelper'
-import { snapshotPlot } from 'src/utils/helpers/monitoringPlotHelper/monitoringRealmHelper'
+import { generateUniquePlotId, snapshotPlot } from 'src/utils/helpers/monitoringPlotHelper/monitoringRealmHelper'
 import { LocationProvenance } from 'src/gps/provenance'
 
 
@@ -94,7 +96,11 @@ const serverUidOf = (plot: MonitoringPlot | undefined | null): string => {
 }
 
 
-
+/** The visits and observations a copy of a plot holds, by id. */
+const entryIds = (plot: MonitoringPlot): Set<string> => new Set([
+  ...plot.plot_plants.flatMap(plant => plant.timeline.map(entry => entry.timeline_id)),
+  ...plot.observations.map(observation => observation.obs_id),
+])
 
 const useMonitoringPlotManagement = () => {
   const realm = useRealm()
@@ -542,6 +548,10 @@ const useMonitoringPlotManagement = () => {
         const plotData = realm.objectForPrimaryKey<MonitoringPlot>(RealmSchema.MonitoringPlot, id);
         const index = plotData.plot_plants.findIndex(el => el.plot_plant_id === plantId)
         const timelineDetails = plotData.plot_plants[index].timeline.find(el => el.timeline_id === timelineId)
+        // A corrected entry gets a new id. The server may have the old version
+        // already (it is on its way, or its answer got lost), and would skip an id
+        // it knows.
+        timelineDetails.timeline_id = generateUniquePlotId()
         timelineDetails.date = details.date
         timelineDetails.length = details.l
         timelineDetails.width = details.w
@@ -663,10 +673,10 @@ const useMonitoringPlotManagement = () => {
       realm.write(() => {
         const plotData = realm.objectForPrimaryKey<MonitoringPlot>(RealmSchema.MonitoringPlot, id);
         const observation = realm.objectForPrimaryKey<PlotObservation>(RealmSchema.PlotObservation, observationDEtails.obs_id);
-        observation.obs_date = observationDEtails.obs_date
-        observation.type = observationDEtails.type
-        observation.value = observationDEtails.value
-        observation.unit = observationDEtails.unit
+        // A new id for the corrected one, for the reason given in updateTimelineDetails.
+        const corrected = { ...observationDEtails, obs_id: generateUniquePlotId(), sync_status: 'NOT_SYNCED' }
+        plotData.observations = plotData.observations.map(el => el.obs_id === observationDEtails.obs_id ? corrected : el)
+        realm.delete(observation)
         plotData.plot_updated_at = Date.now()
         clearFixRequired(plotData)
       })
@@ -838,15 +848,17 @@ const useMonitoringPlotManagement = () => {
    * Three rules, and they are the whole design:
    *
    *  1. Local work is never destroyed. A plot that has not synced yet is
-   *     untouched, and so are the plants, observations and photos a user added
-   *     to a synced plot but has not pushed. The server does not know about any
-   *     of it, so it cannot have an opinion.
+   *     untouched, and so are the plants, measurements, observations and photos
+   *     a user added to a synced plot but has not pushed. The server does not
+   *     know about any of it, so it cannot have an opinion.
    *  2. Anything already synced is replaced by what the server holds. The
    *     server is the record for that data, and a device copy that disagrees is
    *     stale, not a second opinion.
    *  3. A synced plot the server no longer lists was deleted there, so it goes
    *     here too. This is what stops a field team standing in a plot that does
-   *     not exist and remeasuring it.
+   *     not exist and remeasuring it. Rule 1 comes first: a plot still holding
+   *     unsent work stays. The server also leaves out plots this member may not
+   *     see, so a missing plot is not proof that it was deleted.
    *
    * Runs inside one realm.write, so a refresh either lands whole or not at all.
    */
@@ -891,6 +903,8 @@ const useMonitoringPlotManagement = () => {
             Realm.UpdateMode.All,
           )
           writePlotPhotos(serverPlot, serverPlot.uid)
+          // localPlots is live, so rule 3 below sees this plot too.
+          matched.add(serverPlot.uid)
           added += 1
           continue
         }
@@ -913,7 +927,7 @@ const useMonitoringPlotManagement = () => {
 
       for (const plotId of strandedIds) {
         const plot = realm.objectForPrimaryKey<MonitoringPlot>(RealmSchema.MonitoringPlot, plotId)
-        if (!plot) continue
+        if (!plot || hasUnsentWork(plot)) continue
         const photos = realm
           .objects(RealmSchema.ImageData)
           .filtered('parent_id == $0', plotId)
@@ -925,6 +939,14 @@ const useMonitoringPlotManagement = () => {
 
     return { added, updated, removed }
   }
+
+  /** Whether a synced plot holds anything the server does not have yet. */
+  const hasUnsentWork = (plot: MonitoringPlot): boolean =>
+    [...plot.plot_plants].some(p => !p.server_tree_id || hasUnsentMeasurement(p))
+    || [...plot.observations].some(o => o.sync_status !== 'SYNCED')
+    || realm
+      .objects(RealmSchema.ImageData)
+      .filtered('parent_id == $0 AND status != "SYNCED"', plot.plot_id).length > 0
 
   /** Fold one server plot into the local copy, keeping anything not yet pushed. */
   const mergeServerPlot = (
@@ -952,14 +974,21 @@ const useMonitoringPlotManagement = () => {
 
     // Plants and observations the device has not pushed yet are kept as they
     // are; everything else comes from the server.
-    const pendingPlants = [...plot.plot_plants].filter(p => !p.server_tree_id)
-    plot.plot_plants = [...(serverPlot.plants ?? []).map(toPlant), ...pendingPlants]
+    plot.plot_plants = mergePlants([...plot.plot_plants], serverPlot.plants ?? [])
 
-    const pendingObservations = [...plot.observations].filter(o => o.sync_status !== 'SYNCED')
+    // Observations have a primary key, so one pulled by an earlier refresh is
+    // already in the database and creating it again throws. Upsert, then link.
+    const localObservations = [...plot.observations]
+    const pulled = (serverPlot.observations ?? []).map(o =>
+      realm.create<PlotObservation>(RealmSchema.PlotObservation, toObservation(o), Realm.UpdateMode.Modified),
+    )
+    const pulledIds = new Set(pulled.map(o => o.obs_id))
+    const stale = localObservations.filter(o => o.sync_status === 'SYNCED' && !pulledIds.has(o.obs_id))
     plot.observations = [
-      ...(serverPlot.observations ?? []).map(toObservation),
-      ...pendingObservations,
+      ...pulled,
+      ...localObservations.filter(o => o.sync_status !== 'SYNCED' && !pulledIds.has(o.obs_id)),
     ]
+    stale.forEach(o => realm.delete(o))
   }
 
   /**
@@ -1010,7 +1039,8 @@ const useMonitoringPlotManagement = () => {
         added += counts.added
         updated += counts.updated
         removed += counts.removed
-      } catch (_) {
+      } catch (error) {
+        Bugsnag.notify(error as Error)
         failed += 1
       }
     }
@@ -1043,15 +1073,18 @@ const useMonitoringPlotManagement = () => {
   // and the returned server uid (stashed in meta_data without clobbering
   // existing keys) so a later plot-group sync can reference the uploaded plot.
   // `plants` is the server's clientId -> treeUid map: it records each plant's
-  // server tree id (so later remeasurements can target it) and marks every
-  // currently-present timeline entry SYNCED (they all went up with this upload).
+  // server tree id (so later remeasurements can target it). `sent` is the plot as
+  // it went up: only its entries are marked SYNCED, never one that was noted while
+  // the upload was on its way.
   const markMonitoringPlotSynced = async (
     plotId: string,
     hid: string,
     serverUid: string,
-    plants?: { clientId: string; treeUid: string }[],
+    plants: { clientId: string; treeUid: string }[] | undefined,
+    sent: MonitoringPlot,
   ): Promise<boolean> => {
     try {
+      const sentIds = entryIds(sent);
       const treeUidByClient = new Map((plants || []).map(p => [p.clientId, p.treeUid]));
       realm.write(() => {
         const plot = realm.objectForPrimaryKey<MonitoringPlot>(RealmSchema.MonitoringPlot, plotId);
@@ -1065,10 +1098,10 @@ const useMonitoringPlotManagement = () => {
         plot.plot_plants.forEach(plant => {
           const treeUid = treeUidByClient.get(plant.plot_plant_id);
           if (treeUid) plant.server_tree_id = treeUid;
-          plant.timeline.forEach(t => { t.sync_status = 'SYNCED'; });
+          plant.timeline.forEach(t => { if (sentIds.has(t.timeline_id)) t.sync_status = 'SYNCED'; });
         });
-        // Observations all go up with this initial upload, so mark them SYNCED.
-        plot.observations.forEach(o => { o.sync_status = 'SYNCED'; });
+        // Observations go up with this initial upload too.
+        plot.observations.forEach(o => { if (sentIds.has(o.obs_id)) o.sync_status = 'SYNCED'; });
         plot.plot_updated_at = Date.now();
       });
       return true;
@@ -1121,13 +1154,15 @@ const useMonitoringPlotManagement = () => {
   };
 
   // Mark plants added to an already-synced plot as synced: store each plant's
-  // server tree id and flip its current timeline entries to SYNCED (they went up
-  // with the add-plants call, same as the initial upload).
+  // server tree id and flip the timeline entries that went up with the add-plants
+  // call to SYNCED (`sent`, same as the initial upload).
   const markPlotPlantsSynced = async (
     plotId: string,
     plants: { clientId: string; treeUid: string }[],
+    sent: MonitoringPlot,
   ): Promise<boolean> => {
     try {
+      const sentIds = entryIds(sent);
       const treeUidByClient = new Map(plants.map(p => [p.clientId, p.treeUid]));
       realm.write(() => {
         const plot = realm.objectForPrimaryKey<MonitoringPlot>(RealmSchema.MonitoringPlot, plotId);
@@ -1136,7 +1171,7 @@ const useMonitoringPlotManagement = () => {
           const treeUid = treeUidByClient.get(plant.plot_plant_id);
           if (!treeUid) return;
           plant.server_tree_id = treeUid;
-          plant.timeline.forEach(t => { t.sync_status = 'SYNCED'; });
+          plant.timeline.forEach(t => { if (sentIds.has(t.timeline_id)) t.sync_status = 'SYNCED'; });
         });
         plot.plot_updated_at = Date.now();
       });

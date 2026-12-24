@@ -15,6 +15,7 @@ import { updateImageSize } from 'src/store/slice/appStateSlice'
 import { v4 as uuid } from 'uuid'
 import { slugifyLabel } from 'src/utils/helpers/formHelper/slugifyLabel'
 import { LocationMetaEntry, LocationProvenance } from 'src/gps/provenance'
+import { findOwnRecord, mergeServerRecord, statusFromTrees, takeOverVisits, UNSENT_VISIT } from 'src/utils/helpers/interventionHelper/storedRecord'
 
 // The stored shape of one metadata entry, shared by every writer below so a
 // GPS entry and a typed one look the same to the sync and the review screen.
@@ -130,13 +131,17 @@ const useInterventionManagement = () => {
     return existing.length > 0
   }
 
+  // `clientId` is the server record's `idempotencyKey`. It is this phone's own id
+  // for a record made here, which the phone may not know as sent yet.
   const addNewIntervention = async (
     intervention: InterventionData,
+    clientId?: string,
   ): Promise<boolean> => {
     try {
       // Skip if an intervention with the same HID is already stored, to avoid
       // creating a duplicate copy of the same server intervention.
-      if (interventionExistsByHid(intervention.hid)) {
+      if (interventionExistsByHid(intervention.hid)
+        || findOwnRecord(realm, intervention.intervention_id, clientId)) {
         return true
       }
       realm.write(() => {
@@ -161,29 +166,49 @@ const useInterventionManagement = () => {
 
   // Upserts a server intervention into Realm during a manual refresh.
   // - Not stored locally yet -> add it.
-  // - Stored and local copy is SYNCED (no pending local edits) -> overwrite it
-  //   with the server version so edits made on the web show up on device.
-  // - Stored but local copy is not SYNCED -> it has local changes that have not
-  //   reached the server yet, so skip it to avoid clobbering that work.
+  // - Stored, by either id (see storedRecord.ts), with nothing left to send ->
+  //   bring it up to date, so edits made on the web show up on device.
+  // - Stored with work that has not reached the server yet -> skip it to avoid
+  //   clobbering that work.
+  //
+  // Refresh used to store a record made on this phone a second time. With
+  // `dropCopy` such a copy is removed, once nothing on it is waiting to be sent.
+  // Only pass it while no page of a record can be open: the page would lose the
+  // record it shows.
   const refreshSyncedIntervention = async (
     intervention: InterventionData,
+    options: { clientId?: string; dropCopy?: boolean } = {},
   ): Promise<'added' | 'updated' | 'skipped'> => {
     try {
-      const existing = realm.objectForPrimaryKey<InterventionData>(
+      const own = findOwnRecord(realm, intervention.intervention_id, options.clientId)
+      const copy = realm.objectForPrimaryKey<InterventionData>(
         RealmSchema.Intervention,
         intervention.intervention_id,
       )
-      if (existing && existing.status !== 'SYNCED') {
-        return 'skipped'
-      }
+      const known = [own, copy].filter((record): record is InterventionData => !!record)
+      let result: 'added' | 'updated' | 'skipped' = 'skipped'
       realm.write(() => {
+        for (const record of known) {
+          const status = statusFromTrees(record)
+          if (record.status !== status) record.status = status
+        }
+        // The copy counts as well: the two can list the same tree.
+        if (known.some(record => record.status !== 'SYNCED')) return
+        const [stored, second] = JSON.parse(JSON.stringify(known)) as InterventionData[]
         realm.create(
           RealmSchema.Intervention,
-          intervention,
+          stored
+            ? mergeServerRecord(stored, intervention, second?.sample_trees)
+            : intervention,
           Realm.UpdateMode.All,
         )
+        result = stored ? 'updated' : 'added'
+        if (own && copy && options.dropCopy && copy.status === 'SYNCED') {
+          takeOverVisits(own, copy)
+          realm.delete(copy)
+        }
       })
-      return existing ? 'updated' : 'added'
+      return result
     } catch (error) {
       addNewLog({
         logType: 'INTERVENTION',
@@ -196,6 +221,10 @@ const useInterventionManagement = () => {
     }
   }
 
+  // True only for a downloaded record. One made here is stored under its own id
+  // and answers false on purpose: the scan for new records stops at the first
+  // one it knows, and what a colleague saved just before this phone's upload
+  // sits right below it.
   const interventionExists = (intervention_id: string): boolean => {
     if (!intervention_id) {
       return false
@@ -1185,9 +1214,16 @@ const useInterventionManagement = () => {
     try {
       realm.write(() => {
         const interventionData = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+        if (!interventionData) throw new Error(`Intervention not found: ${interventionID}`)
         const newStatus = isAllRemeasurementDone(interventionData.sample_trees);
         interventionData.remeasurement_required = newStatus
         interventionData.status = 'PENDING_REMEASUREMENT_SYNC'
+        // Like any other edit, a new or corrected visit puts a refused record in the
+        // queue again. INCOMPLETE_DATA is about the server's data, so it stays.
+        if (interventionData.fix_required !== 'INCOMPLETE_DATA') {
+          interventionData.fix_required = 'NO'
+          interventionData.fix_reason = ''
+        }
         interventionData.last_updated_at = Date.now()
         if (!newStatus) {
           const now = new Date();
@@ -1225,11 +1261,12 @@ const useInterventionManagement = () => {
           const history = realm.objectForPrimaryKey<History>(RealmSchema.PlantLocationHistory, historyID);
           history.dataStatus = 'SYNCED'
         }
-        treeData.status = 'SYNCED'
+        // A visit that was edited while the old version was on its way is a new
+        // one, and it still has to go out.
+        const unsent = treeData?.history.find(el => UNSENT_VISIT.includes(el.dataStatus))
+        treeData.status = unsent?.dataStatus ?? 'SYNCED'
         treeData.remeasurement_requires = false
-        const filterTrees = interventionData.sample_trees.filter(el => el.tree_id !== treeID)
-        const hasPendingSampleTree = filterTrees.some(el => el.status !== 'SYNCED')
-        if (!hasPendingSampleTree) {
+        if (interventionData.sample_trees.every(el => el.status === 'SYNCED')) {
           interventionData.status = 'SYNCED'
         }
         interventionData.last_updated_at = Date.now()

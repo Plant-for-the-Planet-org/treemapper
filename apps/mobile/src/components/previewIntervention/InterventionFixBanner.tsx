@@ -77,7 +77,8 @@ const InterventionFixBanner = ({ intervention }: Props) => {
             return
         }
         try {
-            const { response, success } = await getSingleIntervention(intervention.intervention_id)
+            // The server knows a record made on this phone by another id.
+            const { response, success } = await getSingleIntervention(intervention.location_id || intervention.intervention_id)
             if (!success || !response?.data) {
                 toast.show(i18next.t('label.intervention_fix_not_on_server'))
                 return
@@ -87,7 +88,7 @@ const InterventionFixBanner = ({ intervention }: Props) => {
                 toast.show(i18next.t('label.intervention_fix_check_failed'))
                 return
             }
-            await refreshSyncedIntervention(converted)
+            await refreshSyncedIntervention(converted, { clientId: response.data.idempotencyKey })
             toast.show(converted.fix_required === 'NO'
                 ? i18next.t('label.intervention_fix_updated')
                 : i18next.t('label.intervention_fix_still_incomplete'))

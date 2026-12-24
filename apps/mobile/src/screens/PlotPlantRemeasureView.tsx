@@ -64,8 +64,9 @@ const PlotPlantRemeasureView = () => {
                 if (timelineId) {
                     const timelineDetails = getPlantDetails.timeline.find(el => el.timeline_id === timelineId)
                     if (timelineDetails) {
-                        setHeight(String(timelineDetails.length))
-                        setWidth(String(timelineDetails.width))
+                        // 0 means the tree was not measured, so leave the field empty.
+                        setHeight(timelineDetails.length ? String(timelineDetails.length) : '')
+                        setWidth(timelineDetails.width ? String(timelineDetails.width) : '')
                         setIsEdit(true)
                         setMeasurementDate(timelineDetails.date)
                         setIsAlive(timelineDetails.status !== 'DECEASED')
@@ -99,8 +100,10 @@ const PlotPlantRemeasureView = () => {
         }
         const updateTimeline: PlantTimeLine = {
             status: isAlive ? 'REMEASUREMENT' : 'DECEASED',
-            length: Number(height),
-            width: Number(width),
+            // The size fields are hidden for a dead tree. 0 is "not measured"
+            // here (Realm has no empty number) and is left out of the upload.
+            length: isAlive ? Number(height) : 0,
+            width: isAlive ? Number(width) : 0,
             date: measurementDate,
             length_unit: 'm',
             width_unit: 'cm',
@@ -180,8 +183,8 @@ const PlotPlantRemeasureView = () => {
         }
         const latestStatus = () => isAlive ? 'REMEASUREMENT' : 'DECEASED'
         const updateTimeline: Params = {
-            l: Number(height),
-            w: Number(width),
+            l: isAlive ? Number(height) : 0,
+            w: isAlive ? Number(width) : 0,
             date: measurementDate,
             status: isEdit && index === 0 ? 'PLANTED' : latestStatus(),
             image: timelineImage,

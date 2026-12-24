@@ -334,6 +334,14 @@ export class CreateInterventionBulkDto {
 
   @IsOptional()
   @IsNumber()
+  altitude?: number;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsNumber()
   @Min(0)
   treesPlanted?: number;
 
@@ -355,6 +363,12 @@ export class CustomSpeciesItemDto {
 }
 
 export class CustomInterventionItemDto {
+  // The client's own id for the row, the same on every try. The record is
+  // saved under it, so a repeated upload does not save it twice.
+  @IsOptional()
+  @Matches(/^[\w-]{4,64}$/)
+  clientId?: string;
+
   @IsString()
   beneficiary: string;
 

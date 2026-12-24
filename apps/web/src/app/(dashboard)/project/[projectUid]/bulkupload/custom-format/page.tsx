@@ -99,6 +99,13 @@ const CustomFormatPage = () => {
         setStep('results');
     };
 
+    // Only the failed records go back to the review. They keep their ids, so
+    // one that did reach the server is not saved a second time.
+    const handleReviewFailed = () => {
+        setInterventions((uploadResult?.errorRecords ?? []).map(r => ({ ...r.intervention, uploadError: r.error })));
+        setStep('review');
+    };
+
     const handleStartOver = () => {
         setInterventions([]);
         setUploadResult(null);
@@ -198,6 +205,7 @@ const CustomFormatPage = () => {
             {step === 'results' && uploadResult && (
                 <ResultsStep
                     result={uploadResult}
+                    onReviewFailed={handleReviewFailed}
                     onStartOver={handleStartOver}
                     onGoToDashboard={() => router.push('/')}
                 />

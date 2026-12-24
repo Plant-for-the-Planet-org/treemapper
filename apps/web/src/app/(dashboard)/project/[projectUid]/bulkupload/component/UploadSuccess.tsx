@@ -7,98 +7,20 @@ import { createBulkIntervention } from '@shared-core/fetchApi/api.fetch'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { failureReason, track } from '@/lib/analytics/client'
+import { ROW_ID, toBulkPayload } from '../utils/bulkRows'
 
-// One id per row, kept for as long as the same validated data is on screen.
-// The server uses it as the intervention uid, so a retry or a remount sends
-// the same ids and an already saved row is refused instead of saved twice.
-const clientIdsFor = new WeakMap<object, string[]>()
-
-type RowResult = { passed: number; failed: { uid: string; error: string }[] }
+type RowResult = { passed: number; failed: { uid: string; error: string }[]; alreadySaved: number }
 
 const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, onStartOver, accessToken }: any) => {
   const [uploadState, setUploadState] = useState<'uploading' | 'success' | 'partial' | 'error'>('uploading')
   const [errorMessage, setErrorMessage] = useState('')
-  const [result, setResult] = useState<RowResult>({ passed: 0, failed: [] })
+  const [result, setResult] = useState<RowResult>({ passed: 0, failed: [], alreadySaved: 0 })
   // Guards the automatic start: StrictMode mounts twice in development, and
   // two uploads in flight would race each other.
   const inFlight = useRef(false)
   const started = useRef(false)
 
-  // 16 random bytes as hex, trimmed to 24 chars. Uses the Web Crypto API rather
-  // than Node's crypto module, since this runs in the browser.
-  const generateUid = (prefix: string) => {
-    const bytes = crypto.getRandomValues(new Uint8Array(16))
-    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-    return `${prefix}_${hex.substring(0, 24)}`
-  }
-
-  // Parse a DD/MM/YYYY string into a Date. JS `new Date('DD/MM/YYYY')` reads
-  // slashes as US (MM/DD), so build from explicit parts to keep day-first input.
-  const parseDMY = (dateStr: string) => {
-    const [day, month, year] = String(dateStr).split('/').map(Number)
-    return new Date(year, month - 1, day)
-  }
-
-  const latLongToGeoJSON = (latitude: any, longitude: any) => {
-    const lat = parseFloat(latitude)
-    const lng = parseFloat(longitude)
-    if (isNaN(lat) || isNaN(lng)) return null
-    if (lat < -90 || lat > 90) return null
-    if (lng < -180 || lng > 180) return null
-    return { type: 'Point', coordinates: [lng, lat] }
-  }
-
-  const transformSpecies = (d: any[]) =>
-    d.map((record) => ({
-      clientId: generateUid('spc'),
-      speciesName: record.name,
-      isUnknown: true,
-      otherSpeciesName: record.name,
-      count: record.count,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }))
-
-  const clientIds = (() => {
-    let ids = clientIdsFor.get(validatedData)
-    if (!ids || ids.length !== validatedData.length) {
-      ids = validatedData.map(() => generateUid('inv'))
-      clientIdsFor.set(validatedData, ids as string[])
-    }
-    return ids as string[]
-  })()
-
-  const transformDataForUpload = (data: any[]) =>
-    data.map((record, index) => {
-      const interventionType = record.TYPE !== 'single' ? 'multi-tree-registration' : 'single-tree-registration'
-      const payload: any = {
-        clientId: clientIds[index],
-        type: interventionType,
-        plantProject: selectedProject.id,
-        interventionStartDate: parseDMY(record['PLANTATION START DATE']),
-        interventionEndDate: parseDMY(record['PLANTATION END DATE']),
-        geometry: latLongToGeoJSON(record['LATITUDE'], record['LONGITUDE']),
-        treesPlanted: record['TREES PLANTED'],
-        species: transformSpecies(record['SPECIES_DATA']),
-        height: record['AVERAGE PLANT HEIGHT'],
-        width: record['AVERAGE PLANT WIDTH'],
-        tag: record['TAG'],
-        metadata: {
-          locationName: record['LOCATION NAME'],
-          personName: record['PERSON NAME'],
-          id: record['ID'],
-          designation: record['DESIGNATION'],
-          averageHeight: record['AVERAGE PLANT HEIGHT'],
-          averageWidth: record['AVERAGE PLANT WIDTH'],
-          tag: record['TAG'],
-        },
-      }
-      if (selectedSite && selectedSite.id) payload.plantProjectSite = selectedSite.id
-      return payload
-    })
-
-  // Rows still to send: everything at first, then only what failed. A row
-  // the server reports as already uploaded counts as saved.
+  // Rows still to send: everything at first, then only what failed.
   const pendingIds = useRef<Set<string> | null>(null)
 
   const uploadData = async () => {
@@ -106,18 +28,24 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
     inFlight.current = true
     try {
       setUploadState('uploading')
-      const all = transformDataForUpload(validatedData)
-      const data = pendingIds.current ? all.filter((row) => pendingIds.current!.has(row.clientId)) : all
+      const all = validatedData.map((row: any) =>
+        toBulkPayload(row, { projectId: selectedProject.id, siteId: selectedSite?.id }))
+      const data = pendingIds.current ? all.filter((row: any) => pendingIds.current!.has(row.clientId)) : all
       const response = await createBulkIntervention(accessToken, data, selectedProject.id)
       if (response.statusCode !== 200 && response.statusCode !== 201) {
         // The server's own words (row cap, permissions) beat a generic line.
         throw new Error(response.message || 'Failed to upload data. Please try again.')
       }
       const body = response.data ?? {}
-      const reported: { uid: string; error: string }[] = body.failedInterventionUid ?? []
-      const failed = reported.filter((f) => f.error !== 'already_uploaded')
+      // Rows an earlier try already saved are not in this list: they are done.
+      const failed: { uid: string; error: string }[] = body.failedInterventionUid ?? []
       const savedNow = data.length - failed.length
-      setResult((prev) => ({ passed: (pendingIds.current ? prev.passed : 0) + savedNow, failed }))
+      const before = pendingIds.current
+      setResult((prev) => ({
+        passed: (before ? prev.passed : 0) + savedNow,
+        failed,
+        alreadySaved: (before ? prev.alreadySaved : 0) + (body.alreadySaved ?? 0),
+      }))
       pendingIds.current = new Set(failed.map((f) => f.uid))
       setUploadState(failed.length ? 'partial' : 'success')
       track('bulk_upload_step_completed', { step: 'success', flow: 'template', error_count: failed.length })
@@ -139,7 +67,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
   // Name a failed row the way the person knows it: the ID or location from
   // their spreadsheet, not our generated uid.
   const rowLabel = (uid: string) => {
-    const index = clientIds.indexOf(uid)
+    const index = validatedData.findIndex((row: any) => row[ROW_ID] === uid)
     const record = index >= 0 ? validatedData[index] : null
     if (!record) return uid
     return record['ID'] || record['LOCATION NAME'] || `Row ${index + 1}`
@@ -154,6 +82,12 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
         tone === 'primary' ? 'font-medium text-primary' : tone === 'destructive' ? 'font-medium text-destructive' : 'font-medium text-foreground'
       }>{value}</span>
     </div>
+  )
+
+  const alreadySavedNote = result.alreadySaved > 0 && (
+    <p className="text-sm text-muted-foreground mb-6">
+      {result.alreadySaved} of them were saved by an earlier try and stay as they were then. To change one, edit it on the Intervention page.
+    </p>
   )
 
   const renderUploading = () => (
@@ -179,6 +113,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       <p className="text-sm text-muted-foreground mb-6">
         Your plantation data has been successfully uploaded to TreeMapper.
       </p>
+      {alreadySavedNote}
 
       <div className="bg-primary/10 border border-primary/20 rounded-lg p-5 max-w-md mx-auto mb-5 space-y-2">
         <SummaryRow label="Project" value={selectedProject.name} tone="primary" />
@@ -202,7 +137,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => (window.location.href = `/project/${selectedProject?.uid}/intervention`)}
+              onClick={() => (window.location.href = `/project/${selectedProject?.id}/intervention`)}
               className="px-0 hover:bg-transparent text-primary hover:text-primary/80"
             >
               <ExternalLink size={14} className="mr-1.5" />
@@ -213,7 +148,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       </div>
 
       <div className="flex flex-col sm:flex-row gap-2 justify-center">
-        <Button onClick={() => (window.location.href = `/project/${selectedProject?.uid}/intervention`)}>Go to intervention</Button>
+        <Button onClick={() => (window.location.href = `/project/${selectedProject?.id}/intervention`)}>Go to intervention</Button>
         <Button variant="outline" onClick={() => (window.location.href = '/')}>Home</Button>
       </div>
     </div>
@@ -226,6 +161,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
       <p className="text-sm text-muted-foreground mb-6">
         {result.passed} of {validatedData.length} rows were saved. The rows below were not. Retry sends only these rows.
       </p>
+      {alreadySavedNote}
 
       <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-5 max-w-lg mx-auto mb-6 text-left">
         <h3 className="text-sm font-semibold text-destructive mb-2">Not saved ({result.failed.length})</h3>
@@ -244,7 +180,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
           <RefreshCw size={14} className="mr-1.5" />
           Retry failed rows
         </Button>
-        <Button variant="outline" onClick={() => (window.location.href = `/project/${selectedProject?.uid}/intervention`)}>
+        <Button variant="outline" onClick={() => (window.location.href = `/project/${selectedProject?.id}/intervention`)}>
           Go to interventions
         </Button>
       </div>
@@ -263,7 +199,7 @@ const UploadSuccess = ({ validatedData, selectedProject, selectedSite, onBack, o
         <h3 className="text-sm font-semibold text-destructive mb-2">Error details</h3>
         <p className="text-sm text-destructive/80 mb-3">{errorMessage}</p>
         <div className="space-y-1.5">
-          <SummaryRow label="Project" value={selectedProject.projectName} tone="destructive" />
+          <SummaryRow label="Project" value={selectedProject.name} tone="destructive" />
           {selectedSite && <SummaryRow label="Site" value={selectedSite.name} tone="destructive" />}
           <SummaryRow label="Records" value={String(validatedData.length)} tone="destructive" />
         </div>

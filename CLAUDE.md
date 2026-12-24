@@ -95,7 +95,7 @@ adds the `user_device` telemetry columns, `0010_elite_deathstrike` adds
 unsynced field work, `0011_tricky_jasper_sitwell` adds
 `user_device.recent_errors`, `0012_gorgeous_bucky` adds
 `project_join_domain` plus `project_member.join_source`, and
-`0013_clammy_kinsey_walden` adds `site_landmark`, `patrol` and
+`0013_clever_madame_web` adds `site_landmark`, `patrol` and
 `patrol_photo`). Several feature branches carry their own version of the
 newest number, so whichever merges second regenerates its migration.
 
@@ -109,7 +109,8 @@ tree_record**:
   web URLs are `/project/:projectUid/...` and never nest the workspace.
   `project_member` roles are owner / admin / contributor / observer, plus
   `extraPermissions` (a granular array: `approve_intervention`,
-  `approve_site`, `add_site`, `request_species`, `manage_form`) and per-member
+  `approve_site`, `add_site`, `request_species`, `manage_form`; never counted for
+  an observer, see `effectiveExtraPermissions`) and per-member
   `siteAccess` / `restrictedSites`.
 - **intervention** is the central record: 21 `type` values, a `discriminator`
   of `'intervention' | 'plot'` (monitoring plots are interventions with
@@ -142,6 +143,17 @@ tree_record**:
   `deleted_at IS NULL` counts the same trees twice. Trees are always moved
   off a row before it is retired. `syncTotalTreeCount` keeps
   `total_tree_count` equal to the live species sum.
+- **A visit to a tree can arrive weeks late and out of order**, because phones
+  sync when they have signal. Both phone routes that save one use
+  `common/utils/tree-visits.ts`: lock the tree and read its history
+  (`lockTreeHistory`), always keep the visit in `tree_record`, and put on the
+  `tree` row only what no newer visit found (`newestValues`). Trees outside a
+  plot are sent with the day alone, so nothing on the same day counts as newer.
+  A date ahead of the server's clock is stored as now (`visitDate`), because in
+  Asia the phone's day can already be tomorrow. Inside a transaction let the
+  database do that (`cappedAtNow`): `tree_record` refuses a date after `now()`,
+  and there `now()` is the moment the transaction began, so a `new Date()` taken
+  inside it is always a little too late.
 - Capability rules per intervention type (allows species, requires tree
   registration, expected GeoJSON type) live in **code**, not a table:
   `database/schema/interventionConfig.ts`.
@@ -181,6 +193,21 @@ mobile.
   thousands of unrelated people share it.
 - Someone an admin removed keeps a soft-deleted `project_member` row, and that
   row is what stops the same project being offered again.
+
+## Bulk upload
+
+Two forms under `bulkupload/` on the web, our own template and `custom-format`.
+Both are saved by `saveBulkRows` in `interventions.service.ts`.
+
+- **A row gets its id when the file is read, not when it is sent**
+  (`newRowId`). The server saves the row under that id, so Retry, or Back and
+  Continue, stores it once. The answer counts such rows as already saved.
+- **Read numbers with `plainNumber` / `treeCount`** (`utils/bulkRows.ts`), never
+  with `parseFloat`: that reads "40,7128" as 40 without a word. A cell that
+  cannot be read is an error on its row.
+- The server saves 500 rows per transaction and halves a part that fails, so
+  one bad row is named and the others are saved. The total of a record is
+  always the sum of its species, and "Single" is exactly one tree.
 
 ## Admin activity emails
 
@@ -260,8 +287,10 @@ Two separate public surfaces, easy to confuse:
   10/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
   Returns legacy-shaped intervention data for a project; its consumer is
   pp.eco, from visitors' browsers, so an API key would only end up in
-  pp.eco's bundle. It serves **public platform projects only** (anything else
-  is the same 404 as a missing one) and strips `metadata.private`, which holds
+  pp.eco's bundle. It serves **public platform projects only**, never a
+  suspended or disabled one (anything else is the same 404 as a missing one),
+  leaves planned interventions out, because readers cannot tell a plan from a
+  planting, and strips `metadata.private`, which holds
   field teams' own form answers, and `metadata.app.deviceLocation`, the position
   of the phone (the top-level `deviceLocation` key stays and is always null). `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
   or CIDRs, read at startup) answers 403 on every route, for blocking a
@@ -274,7 +303,9 @@ Two separate public surfaces, easy to confuse:
   gated by `project.apiEnabled`. Envelope applies.
 
 Other integration points: **R2/S3** presigned uploads (`common/services/r2.service.ts`,
-raster mime types only, SVG deliberately excluded), **Firebase Cloud
+raster mime types only, SVG deliberately excluded; the type
+is signed into the link, so a client must upload with exactly the `fileType` it
+asked for), **Firebase Cloud
 Messaging** push (`notification/push/push.service.ts`, `firebase-admin`)
 targeted by the per-install FCM token on `user_device` (see the Firebase
 gotcha for why its column is still `one_signal_id`), **SMTP/nodemailer** for invites,
@@ -624,9 +655,8 @@ it is genuinely closed.
   response with `console.log` on every sync. Noisy, and response bodies are
   exactly the kind of thing that quietly grows to hold something you did not
   mean to publish. Prefer the injected `Logger` at debug level.
-- **No tests outside `apps/server`** (three suites, 69 tests: two TreeMatch,
-  plus `interventions.service.spec.ts` covering web intervention creation
-  without species). `apps/web` and `apps/mobile` have none.
+- **No tests outside `apps/server`** (32 suites, 282 tests on 2026-12-24).
+  `apps/web` and `apps/mobile` have none.
 
 **Dead code, ask before deleting**
 
@@ -1075,6 +1105,49 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   `fix_required`, dropped from the sync queue, and shown as "Fix Required"
   until the user edits it (editing resets it to `"NO"`). 5xx and network
   errors -- which `customFetch` reports as status 500 -- stay queued.
+  So the server must never answer a fault of its own with a 400: a write the
+  app syncs ends its `catch` in `toSyncException`
+  (`apps/server/src/common/utils/db-error.ts`), which gives 503 for a database
+  fault and 400 for a record the database refused.
+  `INCOMPLETE_DATA` is no refusal: it marks a downloaded record with gaps, and a
+  visit on it still goes out. Ask for the queue with `SENDABLE_FILTER` and
+  `NEEDS_FIX_FILTER` (`syncHelper.ts`), not with a query of your own.
+- **Every upload carries the phone's own id, so a repeat is saved once.** The
+  app sends `clientId`, the same on every try. For an intervention (a single
+  tree included) and a plot it is `intervention.idempotency_key`. A sample tree
+  is a `tree` row with no such column, so its `uid` is made from the parent and
+  the `clientId` (`mobile/client-tree-uid.ts`) and the unique index on
+  `tree.uid` does the rest. Do not change that recipe. A visit keeps it in
+  `tree_record.metadata`. App versions up to 3.0.9 send no id for single trees,
+  sample trees and visits to them, and can still double those.
+  - Two tries can run at the same moment. Lock the parent row (`FOR UPDATE`)
+    first, then look for the repeat in the same transaction.
+  - A repeated plot or plant can hold visits, observations and photos noted
+    since the first try, and the phone counts them as sent after the answer. So
+    the server stores what it does not know yet (`addWhatIsNew`,
+    `addNewVisits`).
+  - On the phone an edited visit or observation gets a new id, or the server
+    would skip the correction. After an upload mark only what was in it as sent,
+    never what was noted while it ran.
+- **A record made on this phone keeps its own ids for good.** After the upload
+  its server id is only in `location_id` (trees: `sloc_id`), while a downloaded
+  record uses the server id everywhere. So never look a record up by
+  `intervention_id` alone: `findOwnRecord` in
+  `interventionHelper/storedRecord.ts` finds both kinds. A Refresh goes through
+  `mergeServerRecord` there. It takes over what the dashboard can edit and
+  leaves the photo, the visits, the form answers and the own ids alone. A
+  record that is not fully synced is skipped. `interventionExists` answers
+  false for own records on purpose, see the comment there.
+- **Sizes are stored in metres and centimetres.** Some people see feet and
+  inches (`nonISUCountries`). Save a size field through `sizeToStore`
+  (`utils/constants/measurements.ts`): it converts only what the person typed
+  and keeps a size nobody touched exactly as it was.
+- **Plot refresh keeps unsent work** (`applyServerPlots`, `mergePlants`).
+  Inside a Realm write, a query result is live and also holds rows created a
+  moment ago, and creating an object whose primary key exists throws unless an
+  update mode is passed. Both have broken this refresh before.
+  Do not keep Realm objects in React state: drawing one that was deleted closes
+  the app. Filter while rendering (`EcosystemList.tsx`).
 - **Two backends.** `EXPO_PUBLIC_API_ENDPOINT_MOBILE` is the TreeMapper server
   and serves nearly everything; `EXPO_PUBLIC_API_ENDPOINT` is the **old**
   Plant-for-the-Planet backend and is used for only three things (species
@@ -1325,12 +1398,19 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   `en`, and check values too: until 2026-12-14 most of `fr` was untranslated
   English copies. A key defined in two JSON files resolves to the file spread
   last in that language's `index.ts`.
-- Crash reporting is Bugsnag; analytics is PostHog; push is Firebase Cloud
+- Crash reporting is Bugsnag, for JavaScript errors only (`@bugsnag/expo` does
+  not see native crashes; those are in App Store Connect and Play Console). It
+  starts first in `App.tsx`, before the database opens. Debug builds and
+  `EXPO_PUBLIC_APP_ENV=staging` report nothing. Console lines, request URLs and
+  the IP address are left out on purpose (`utils/bugsnag/bugsnag.config.ts`).
+- Analytics is PostHog; push is Firebase Cloud
   Messaging (`@react-native-firebase/messaging`, with Notifee drawing
   foreground notifications on Android; `src/utils/pushNotifications.ts`).
   PostHog runs with `disableGeoip: true` (in `App.tsx`): the SDK's default
   lets PostHog add city, postal code and coordinates from the IP address,
   and the consent text promises no locations. The web dashboard does the same.
+  Touch capture sends only `testID` and `ph-label` (`propsToCapture`): the
+  library's default also sends the text under the finger.
 
 ## Deployment
 

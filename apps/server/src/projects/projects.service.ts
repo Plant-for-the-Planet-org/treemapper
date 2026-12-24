@@ -23,6 +23,7 @@ import { CacheService } from 'src/cache/cache.service';
 import { ProjectCacheService } from 'src/cache/project-cache.service';
 import { UserCacheService } from 'src/cache/user-cache.service';
 import { AuditService, AuditLogQueryDto } from 'src/audit/audit.service';
+import { effectiveExtraPermissions } from './extra-permissions.util';
 
 // `viaWorkspaceAdmin` marks a membership the guard synthesized from a workspace
 // owner/admin role rather than read from `project_member`. Routes that are happy
@@ -507,7 +508,7 @@ export class ProjectsService {
           )
         )
         .limit(1);
-      const payload = membershipQuery.length > 0 ? { projectName: projectData.name, projectId: projectData.id, role: membershipQuery[0].role, userId: membershipQuery[0].userId, siteAccess: membershipQuery[0].siteAccess, restrictedSites: membershipQuery[0].restrictedSites, extraPermissions: membershipQuery[0].extraPermissions } : null
+      const payload = membershipQuery.length > 0 ? { projectName: projectData.name, projectId: projectData.id, role: membershipQuery[0].role, userId: membershipQuery[0].userId, siteAccess: membershipQuery[0].siteAccess, restrictedSites: membershipQuery[0].restrictedSites, extraPermissions: effectiveExtraPermissions(membershipQuery[0].role, membershipQuery[0].extraPermissions) } : null
       if (payload) {
         await this.projectCacheService.setUserProject(projectData.uid, userId, payload)
       }
@@ -1679,11 +1680,33 @@ export class ProjectsService {
         };
       }
 
-      // Update role
+      // Same role: nothing to write, and nothing to report as a change.
+      if (memberToUpdate.member.projectRole === updateRoleDto.role) {
+        return {
+          message: 'Member already has this role',
+          statusCode: 200,
+          error: null,
+          data: {
+            userId: memberId,
+            name: memberToUpdate.user.displayName,
+            email: memberToUpdate.user.email,
+            role: memberToUpdate.member.projectRole,
+          },
+          code: 'member_role_unchanged',
+        };
+      }
+
+      // Update role. Only the membership changes: the member's home project and
+      // workspace (user.primary*) are theirs and stay as they are.
+      // Extra rights (approve, add site, ...) end with a move to observer. Also
+      // cleared on the way up, so rights left from before cannot come back.
+      const clearsExtraRights =
+        updateRoleDto.role === 'observer' || memberToUpdate.member.projectRole === 'observer';
       const [result] = await this.drizzleService.db
         .update(projectMember)
         .set({
           projectRole: updateRoleDto.role,
+          ...(clearsExtraRights && { extraPermissions: [] }),
           updatedAt: new Date(),
         })
         .where(
@@ -1693,11 +1716,6 @@ export class ProjectsService {
           )
         )
         .returning();
-
-      await this.drizzleService.db.update(user).set({
-        primaryProjectUid: null,
-        primaryWorkspaceUid: null
-      }).where(eq(user.id, memberQuery[0].user.id))
 
       // Same as removal: the guard answers from a cached membership, so the new
       // role only takes effect once that entry is dropped.
@@ -1709,7 +1727,11 @@ export class ProjectsService {
         entityId: result.id,
         userId: myMembership.userId,
         projectId: myMembership.projectId,
-        oldValues: { role: m.member.projectRole, memberEmail: m.user.email },
+        oldValues: {
+          role: m.member.projectRole,
+          memberEmail: m.user.email,
+          ...(clearsExtraRights && m.member.extraPermissions?.length && { extraPermissions: m.member.extraPermissions }),
+        },
         // As above: userId is the admin who made the change, so the member is
         // named here for the activity feed.
         newValues: {

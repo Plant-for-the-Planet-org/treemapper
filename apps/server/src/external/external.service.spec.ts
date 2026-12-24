@@ -1,3 +1,4 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { ExternalService, externalMetadata } from './external.service';
 
 // The payload build itself is plain database reads; what these cover is the
@@ -73,6 +74,51 @@ describe('ExternalService.getProjectInterventions', () => {
     await expect(service.getProjectInterventions('proj_a')).rejects.toThrow('database unavailable');
     await expect(service.getProjectInterventions('proj_a')).resolves.toEqual([{ id: 'int_1' }]);
     expect(build).toHaveBeenCalledTimes(2);
+  });
+});
+
+// The conditions are read from the real queries, so removing one of these rules
+// breaks a test.
+describe('ExternalService: what may be published', () => {
+  const dialect = new PgDialect();
+
+  // Answers each query in turn with the given rows and keeps its condition.
+  const setup = (...answers: any[][]) => {
+    const conditions: { sql: string; params: unknown[] }[] = [];
+    const db = {
+      select: () => {
+        const rows = answers.shift() ?? [];
+        const query: any = {
+          where: (condition: any) => {
+            conditions.push(dialect.sqlToQuery(condition));
+            return query;
+          },
+          then: (resolve: any, reject: any) => Promise.resolve(rows).then(resolve, reject),
+        };
+        for (const step of ['from', 'innerJoin', 'leftJoin', 'limit']) query[step] = () => query;
+        return query;
+      },
+    };
+    const cache = { get: async () => null, set: async () => undefined };
+    return { service: new ExternalService({ db } as any, cache as any), conditions };
+  };
+
+  it('looks up projects that are not suspended or disabled, and answers 404 for the rest', async () => {
+    const { service, conditions } = setup([]);
+
+    await expect(service.getProjectInterventions('proj_a')).rejects.toMatchObject({ status: 404 });
+    expect(conditions).toHaveLength(1);
+    expect(conditions[0].sql).toMatch(/"project"\."status" not in \(/);
+    expect(conditions[0].params).toEqual(expect.arrayContaining(['suspended', 'disabled']));
+  });
+
+  it('leaves planned interventions out', async () => {
+    const { service, conditions } = setup([{ uid: 'proj_a', slug: 'platform-projects', type: 'platform' }], []);
+
+    await expect(service.getProjectInterventions('proj_a')).resolves.toEqual([]);
+    expect(conditions).toHaveLength(2);
+    expect(conditions[1].sql).toContain(`"intervention"."status" IS DISTINCT FROM 'planning'`);
+    expect(conditions[1].sql).toContain('"intervention"."review_status" is null');
   });
 });
 

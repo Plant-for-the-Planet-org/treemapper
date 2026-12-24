@@ -261,6 +261,15 @@ const buildPlantPosition = (lat: unknown, lng: unknown):
   return { latitude: lat, longitude: lng }
 }
 
+// A size to upload, or undefined when the tree was not measured. A timeline
+// entry has no empty number, so a tree found dead holds 0. Sending that would
+// replace the tree's last real size on the server.
+const measuredSize = (status: unknown, value: unknown): number | undefined => {
+  if (typeof value !== 'number') return undefined
+  if (value === 0 && status === 'DECEASED') return undefined
+  return value
+}
+
 // Convert one Realm plot plant into the server plant shape, uploading the plant
 // image and every timeline image on the way. Shared by the initial plot upload
 // and the add-plants flow so both serialize plants identically.
@@ -272,8 +281,8 @@ const convertPlotPlant = async (p: any): Promise<any> => {
     timeline.push({
       clientId: t.timeline_id || undefined,
       status: t.status ? String(t.status).toLowerCase() : undefined,
-      length: typeof t.length === 'number' ? t.length : undefined,
-      width: typeof t.width === 'number' ? t.width : undefined,
+      length: measuredSize(t.status, t.length),
+      width: measuredSize(t.status, t.width),
       date: toISO(t.date),
       lengthUnit: t.length_unit || undefined,
       widthUnit: t.width_unit || undefined,
@@ -465,8 +474,8 @@ export const buildPlotRemeasurementBody = async (
       measurements.push({
         clientId: t.timeline_id || undefined,
         status: t.status ? String(t.status).toLowerCase() : undefined,
-        length: typeof t.length === 'number' ? t.length : undefined,
-        width: typeof t.width === 'number' ? t.width : undefined,
+        length: measuredSize(t.status, t.length),
+        width: measuredSize(t.status, t.width),
         date: toISO(t.date),
         lengthUnit: t.length_unit || undefined,
         widthUnit: t.width_unit || undefined,

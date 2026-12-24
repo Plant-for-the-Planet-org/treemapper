@@ -17,7 +17,7 @@ import RotatingView from '../common/RotatingView';
 import { useDispatch, useSelector } from 'react-redux';
 import { RootState } from 'src/store';
 import { updateSyncDetails } from 'src/store/slice/syncStateSlice';
-import { getPostBody, getRemeasurementBody, postDataConvertor } from 'src/utils/helpers/syncHelper';
+import { getPostBody, getRemeasurementBody, NEEDS_FIX_FILTER, postDataConvertor, SENDABLE_FILTER } from 'src/utils/helpers/syncHelper';
 import { getMobileHealth, getPersonalProject, mobileInterventionImageUplaod, presingedUrl, recordPlannedIntervention, remeasuremenMobile, uploadAllIntervention } from 'src/api/api.fetch';
 import { updateLastSyncData, updateNewIntervention } from 'src/store/slice/appStateSlice';
 import { useNetInfo } from "@react-native-community/netinfo";
@@ -98,11 +98,11 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
     const lastSyncDate = useSelector((state: RootState) => state.appState.lastSyncDate)
 
     // Only records that can actually upload. Quarantined records
-    // (fix_required != "NO") are excluded so the tile never counts data that
+    // (see NEEDS_FIX_FILTER) are excluded so the tile never counts data that
     // will never sync without a user fix.
     const interventionData = useQuery<InterventionData>(
         RealmSchema.Intervention,
-        data => data.filtered('status != "SYNCED" AND is_complete == true AND fix_required == "NO"')
+        data => data.filtered(SENDABLE_FILTER)
     )
     // Records that failed permanently (corrupt body or server-rejected
     // payload). Shown in the upload details modal and as a "Fix Required"
@@ -110,7 +110,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
     // which makes them syncable again.
     const quarantinedData = useQuery<InterventionData>(
         RealmSchema.Intervention,
-        data => data.filtered('status != "SYNCED" AND is_complete == true AND fix_required != "NO"')
+        data => data.filtered(NEEDS_FIX_FILTER)
     )
     const preSyncSummary = useMemo(() => {
         const qData = postDataConvertor(JSON.parse(JSON.stringify(interventionData)))
@@ -252,9 +252,9 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             // Source of truth for "done" is the same query the tile uses, not just
             // an empty queue, so we never claim "synced" while records remain.
             const remaining = realm.objects(RealmSchema.Intervention)
-                .filtered('status != "SYNCED" AND is_complete == true AND fix_required == "NO"').length
+                .filtered(SENDABLE_FILTER).length
             const needsFix = realm.objects(RealmSchema.Intervention)
-                .filtered('status != "SYNCED" AND is_complete == true AND fix_required != "NO"').length
+                .filtered(NEEDS_FIX_FILTER).length
 
             // Sync outcome — record counts whether the queue is clear or not so
             // we can see upload success rates and how often items need a fix.
@@ -503,7 +503,8 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             const converted = await getRemeasurementBody(el) as any;
             if (!converted?.pData) return handleUnconvertedBody(el, converted)
             const { pData, historyID, treeID } = converted;
-            let requestBody: any = { type: pData.type, metadata: pData.metadata || {} };
+            // With our id of the visit, so that sending it again never saves it twice.
+            let requestBody: any = { type: pData.type, metadata: pData.metadata || {}, clientId: historyID };
             if (pData.eventDate) requestBody.eventDate = pData.eventDate;
 
             const photo = await uploadOptionalPhoto(pData.imageFile)

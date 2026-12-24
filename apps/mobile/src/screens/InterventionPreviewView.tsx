@@ -299,7 +299,17 @@ const InterventionPreviewView = () => {
 
 
 
-  if (InterventionData.intervention_id.length === 0 || loading) {
+  // The record can be gone by the time its page is drawn: deleted in the list
+  // while its card was still open on the map, or a second copy that a refresh
+  // removed. There is nothing to show then, so the page closes.
+  const isGone = !InterventionData
+  useEffect(() => {
+    if (isGone && navigation.isFocused()) {
+      navigation.goBack()
+    }
+  }, [isGone])
+
+  if (!InterventionData || InterventionData.intervention_id.length === 0 || loading) {
     return <View style={styles.activityIndicatorView}>
       <ActivityIndicator
         size="large"
