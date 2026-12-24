@@ -21,3 +21,15 @@ export const webOverviewUrl = (projectId?: string) =>
   projectId
     ? `${WEB_DASHBOARD_URL}/project/${encodeURIComponent(projectId)}/overview`
     : WEB_DASHBOARD_URL
+
+// 10.0.2.2 only means something inside the emulator, so a copied development
+// link says localhost, which works in a browser on your machine.
+const SHARE_BASE_URL = __DEV__ ? 'http://localhost:3000' : WEB_DASHBOARD_URL
+
+/** The overview link to hand to another device. It never holds the sign-in. */
+export const shareableOverviewUrl = (projectId: string) =>
+  `${SHARE_BASE_URL}/project/${encodeURIComponent(projectId)}/overview`
+
+/** The project in a dashboard address, or undefined when it names none. */
+export const projectIdFromWebUrl = (url: string) =>
+  url.match(/^https?:\/\/[^/?#]+\/project\/([^/?#]+)/i)?.[1]
