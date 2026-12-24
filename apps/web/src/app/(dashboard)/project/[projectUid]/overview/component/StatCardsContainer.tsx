@@ -9,6 +9,8 @@ import { useAnalyticsStore } from '@shared-core/store/useAnalyticsStore'
 import usePolling from '@/hooks/usePolling'
 import { formatNumber } from '@shared-core/utils/numberFormatingHelper';
 import { Card, CardContent } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
+import EmptyOverview from './EmptyOverview';
 import MonthlyTreesChart, { MonthTooltip, type MonthPoint } from './MonthlyTreesChart';
 
 const ShimmerCard = () => (
@@ -96,6 +98,8 @@ const emptySpark = Array.from({ length: 12 }, () => ({ v: 0 }));
 export interface OverviewKpiSummary {
   totalInterventions: number;
   lastUploadAt: string | null;
+  /** All four numbers (trees, species, area, contributors) are zero. */
+  isEmpty: boolean;
   /** When this client last got fresh numbers (ms). */
   fetchedAt: number;
 }
@@ -107,6 +111,7 @@ const StatCardsContainer = ({ setTotalTrees, onSummary }: {
 }) => {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [isEmpty, setIsEmpty] = useState(false);
   const [monthlyTrees, setMonthlyTrees] = useState<MonthPoint[]>([]);
   const [overview, setOverview] = useState<StatItem[]>([
     { title: 'Trees Planted', value: '0', changePercent: 0, vf: '', icon: Leaf, sparkData: emptySpark },
@@ -158,7 +163,9 @@ const StatCardsContainer = ({ setTotalTrees, onSummary }: {
           lastUploadAt = null,
         } = response.data.kpis;
 
-        onSummary?.({ totalInterventions: Number(totalInterventions) || 0, lastUploadAt, fetchedAt: Date.now() });
+        const empty = [totalTreesPlanted, totalSpeciesPlanted, totalAreaCovered, totalContributors].every(n => !Number(n));
+        setIsEmpty(empty);
+        onSummary?.({ totalInterventions: Number(totalInterventions) || 0, lastUploadAt, isEmpty: empty, fetchedAt: Date.now() });
 
         if (totalTreesPlanted) setTotalTrees(totalTreesPlanted);
 
@@ -202,28 +209,38 @@ const StatCardsContainer = ({ setTotalTrees, onSummary }: {
   // without a manual page refresh. Silent: no shimmer between ticks.
   usePolling(() => fetchData(true), 30_000, !!selectedProject?.uid);
 
+  // Phones only: one plain "No data yet" view instead of empty cards and chart.
+  const showEmpty = isEmpty && !loading && !failed;
+
   return (
-    <div className="w-full px-3 pt-3 pb-2 md:px-4">
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 md:gap-3">
-        {loading
-          ? Array.from({ length: 4 }).map((_, i) => <ShimmerCard key={i} />)
-          : overview.map((stat, i) => (
-            <div key={i} className="min-w-0">
-              <StatCard
-                title={stat.title}
-                value={stat.value}
-                vf={stat.vf}
-                icon={stat.icon}
-                sparkData={stat.sparkData}
-              />
-            </div>
-          ))
-        }
+    <>
+      {showEmpty && (
+        <div className="md:hidden">
+          <EmptyOverview stats={overview} />
+        </div>
+      )}
+      <div className={cn('w-full px-3 pt-3 pb-2 md:px-4', showEmpty && 'max-md:hidden')}>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 md:gap-3">
+          {loading
+            ? Array.from({ length: 4 }).map((_, i) => <ShimmerCard key={i} />)
+            : overview.map((stat, i) => (
+              <div key={i} className="min-w-0">
+                <StatCard
+                  title={stat.title}
+                  value={stat.value}
+                  vf={stat.vf}
+                  icon={stat.icon}
+                  sparkData={stat.sparkData}
+                />
+              </div>
+            ))
+          }
+        </div>
+        <div className="mt-2 md:mt-3">
+          <MonthlyTreesChart data={monthlyTrees} loading={loading} failed={failed} />
+        </div>
       </div>
-      <div className="mt-2 md:mt-3">
-        <MonthlyTreesChart data={monthlyTrees} loading={loading} failed={failed} />
-      </div>
-    </div>
+    </>
   );
 };
 

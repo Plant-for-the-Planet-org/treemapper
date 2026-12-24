@@ -52,8 +52,9 @@ const Overview = () => {
                 <StatCardsContainer setTotalTrees={() => {}} onSummary={setSummary} />
             </div>
 
-            {/* Phone only: interventions, sites, last upload, site list */}
-            {isDesktop === false && (
+            {/* Phone only: interventions, sites, last upload, site list. Not for a
+                project with no data, where the cards above say so instead. */}
+            {isDesktop === false && !summary?.isEmpty && (
                 <div className="flex-shrink-0 md:hidden">
                     <MobileOverview summary={summary} token={accessToken} />
                 </div>
