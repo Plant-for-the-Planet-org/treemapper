@@ -3,6 +3,7 @@
 // The phone overview of a project with nothing recorded yet. Phones only: wider
 // screens keep the normal cards, chart and map.
 
+import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Sprout } from 'lucide-react'
 import useProjectStore from '@shared-core/store/useProjectStore'
@@ -25,12 +26,19 @@ const EmptyOverview = ({ stats }: { stats: { title: string; value: string | numb
   // An observer cannot add trees, so they are not asked to.
   const canAdd = canWriteToProject(project?.userRole)
 
+  // The web form is for anyone without the app: a computer, or a phone where the
+  // app is not installed. Loaded ahead, so it opens at once.
+  const webForm = project && canAdd ? projectHref(project.uid, 'new-intervention') : null
+  useEffect(() => {
+    if (webForm) router.prefetch(webForm)
+  }, [webForm, router])
+
   const addFirstTree = () => {
-    if (!project) return
+    if (!project || !webForm) return
+    const openWebForm = () => router.push(webForm)
     const platform = mobilePlatform()
-    // A computer with a narrow window has no app to open: use the web form.
-    if (platform) openAddTreeInApp(project.uid, platform)
-    else router.push(projectHref(project.uid, 'new-intervention'))
+    if (platform) openAddTreeInApp(project.uid, platform, openWebForm)
+    else openWebForm()
   }
 
   return (

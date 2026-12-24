@@ -2,24 +2,31 @@
 // this link in apps/mobile/src/hooks/useDeeplink.ts.
 import { isInsideMobileApp } from '@/lib/mobileApp'
 
-const APP_STORE = 'https://apps.apple.com/app/treemapper/id1524353784'
-const PLAY_STORE = 'https://play.google.com/store/apps/details?id=org.pftp.treemapper'
-const ANDROID_PACKAGE = 'org.pftp.treemapper'
-
-const IOS_STORE_FALLBACK_MS = 2500
+// How long the app gets to take over. Kept short, as anyone without the app
+// waits this long. An app that opens later still opens.
+const APP_OPEN_MS = 1000
 
 /** The phone or tablet system this browser runs on, or null on a computer. */
 export const mobilePlatform = (): 'ios' | 'android' | null => {
   const ua = navigator.userAgent
-  if (/Android/i.test(ua)) return 'android'
-  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios'
+  const phone = /Android/i.test(ua) ? 'android' : /iPhone|iPad|iPod/i.test(ua) ? 'ios' : null
+  // A computer's browser in phone mode changes the user agent but not
+  // `platform`. It has no app to open.
+  if (phone) return /^(Mac|Win)/.test(navigator.platform) ? null : phone
   // iPads say they are a Mac; a Mac has no touch screen.
   if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return 'ios'
   return null
 }
 
-/** Opens the app, or its store page when a browser finds no app installed. */
-export const openAddTreeInApp = (projectUid: string, platform: 'ios' | 'android') => {
+/**
+ * Opens the app. Calls `openWebForm` when it does not take over, which is how a
+ * browser behaves with no app installed.
+ */
+export const openAddTreeInApp = (
+  projectUid: string,
+  platform: 'ios' | 'android',
+  openWebForm: () => void,
+) => {
   const target = `add-tree?project=${encodeURIComponent(projectUid)}`
 
   // Already in the app: its Overview screen catches this link.
@@ -28,25 +35,22 @@ export const openAddTreeInApp = (projectUid: string, platform: 'ios' | 'android'
     return
   }
 
-  // Android browsers do the store fallback themselves with an intent link.
-  if (platform === 'android') {
-    window.location.href =
-      `intent://${target}#Intent;scheme=treemapper;package=${ANDROID_PACKAGE};` +
-      `S.browser_fallback_url=${encodeURIComponent(PLAY_STORE)};end`
-    return
-  }
-
-  // iOS never says whether the app opened. If this page is still on screen
+  // No browser says whether the app opened. If this page is still on screen
   // after a moment, it did not.
   const timer = setTimeout(() => {
     document.removeEventListener('visibilitychange', cancel)
-    window.location.href = APP_STORE
-  }, IOS_STORE_FALLBACK_MS)
+    openWebForm()
+  }, APP_OPEN_MS)
   const cancel = () => {
     if (!document.hidden) return
     clearTimeout(timer)
     document.removeEventListener('visibilitychange', cancel)
   }
   document.addEventListener('visibilitychange', cancel)
-  window.location.href = `treemapper://${target}`
+
+  // No `package` in the Android link on purpose: with it, a phone without the
+  // app is sent to the Play Store instead of staying on this page.
+  window.location.href = platform === 'android'
+    ? `intent://${target}#Intent;scheme=treemapper;end`
+    : `treemapper://${target}`
 }
