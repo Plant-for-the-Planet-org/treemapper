@@ -5,6 +5,11 @@ import type { NavigationProp } from '@react-navigation/native';
 import { AppState, AppStateStatus } from 'react-native';
 import { useDispatch } from 'react-redux';
 import { updateInviteId } from 'src/store/slice/tempStateSlice';
+import useAddTreeLink, { parseAddTreeLink } from 'src/hooks/useAddTreeLink';
+
+// Outside the hook on purpose: the OS keeps returning the launch link, and a
+// navigation reset mounts the hook again, which would reopen the tree screen.
+let launchAddTreeHandled = false;
 
 // Define your navigation stack types
 type RootStackParamList = {
@@ -25,6 +30,7 @@ export const useDeepLinking = () => {
     const appState = useRef(AppState.currentState);
     const hasHandledInitialUrl = useRef(false);
     const dispatch = useDispatch();
+    const openAddTree = useAddTreeLink();
     const parseDeepLink = useCallback((url: string): DeepLinkParams | null => {
         try {
             const parsed = Linking.parse(url);
@@ -64,6 +70,16 @@ export const useDeepLinking = () => {
             
             if (initialUrl) {
                 hasHandledInitialUrl.current = true;
+
+                const addTree = parseAddTreeLink(initialUrl);
+                if (addTree) {
+                    if (launchAddTreeHandled) return;
+                    launchAddTreeHandled = true;
+                    // Wait a bit for navigation to be ready
+                    setTimeout(() => openAddTree(addTree.projectId), 1000);
+                    return;
+                }
+
                 const params = parseDeepLink(initialUrl);
                 
                 if (params && (params.projectLink || params.projectInvite || params.poseId)) {
@@ -78,16 +94,24 @@ export const useDeepLinking = () => {
         } catch (error) {
             console.error('Error getting initial URL:', error);
         }
-    }, [parseDeepLink, handleDeepLink]);
+    }, [parseDeepLink, handleDeepLink, openAddTree]);
 
     const handleUrlChange = useCallback(({ url }: { url: string }) => {
+        const addTree = parseAddTreeLink(url);
+        if (addTree) {
+            // Already handled here, so a later look at the launch link skips it.
+            launchAddTreeHandled = true;
+            openAddTree(addTree.projectId);
+            return;
+        }
+
         const params = parseDeepLink(url);
         
         if (params && (params.projectLink || params.projectInvite || params.poseId)) {
             handleDeepLink(params);
         } else {
         }
-    }, [parseDeepLink, handleDeepLink]);
+    }, [parseDeepLink, handleDeepLink, openAddTree]);
 
     // Handle app coming to foreground
     useEffect(() => {

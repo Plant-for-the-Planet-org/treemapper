@@ -10,6 +10,7 @@ import { refreshSession } from 'src/api/sessionManager'
 import store, { RootState } from 'src/store'
 import { Colors, Typography } from 'src/utils/constants'
 import { WEB_DASHBOARD_URL, webOverviewUrl } from 'src/utils/constants/webDashboard'
+import useAddTreeLink, { parseAddTreeLink } from 'src/hooks/useAddTreeLink'
 import openWebView from 'src/utils/helpers/appHelper/openWebView'
 
 /**
@@ -18,7 +19,9 @@ import openWebView from 'src/utils/helpers/appHelper/openWebView'
  * on the web side (TMP-95), so there is one overview to maintain.
  *
  * The web app keeps its sign-in in localStorage, not in a cookie, so the app's
- * own access token is put there before the page's scripts run.
+ * own access token is put there before the page's scripts run. The same script
+ * says the page is inside the app. The project selected in the app goes in the
+ * address, which the web side treats as the source of truth.
  */
 
 // Compare whole origins: a prefix test would let localhost:30001 or
@@ -29,6 +32,7 @@ const OverviewView = () => {
   const projectId = useSelector(
     (state: RootState) => state.projectState.currentProject?.projectId,
   )
+  const openAddTree = useAddTreeLink()
   // null while the token is being checked, so the page never loads without it.
   const [token, setToken] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -45,11 +49,14 @@ const OverviewView = () => {
     return () => { active = false }
   }, [])
 
-  const signInScript = useMemo(
+  const pageSetupScript = useMemo(
     () => `
       (function() {
-        // Only ever hand the token to our own dashboard.
+        // Only ever talk to our own dashboard.
         if (window.location.origin !== ${JSON.stringify(WEB_DASHBOARD_URL)}) return;
+        // Tells the web side it is inside the app, so it leaves out its sidebar
+        // (apps/web/src/lib/mobileApp.ts).
+        window.__TREEMAPPER_APP__ = { embedded: true };
         var token = ${JSON.stringify(token || '')};
         if (token) window.localStorage.setItem('access_token', token);
         // Already in the app, so no "Better on the app" banner and no redirect
@@ -80,7 +87,10 @@ const OverviewView = () => {
           <WebView
             key={attempt}
             source={{ uri: webOverviewUrl(projectId) }}
-            injectedJavaScriptBeforeContentLoaded={signInScript}
+            injectedJavaScriptBeforeContentLoaded={pageSetupScript}
+            // Our own links must reach the handler below; by default the web view
+            // hands them to the system, which iOS may refuse.
+            originWhitelist={['http://*', 'https://*', 'treemapper://*']}
             domStorageEnabled
             javaScriptEnabled
             startInLoadingState
@@ -90,6 +100,12 @@ const OverviewView = () => {
               // Links out of the dashboard open in the in-app browser. Frames
               // inside the page (iOS reports those too) are left alone.
               if (request.isTopFrame === false) return true
+              // "Add your first tree" on an empty project.
+              if (/^treemapper:/i.test(request.url)) {
+                const addTree = parseAddTreeLink(request.url)
+                if (addTree) openAddTree(addTree.projectId)
+                return false
+              }
               if (!/^https?:/i.test(request.url)) return true
               if (originOf(request.url) === WEB_DASHBOARD_URL) return true
               openWebView(request.url)
