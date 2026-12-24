@@ -29,7 +29,7 @@ export const TreeRegistration: React.FC<TreeRegistrationProps> = ({
 
   if (formData.isPlanningMode) {
     return (
-      <div className="bg-gradient-to-br from-amber-50/80 to-orange-50/80 backdrop-blur-sm border-2 border-amber-200/60 rounded-2xl p-8 shadow-lg">
+      <div className="bg-gradient-to-br from-amber-50/80 to-orange-50/80 backdrop-blur-sm border-2 border-amber-200/60 rounded-2xl p-8 max-md:p-4 shadow-lg">
         <h2 className="text-xl font-semibold text-amber-900 mb-6 flex items-center gap-2">
           <div className="w-8 h-8 bg-amber-100 rounded-lg flex items-center justify-center">
             <TreePine className="w-4 h-4 text-amber-600" />
@@ -66,7 +66,7 @@ export const TreeRegistration: React.FC<TreeRegistrationProps> = ({
   }
 
   return (
-    <div className="bg-gradient-to-br from-amber-50/80 to-orange-50/80 backdrop-blur-sm border-2 border-amber-200/60 rounded-2xl p-8 shadow-lg">
+    <div className="bg-gradient-to-br from-amber-50/80 to-orange-50/80 backdrop-blur-sm border-2 border-amber-200/60 rounded-2xl p-8 max-md:p-4 shadow-lg">
       <h2 className="text-xl font-semibold text-amber-900 mb-6 flex items-center gap-2">
         <div className="w-8 h-8 bg-amber-100 rounded-lg flex items-center justify-center">
           <TreePine className="w-4 h-4 text-amber-600" />

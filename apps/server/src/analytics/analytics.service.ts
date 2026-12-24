@@ -48,6 +48,10 @@ export interface ProjectKPIsResponse {
     totalContributors: number;
     totalContributorsChange: { value: string | number; type: 'increase' | 'decrease' | 'no_change' | 'new' };
     monthlyHistory: MonthlyHistoryPoint[];
+    /** Counted field interventions, the same set the tree total is summed over. */
+    totalInterventions: number;
+    /** When the newest of those reached the server (ISO), or null if none. */
+    lastUploadAt: string | null;
   };
 }
 
@@ -560,6 +564,28 @@ export class AnalyticsService {
     const areaChange = this.calculateChange(previousTotalStats.totalArea, currentTotalStats.totalArea);
     const contributorsChange = this.calculateChange(previousTotalStats.totalContributors, currentTotalStats.totalContributors);
 
+    // Interventions and last upload for the overview's phone view. Run after
+    // the batch above rather than inside it, so the burst against the pool
+    // does not grow. `createdAt` is when the record reached the server, which
+    // is what "last upload" means for field work synced from the app.
+    const [uploadStats] = await this.drizzleService.db
+      .select({
+        total: sql<number>`COUNT(*)::int`,
+        lastUploadAt: sql<string | null>`MAX(${intervention.createdAt})`,
+      })
+      .from(intervention)
+      .where(
+        and(
+          eq(intervention.projectId, projectId),
+          isNull(intervention.deletedAt),
+          countedInterventionFilter(),
+          fieldInterventionsOnly(),
+        ),
+      );
+    const lastUploadAt = uploadStats?.lastUploadAt
+      ? new Date(uploadStats.lastUploadAt).toISOString()
+      : null;
+
     return {
       kpis: {
         totalTreesPlanted: currentTotalStats.totalTrees,
@@ -571,6 +597,8 @@ export class AnalyticsService {
         totalContributors: currentTotalStats.totalContributors,
         totalContributorsChange: contributorsChange,
         monthlyHistory,
+        totalInterventions: Number(uploadStats?.total ?? 0),
+        lastUploadAt,
       },
     };
   }

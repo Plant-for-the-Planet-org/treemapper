@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 // import { sites, projects, users, projectMembers, scientificSpecies, interventions, trees, images, projectSpecies } from '../database/schema'; // Adjust import path as needed
 import { generateUid } from 'src/util/uidGenerator';
@@ -1345,7 +1345,11 @@ export class MobileService {
     console.log('Creating project in workspace type:', name, workspaceType, projectType, target);
     const workspaceData = await this.drizzleService.db.select({ id: workspace.id, uid: workspace.uid }).from(workspace).where(eq(workspace.slug, 'private-projects')).limit(1)
     if (!workspaceData || workspaceData.length === 0) {
-      throw 'Server side workspace issue'
+      this.logger.error('System workspace "private-projects" is missing. Run src/database/seed.ts.');
+      throw new InternalServerErrorException({
+        message: 'Project creation is not available right now. Please try again later.',
+        code: 'system_workspace_missing',
+      });
     }
     try {
       // Start a transaction

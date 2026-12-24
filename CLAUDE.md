@@ -573,6 +573,13 @@ nothing reads it. Copy from
   (`accounts.plant-for-the-planet.org`, `urn:plant-for-the-planet`, hard-coded
   in `apps/web/src/lib/auth/auth0-config.ts`); the server needs them as
   `AUTH0_DOMAIN` / `AUTH0_AUDIENCE`.
+- **A fresh database needs the seed, not just migrations.** Onboarding,
+  "Create project" and mobile sync put a user's project inside a shared
+  system workspace found by slug (`private-projects`, `platform-projects`,
+  `development-projects`). No migration creates those rows, so without
+  `src/database/seed.ts` onboarding fails with a bare 500 and the log says
+  "Server side workspace issue". The seed is safe to re-run and refuses a
+  non-local `DATABASE_URL` unless `ALLOW_REMOTE_SEED=1`.
 - **The database needs PostGIS** and no migration creates the extension, so a
   plain `postgres` image fails on the first geometry column. Compose uses
   `imresamu/postgis`, which enables it on first start. Not the official
@@ -585,6 +592,7 @@ run from your machine, each from its own folder, and so do migrations:
 ```bash
 docker compose up -d
 cd apps/server && npx ts-node src/database/migrate.ts
+cd apps/server && npx ts-node src/database/seed.ts      # system workspaces
 cd apps/server && npx nest start --watch   # :3001
 cd apps/web && npm run dev                 # :3000
 ```
@@ -1607,35 +1615,27 @@ Two seams are worth knowing before changing any of it:
   render through `fmtTrees` (decimals only when there are any) and counts
   through `fmtNum`.
 
-## Token injection (previewing the authed app)
+## Previewing the authed app
 
-The web dashboard is auth-gated behind Auth0. A normal `npm run dev` login works,
-but **Claude Code's preview browser cannot complete the Auth0 redirect flow**, so
-authed pages bounce to login.
+The web dashboard is behind Auth0. A normal `npm run dev` login works in a
+real browser, but **Claude Code's preview browser cannot complete the Auth0
+redirect flow**, so every authed page there bounces to `/login`.
 
-"Inject the token" (in this repo) means: seed a bearer token into the preview
-browser so the app behaves as if the user is logged in. `localStorage.access_token`
-is the only thing that gates "logged in" -- `AuthInitializer` reads it via
-`getValidStoredToken()`, puts it in the Zustand auth store, and every backend call
-then sends `Authorization: Bearer <token>`
-(`packages/shared-core/fetchApi/customFetch.ts`). Seeding that one key = logged in.
+There is **no `/dev-token` page** and no env-var token flow. Both are gone, so
+do not look for them, recreate them, or add any route that accepts or serves a
+token.
 
-The way to do it is the **`/dev-token` page**, not an env var:
+For a UI change on an authed page, do not try to sign the preview in. Say what
+changed and what to look for, and ask the user to check it in their own
+browser, where they are already signed in. Signed-out pages (`/login`, `/p/:slug`)
+can still be checked in the preview.
 
-1. Check auth in the preview (is `localStorage.access_token` empty / is the page
-   on login?). If it is already present, do nothing.
-2. If it is empty, open `http://localhost:3000/dev-token`, paste a valid Auth0
-   access token, and press save. The page validates the JWT shape and its
-   expiry, writes `localStorage.access_token`, and redirects to `/`.
-3. Ask the user for a fresh token when you need one. Never invent one, and
-   never print one in chat.
-
-`apps/web/src/app/dev-token/page.tsx` is deliberately **untracked** (listed in
-`.git/info/exclude`) and calls `notFound()` unless `NODE_ENV=development`, so it
-cannot ship. Do not commit it, and do not add a route that serves a token.
-
-An older `BEARER_TOKEN` env-var flow is gone: there is no such key in
-`apps/web/.env` and nothing reads it.
+For reference when debugging auth: `localStorage.access_token` is the only
+thing that gates "logged in". `AuthInitializer` reads it via
+`getValidStoredToken()`, puts it in the Zustand auth store, and every backend
+call then sends `Authorization: Bearer <token>`
+(`packages/shared-core/fetchApi/customFetch.ts`). Never ask for a token in
+chat or print one.
 
 ## What NOT to do
 
