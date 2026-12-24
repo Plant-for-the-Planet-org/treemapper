@@ -26,10 +26,12 @@ export const webOverviewUrl = (projectId?: string) =>
 // link says localhost, which works in a browser on your machine.
 const SHARE_BASE_URL = __DEV__ ? 'http://localhost:3000' : WEB_DASHBOARD_URL
 
-/** The overview link to hand to another device. It never holds the sign-in. */
-export const shareableOverviewUrl = (projectId: string) =>
-  `${SHARE_BASE_URL}/project/${encodeURIComponent(projectId)}/overview`
+/**
+ * The path of a dashboard address, without its query and hash. Those can hold
+ * sign-in codes, invite ids or view settings, so they never leave the app.
+ */
+export const pathFromWebUrl = (url: string) =>
+  url.match(/^https?:\/\/[^/?#]+([^?#]*)/i)?.[1] || '/'
 
-/** The project in a dashboard address, or undefined when it names none. */
-export const projectIdFromWebUrl = (url: string) =>
-  url.match(/^https?:\/\/[^/?#]+\/project\/([^/?#]+)/i)?.[1]
+/** The link to hand to another device: the live address plus a bare path. */
+export const shareableWebUrl = (path: string) => `${SHARE_BASE_URL}${path}`

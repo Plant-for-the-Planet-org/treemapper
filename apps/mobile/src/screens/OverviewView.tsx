@@ -7,7 +7,6 @@ import { useSelector } from 'react-redux'
 import i18next from 'i18next'
 import { Ionicons } from '@expo/vector-icons'
 import * as Clipboard from 'expo-clipboard'
-import { useToast } from 'react-native-toast-notifications'
 
 import Header from 'src/components/common/Header'
 import { refreshSession } from 'src/api/sessionManager'
@@ -15,8 +14,8 @@ import store, { RootState } from 'src/store'
 import { Colors, Typography } from 'src/utils/constants'
 import {
   WEB_DASHBOARD_URL,
-  projectIdFromWebUrl,
-  shareableOverviewUrl,
+  pathFromWebUrl,
+  shareableWebUrl,
   webOverviewUrl,
 } from 'src/utils/constants/webDashboard'
 import useAddTreeLink, { parseAddTreeLink } from 'src/hooks/useAddTreeLink'
@@ -41,6 +40,9 @@ const originOf = (url: string) => url.match(/^https?:\/\/[^/?#]+/i)?.[0].toLower
 // lands on /login again.
 const isLoginPage = (url: string) => /^https?:\/\/[^/?#]+\/login(?:[/?#]|$)/i.test(url)
 
+// How long the Copy link button shows its answer.
+const COPY_RESULT_MS = 2000
+
 const OverviewView = () => {
   const navigation = useNavigation()
   const webViewRef = useRef<WebView>(null)
@@ -48,11 +50,10 @@ const OverviewView = () => {
     (state: RootState) => state.projectState.currentProject?.projectId,
   )
   const openAddTree = useAddTreeLink()
-  const toast = useToast()
-  // The page has its own project picker, so the project on screen can differ from
-  // the one selected in the app. Empty until the page reports an address.
-  const [pageProjectId, setPageProjectId] = useState('')
-  const linkProjectId = pageProjectId || projectId
+  // The page on screen, as a bare path: the user can move around in the web view.
+  // Empty until the page reports an address.
+  const [pagePath, setPagePath] = useState('')
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null)
   // null while the token is being checked, so the page never loads without it.
   const [token, setToken] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -116,26 +117,22 @@ const OverviewView = () => {
   }
 
   const copyLink = async () => {
-    if (!linkProjectId) return
+    const path = pagePath || pathFromWebUrl(webOverviewUrl(projectId))
     let copied = false
     try {
-      copied = await Clipboard.setStringAsync(shareableOverviewUrl(linkProjectId))
+      copied = await Clipboard.setStringAsync(shareableWebUrl(path))
     } catch {
-      // Reported below, the same as a refusal.
+      // Shown below, the same as a refusal.
     }
-    toast.hideAll()
-    toast.show(
-      i18next.t(copied ? 'label.overview_link_copied' : 'label.overview_copy_error'),
-      { type: 'normal', placement: 'bottom', duration: 2500, animationType: 'slide-in' },
-    )
+    setCopyResult(copied ? 'copied' : 'failed')
   }
 
-  const copyLinkButton = linkProjectId ? (
-    <TouchableOpacity style={styles.copyLink} onPress={copyLink} accessibilityRole="button">
-      <Ionicons name="link" size={18} color={Colors.NEW_PRIMARY} />
-      <Text style={styles.copyLinkText}>{i18next.t('label.overview_copy_link')}</Text>
-    </TouchableOpacity>
-  ) : null
+  // The button goes back to normal by itself.
+  useEffect(() => {
+    if (!copyResult) return
+    const timer = setTimeout(() => setCopyResult(null), COPY_RESULT_MS)
+    return () => clearTimeout(timer)
+  }, [copyResult])
 
   const loader = (
     <View style={styles.overlay}>
@@ -148,7 +145,6 @@ const OverviewView = () => {
       <Header
         label={i18next.t('label.overview')}
         backFunc={goBack}
-        rightComponent={copyLinkButton}
       />
       <View style={styles.page}>
         {token === null ? loader : (
@@ -168,7 +164,8 @@ const OverviewView = () => {
             onNavigationStateChange={({ url, canGoBack }) => {
               setPageCanGoBack(canGoBack && !isLoginPage(url))
               if (originOf(url) !== WEB_DASHBOARD_URL) return
-              setPageProjectId(projectIdFromWebUrl(url) ?? '')
+              // A login page is no use to share; the overview link is.
+              setPagePath(isLoginPage(url) ? '' : pathFromWebUrl(url))
             }}
             onShouldStartLoadWithRequest={request => {
               // Links out of the dashboard open in the in-app browser. Frames
@@ -197,6 +194,32 @@ const OverviewView = () => {
           </View>
         )}
       </View>
+      <View style={styles.banner}>
+        <View style={styles.hint}>
+          <Ionicons name="laptop-outline" size={20} color={Colors.NEW_PRIMARY} />
+          <Text style={styles.hintText}>
+            {i18next.t(copyResult === 'failed' ? 'label.overview_copy_error' : 'label.overview_copy_hint')}
+          </Text>
+        </View>
+        <TouchableOpacity
+          style={[styles.copyLink, copyResult === 'copied' && styles.copyLinkDone]}
+          onPress={copyLink}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+        >
+          <Ionicons
+            name={copyResult === 'copied' ? 'checkmark' : 'copy-outline'}
+            size={20}
+            color={copyResult === 'copied' ? Colors.NEW_PRIMARY : Colors.WHITE}
+          />
+          <Text
+            style={[styles.copyLinkText, copyResult === 'copied' && styles.copyLinkTextDone]}
+            accessibilityLiveRegion="polite"
+          >
+            {i18next.t(copyResult === 'copied' ? 'label.overview_link_copied' : 'label.overview_copy_link')}
+          </Text>
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   )
 }
@@ -208,17 +231,48 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.WHITE,
   },
+  banner: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 12,
+    gap: 12,
+    backgroundColor: Colors.WHITE,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Colors.GRAY_LIGHT,
+  },
+  hint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  hintText: {
+    flexShrink: 1,
+    fontSize: Typography.FONT_SIZE_14,
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    color: Colors.DARK_TEXT,
+  },
   copyLink: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    marginRight: 8,
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 52,
+    borderRadius: 26,
+    // Always there, so the button keeps its size when it changes color.
+    borderWidth: 1,
+    borderColor: Colors.NEW_PRIMARY,
+    backgroundColor: Colors.NEW_PRIMARY,
+  },
+  copyLinkDone: {
+    backgroundColor: Colors.LIGHT_PRIMARY,
   },
   copyLinkText: {
-    fontSize: Typography.FONT_SIZE_14,
-    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    fontSize: Typography.FONT_SIZE_16,
+    fontFamily: Typography.FONT_FAMILY_BOLD,
+    color: Colors.WHITE,
+  },
+  copyLinkTextDone: {
     color: Colors.NEW_PRIMARY,
   },
   page: {
