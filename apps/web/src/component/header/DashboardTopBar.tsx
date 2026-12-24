@@ -11,6 +11,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useRegisteredTopBarActions } from './TopBarActions'
 import { cn } from '@/lib/utils'
 import { subpageFromPath, projectHref } from '@/lib/projectRoutes'
+import { isInsideMobileApp } from '@/lib/mobileApp'
 
 const ROUTE_LABELS: Record<string, string> = {
   overview: 'Overview',
@@ -53,7 +54,8 @@ export default function DashboardTopBar() {
   return (
     <div className="h-11 flex items-center justify-between px-3 border-b border-border/50 flex-shrink-0">
       <div className="flex items-center gap-2">
-        <SidebarTrigger />
+        {/* The app shows the Overview only, so there is no sidebar to open. */}
+        {!isInsideMobileApp() && <SidebarTrigger />}
         {selectedProject && pageLabel && (
           <div className="flex items-center gap-1.5 text-sm min-w-0">
             <span className="hidden sm:inline font-medium text-foreground/80 truncate max-w-[150px] md:max-w-[200px]">{selectedProject.name}</span>

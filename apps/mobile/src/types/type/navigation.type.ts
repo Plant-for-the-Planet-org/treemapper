@@ -67,6 +67,7 @@ export type RootStackParamList = {
   CreateProject: undefined
   Guide: undefined
   GuidedTours: undefined
+  Overview: undefined
   Notification: undefined
   NotificationDetail: NotificationDetailView
   Language: undefined

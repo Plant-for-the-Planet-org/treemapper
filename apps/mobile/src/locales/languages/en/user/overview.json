@@ -1,0 +1,10 @@
+{
+  "overview": "Overview",
+  "overview_hint": "Your project numbers at a glance",
+  "overview_load_error": "The overview could not be loaded. Check your connection and try again.",
+  "overview_retry": "Try again",
+  "overview_copy_link": "Copy link",
+  "overview_copy_hint": "Full dashboard on a bigger screen",
+  "overview_link_copied": "Link copied",
+  "overview_copy_error": "The link could not be copied. Try again."
+}

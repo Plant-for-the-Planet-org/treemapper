@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   transpilePackages: ['shared-core'],
+  // Dev server only: the Android emulator reaches this machine on 10.0.2.2, and
+  // the mobile app's Overview screen opens the dashboard from there.
+  allowedDevOrigins: ['10.0.2.2'],
   typescript: {
     ignoreBuildErrors: true,
   },

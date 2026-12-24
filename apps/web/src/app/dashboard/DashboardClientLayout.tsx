@@ -25,6 +25,7 @@ import ProjectInviteModal from '@/component/ProjectInviteModal';
 // Migration off the old Planet platform is done, so this stays unmounted.
 // import MigrationModal from '@/component/MigrationModal';
 import { projectHref, subpageFromPath } from '@/lib/projectRoutes';
+import { isInsideMobileApp } from '@/lib/mobileApp';
 import { logout } from '@/lib/logout';
 import { getAccessTokenSilently } from '@/lib/auth/auth0-config';
 import { emailFromAccessToken } from '@/lib/auth/token-claims';
@@ -475,7 +476,9 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
               defaultOpen={typeof window !== 'undefined' ? window.innerWidth >= 1280 : true}
               className="!min-h-0 h-full overflow-hidden"
             >
-              {showSidebar && (variant === 'workspace' ? <WorkspaceSidebar /> : <DashboardSidebar {...navigationHandlers} />)}
+              {/* Not inside the mobile app, which shows the Overview only. On a
+                  tablet the sidebar would otherwise always be on screen. */}
+              {showSidebar && !isInsideMobileApp() && (variant === 'workspace' ? <WorkspaceSidebar /> : <DashboardSidebar {...navigationHandlers} />)}
               <SidebarInset className="flex flex-col overflow-hidden min-h-0">
                 <ImpersonationBanner />
                 {/* Join by email domain, for users not on a team yet. Project

@@ -52,6 +52,16 @@ const SideBarList = (props: Props) => {
 
   const data: SideDrawerItem[] = [
     {
+      label: t('label.overview'),
+      description: t('label.overview_hint'),
+      screen: 'Overview',
+      icon: <View style={styles.guideIconWrapper}><Ionicons name="stats-chart" size={13} color="#fff" /></View>,
+      // Read only, so it stays in the Simple view too. Signed out there is no
+      // project to count.
+      visible: isLoggedIn,
+      key: 'overview'
+    },
+    {
       label: t('label.simple_view'),
       description: t('label.simple_view_hint'),
       icon: <View style={styles.guideIconWrapper}><Ionicons name="leaf" size={16} color="#fff" style={{ paddingTop: 2 }} /></View>,
