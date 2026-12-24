@@ -33,11 +33,6 @@ import { subpageFromPath, projectHref } from '@/lib/projectRoutes'
 import { logout } from '@/lib/logout'
 import { isProjectAdmin } from '@/lib/projectAccess'
 
-// The pages offered on phone widths, which is also what the mobile app's
-// Overview opens (TMP-88). Ids match the nav items below ('' is the overview).
-// A nav choice only: the other pages still open by direct link.
-const PHONE_NAV_IDS = new Set(['', 'team', 'dataexplore', 'leaderboard', 'settings'])
-
 interface SidebarProps {
   createNewProject: () => void
   openProfileSetting: () => void
@@ -275,14 +270,6 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
       : []),
   ]
 
-  // Same groups and role rules on a phone, minus the pages not offered there. A
-  // group left with nothing is dropped, so no heading stands alone.
-  const visibleNavGroups = isMobile
-    ? navGroups
-      .map(group => ({ ...group, items: group.items.filter(item => PHONE_NAV_IDS.has(item.id)) }))
-      .filter(group => group.items.length > 0)
-    : navGroups
-
   return (
     <Sidebar collapsible="icon">
       {/* Branding */}
@@ -395,7 +382,7 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
 
       {/* Navigation */}
       <SidebarContent>
-        {visibleNavGroups.map((group) => (
+        {navGroups.map((group) => (
           <SidebarGroup key={group.label}>
             <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
             <SidebarMenu>
