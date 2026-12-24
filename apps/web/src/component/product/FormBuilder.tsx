@@ -3,20 +3,20 @@ import { Section, SectionLead, SectionTitle, ctaSecondarySm } from './primitives
 
 const BUILDER_POINTS = [
   {
-    title: 'Any field type you need',
-    body: 'Numbers with units, dropdowns, yes or no, dates, free text, photos and repeatable groups for sample trees.',
+    title: 'The field types you need',
+    body: 'Numbers with units, dropdowns, single and multiple choice, dates and free text.',
   },
   {
-    title: 'Share by QR code',
-    body: 'Field staff scan once and the form appears in their app, so a whole team collects the same fields the same way.',
+    title: 'Straight to your team’s phones',
+    body: 'Publish a form and it shows up in the app, so a whole team collects the same fields the same way.',
   },
   {
-    title: 'Required fields and validation',
-    body: 'Mark what cannot be skipped and set sensible ranges, so bad measurements get caught in the field rather than in the analysis.',
+    title: 'Required fields and conditions',
+    body: 'Mark what cannot be skipped, and show a question only when an earlier answer makes it useful.',
   },
   {
-    title: 'Custom fields export too',
-    body: 'Everything you add appears in the dashboard and in your GeoJSON and CSV exports as normal properties.',
+    title: 'Answers stay with the record',
+    body: 'Everything you add appears on the record in the dashboard and in your Excel, CSV and JSON exports.',
   },
 ];
 
@@ -24,13 +24,13 @@ function FormPreview() {
   const fields = [
     { kind: 'Field 1 · Number', label: 'Height', hint: 'cm', active: true },
     { kind: 'Field 2 · Dropdown', label: 'Vigour', hint: 'Good · Fair · Poor' },
-    { kind: 'Field 3 · Yes or no', label: 'Browsing damage', hint: 'Required' },
+    { kind: 'Field 3 · Single choice', label: 'Browsing damage', hint: 'Required' },
   ];
 
   return (
     <div className="overflow-hidden rounded-[12px] border border-tm-rule bg-white shadow-[0_2px_8px_rgba(0,0,0,.06)]">
       <div className="flex items-center justify-between gap-3 border-b border-tm-line px-4 py-3.5">
-        <span className="text-[13px] font-extrabold text-tm-ink">Additional Data · Seedling check</span>
+        <span className="text-[13px] font-extrabold text-tm-ink">Seedling check</span>
         <span className="rounded-full bg-tm-edge px-2.5 py-[5px] text-[10px] font-extrabold whitespace-nowrap text-tm-green">
           Published
         </span>
@@ -63,8 +63,8 @@ export function FormBuilder({ onOpenFormBuilder }: { onOpenFormBuilder: () => vo
       <div className="mb-9 max-w-[720px]">
         <SectionTitle className="mb-3.5">Can you build your own data collection forms?</SectionTitle>
         <SectionLead>
-          Yes. The form builder lets you add exactly the fields your protocol needs, then share the form with your
-          field team by QR code. No developer, no separate survey tool, and the answers land in the same dataset as the
+          Yes. The form builder lets you add exactly the fields your protocol needs, and your field team fills them in
+          while they record. No developer, no separate survey tool, and the answers land in the same dataset as the
           trees.
         </SectionLead>
       </div>

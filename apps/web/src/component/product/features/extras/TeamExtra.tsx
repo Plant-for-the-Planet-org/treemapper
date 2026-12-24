@@ -1,8 +1,5 @@
-'use client';
-
-import { AtSign, Check, Link2, Mail, Minus } from 'lucide-react';
-import { Section, SectionLead, SectionTitle } from '../primitives';
-import { FeaturePage, InfoGrid } from './FeaturePage';
+import { Check, Minus } from 'lucide-react';
+import { Section, SectionLead, SectionTitle } from '../../primitives';
 
 const ROLES = ['Owner', 'Admin', 'Contributor', 'Observer'] as const;
 
@@ -16,36 +13,10 @@ const ACCESS: { action: string; roles: (typeof ROLES)[number][] }[] = [
   { action: 'Delete the project', roles: ['Owner'] },
 ];
 
-const WAYS_TO_JOIN = [
-  {
-    icon: Mail,
-    title: 'Invite by email',
-    body: 'Enter an address, pick a role and add a short message if you like.',
-  },
-  {
-    icon: Link2,
-    title: 'Share a link',
-    body: 'One link for a whole group. You can limit it to certain email domains, and delete it when you are done.',
-  },
-  {
-    icon: AtSign,
-    title: 'Join by email domain',
-    body: 'Add your organisation’s domain. Once we approve it, new colleagues who sign up can join in one click.',
-  },
-];
-
-export function TeamPage() {
+export function TeamExtra() {
   return (
-    <FeaturePage
-      slug="team"
-      lead="Bring your whole field team into one project, with the right access for each person. Everyone records in the same place, on their own phone."
-    >
+    <>
       <Section className="bg-white">
-        <SectionTitle className="mb-8">Three ways to add people</SectionTitle>
-        <InfoGrid items={WAYS_TO_JOIN} />
-      </Section>
-
-      <Section className="bg-tm-mist">
         <SectionTitle className="mb-3.5">A role for each person</SectionTitle>
         <SectionLead className="mb-8 max-w-[640px]">
           You choose the role when you invite someone by email. People who join by link or domain start as contributors.
@@ -96,7 +67,7 @@ export function TeamPage() {
         </div>
       </Section>
 
-      <Section className="bg-white" innerClassName="grid gap-10 md:grid-cols-2 md:gap-14">
+      <Section className="bg-tm-mist" innerClassName="grid gap-10 md:grid-cols-2 md:gap-14">
         <div>
           <SectionTitle className="mb-3.5">Limit who sees which site</SectionTitle>
           <SectionLead>
@@ -112,6 +83,6 @@ export function TeamPage() {
           </SectionLead>
         </div>
       </Section>
-    </FeaturePage>
+    </>
   );
 }

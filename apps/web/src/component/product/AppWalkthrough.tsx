@@ -12,7 +12,6 @@ import {
   useTransform,
 } from 'framer-motion';
 import {
-  Bell,
   Camera,
   Check,
   ChevronLeft,
@@ -21,17 +20,15 @@ import {
   Download,
   FileJson,
   FileSpreadsheet,
-  Pause,
-  Play,
   Search,
   TreePine,
 } from 'lucide-react';
 
-import forestDrone from '@/assets/product-forest-drone.jpg';
 import arcgisLogo from '@/assets/tools/arcgis.svg';
 import esriLogo from '@/assets/tools/esri.svg';
 import qgisLogo from '@/assets/tools/qgis.svg';
 import { cn } from '@/lib/utils';
+import { SITES_BBOX, SITE_OUTLINES, esri } from './satellite';
 
 /**
  * Animated walkthrough of the TreeMapper flow for the product page.
@@ -41,9 +38,9 @@ import { cn } from '@/lib/utils';
  * screens are plain markup, so wording can be changed in this file without
  * re-shooting anything, but every picture in them is real (see below).
  *
- * Motion rules: it only plays while on screen, it has a pause button (anything
- * that moves for more than 5 seconds needs one), and with reduced motion it
- * does not autoplay and every scene renders in its finished state.
+ * Motion rules: it only plays while on screen, it holds while the mouse is on
+ * the device, and with reduced motion it does not autoplay and every scene
+ * renders in its finished state.
  *
  * The three map screens move. The GPS map zooms out around the blue dot; on
  * the plot and dashboard maps a camera glides over the satellite picture
@@ -74,20 +71,7 @@ const PHOTOS = {
   mahogany: `${TREE_CDN}/1794070358696-tgsgfz.jpg`, // Swietenia macrophylla
   ramon: `${TREE_CDN}/1795714554101-0umdl0.jpg`, // Brosimum alicastrum
   trumpet: `${TREE_CDN}/1795714593073-ff0l1s.jpg`, // Handroanthus chrysanthus
-  forest: forestDrone.src, // Las Américas 1 from a drone, used as wallpaper
 };
-
-/**
- * Satellite imagery from Esri World Imagery, the same source the dashboard
- * map uses. `imageSR=4326` keeps the picture linear in lon/lat, so the site
- * outlines below are plain projections of the stored polygons. Keep the bbox
- * and the pixel size in the same aspect: when they differ, Esri quietly widens
- * the extent to fit and every outline drifts off its field. The export
- * answers HTTP 500 below ~0.003 degrees across, or when asked for more pixels
- * than it has (finer than ~5.5e-6 degrees each), so open a new URL once.
- */
-const esri = (bbox: string, w: number, h: number) =>
-  `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=${w},${h}&format=jpg&f=image`;
 
 /** Where the GPS scene drops its pin: the centre of this picture. */
 const GPS_MAP = esri('-90.115175,18.67805,-90.111825,18.68355', 603, 990);
@@ -96,10 +80,10 @@ const GPS_MAP = esri('-90.115175,18.67805,-90.111825,18.68355', 603, 990);
 const SAT_PLOT = esri('-90.115021,18.792015,-90.112021,18.795015', 460, 460);
 /**
  * Four Las Américas sites, for the dashboard map. Fetched at 1.6x and drawn
- * into the same 640x480 space the outlines below use, so the camera can zoom
+ * into the same 640x480 space as `SITE_OUTLINES`, so the camera can zoom
  * to about 2x without the picture going soft.
  */
-const SAT_SITES = esri('-90.253,18.657,-90.053,18.807', 1024, 768);
+const SAT_SITES = esri(SITES_BBOX, 1024, 768);
 
 /* ------------------------------------------------------------------ */
 /* The map camera                                                      */
@@ -248,7 +232,6 @@ type SceneId =
   | 'photo'
   | 'measure'
   | 'sync'
-  | 'reminder'
   | 'plot'
   | 'map'
   | 'growth'
@@ -276,11 +259,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'Track every tree over time',
-    body: 'Data syncs when you are back online. Plots remind you when to measure again.',
+    body: 'Data syncs when you are back online. Come back and measure the same trees again.',
     device: 'phone',
     scenes: [
       { id: 'sync', label: 'Sync when back online' },
-      { id: 'reminder', label: 'Get a remeasurement reminder' },
       { id: 'plot', label: 'Mark each plot tree alive or dead', ms: 4200 },
     ],
   },
@@ -779,47 +761,6 @@ function SyncScene() {
   );
 }
 
-function ReminderScene() {
-  const show = useAfter(500);
-  return (
-    <div className="relative flex flex-1 flex-col">
-      {/* Wallpaper: a real forest from above, darkened so the clock reads */}
-      <Photo src={PHOTOS.forest} className="absolute inset-0 h-full w-full bg-tm-green" />
-      <div className="absolute inset-0 bg-black/35" />
-      <StatusSpacer />
-      <div className="relative mt-6 text-center text-white">
-        <div className="text-[44px] leading-none font-extrabold tracking-tight">9:41</div>
-        <div className="mt-1 text-[11px] font-semibold text-white/75">Tuesday, 14 April</div>
-      </div>
-      <AnimatePresence>
-        {show && (
-          <motion.div
-            initial={{ y: -30, opacity: 0, scale: 0.96 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 24 }}
-            className="relative mx-3 mt-6 rounded-[14px] bg-white/95 p-3 shadow-lg"
-          >
-            <div className="mb-1.5 flex items-center gap-1.5">
-              <span className="flex size-4 items-center justify-center rounded-[4px] bg-tm-green">
-                <TreePine className="size-2.5 text-white" />
-              </span>
-              <span className="text-[9.5px] font-extrabold tracking-[.5px] text-tm-muted uppercase">TreeMapper</span>
-              <span className="ml-auto text-[9.5px] font-semibold text-tm-muted">now</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <Bell className="mt-0.5 size-3.5 shrink-0 text-tm-green" />
-              <div>
-                <div className="text-[12px] font-extrabold text-tm-ink">Plot 14 is due for remeasurement</div>
-                <div className="text-[10.5px] font-semibold text-tm-body">Last measured 6 months ago</div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
 const PLOT_TREES = [
   { x: 84, y: 66, alive: true },
   { x: 150, y: 74, alive: true },
@@ -965,17 +906,9 @@ function PlotView({ src }: { src: string }) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Las Américas 6, 2, 7a and 7b in the Yucatán project, simplified and
- * projected into the 640x480 space of `SAT_SITES`. `SITE_DRAW_AT` (seconds,
- * same order) is when each outline starts drawing, timed to when the camera
- * is over it.
+ * When each of `SITE_OUTLINES` starts drawing (seconds, same order), timed to
+ * when the camera is over it.
  */
-const SITES = [
-  'M431.8 24.1 L533.9 45.6 L529.1 69.9 L558.6 75.9 L543.5 132.7 L550.8 150.8 L496.8 157.5 L444.9 149.6 L453 106.4 L489.3 113.5 L498.2 68.5 L425.5 53.7 Z',
-  'M93.5 166.5 L217.9 195.7 L197.4 330.7 L176.9 326.5 L177.6 300.5 L157.8 298.2 L159.1 322.8 L73.4 305.1 Z',
-  'M364.7 372.9 L362.9 388.3 L380.1 387.2 L390.2 377.1 L412.4 397.2 L426.3 378.8 L435.9 386.6 L430.1 395.8 L439.6 400.4 L420.1 412.4 L414 436.4 L396.3 433.4 L372.5 436.7 L358.2 431 L356.7 445.9 L354.4 444.4 L350.6 425 L347.5 424.2 L350.7 371.5 Z',
-  'M356.3 449.2 L261.7 440.2 L273.1 362.3 L281 366.3 L349.5 371.6 L346.6 421.1 Z',
-];
 const SITE_DRAW_AT = [2.3, 0.15, 1.3, 1.1];
 const SITE_DRAW_S = 0.8;
 const POINTS_AT = 3.9;
@@ -1033,7 +966,7 @@ function MapView({ src }: { src: string }) {
       <div className="relative flex-1 overflow-hidden rounded-[8px] bg-tm-edge">
         <motion.svg viewBox={viewBox} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
           <image href={src} width="640" height="480" />
-          {SITES.map((d, i) => (
+          {SITE_OUTLINES.map((d, i) => (
             <motion.path
               key={d}
               d={d}
@@ -1222,7 +1155,6 @@ const PHONE_SCENES: Partial<Record<SceneId, () => React.JSX.Element>> = {
   photo: PhotoScene,
   measure: MeasureScene,
   sync: SyncScene,
-  reminder: ReminderScene,
   plot: PlotScene,
 };
 
@@ -1251,7 +1183,6 @@ const PHONE_STATUS: Partial<Record<SceneId, { online: boolean; dark?: boolean }>
   photo: { online: false, dark: true },
   measure: { online: false },
   sync: { online: true },
-  reminder: { online: true, dark: true },
   plot: { online: true },
 };
 
@@ -1346,9 +1277,9 @@ export function AppWalkthrough() {
 
   const [index, setIndex] = useState(0);
   const [elapsed, setElapsed] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
 
-  const playing = inView && !paused && !reduce;
+  const playing = inView && !hovered && !reduce;
 
   // Warm every picture once the section is near, so no screen opens blank
   // while its photo or satellite image is still on the wire.
@@ -1474,21 +1405,13 @@ export function AppWalkthrough() {
             );
           })}
         </ol>
-
-        {!reduce && (
-          <button
-            type="button"
-            onClick={() => setPaused(p => !p)}
-            className="mt-4 ml-5 inline-flex items-center gap-1.5 text-[13px] font-extrabold text-tm-green hover:opacity-80"
-          >
-            {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
-            {paused ? 'Play walkthrough' : 'Pause walkthrough'}
-          </button>
-        )}
       </div>
 
       <div
         aria-hidden="true"
+        // Mouse only: a tap also fires enter, and would hold it for good.
+        onPointerEnter={e => e.pointerType === 'mouse' && setHovered(true)}
+        onPointerLeave={() => setHovered(false)}
         className="order-first flex h-[540px] items-center justify-center overflow-hidden rounded-[16px] bg-tm-edge px-4 lg:order-last"
       >
         <Stage sceneId={current.id} device={step.device} />

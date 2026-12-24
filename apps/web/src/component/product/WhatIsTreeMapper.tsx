@@ -13,7 +13,7 @@ const FACT_GROUPS: { heading?: string; rows: { label: string; value: string; ind
   {
     heading: 'What it does',
     rows: [
-      { label: 'Registers', value: 'Trees, plots and 14 intervention types' },
+      { label: 'Registers', value: 'Trees, plots and 15 other kinds of work' },
       { label: 'Records per tree', value: 'Coordinates, species, date, photo' },
       { label: 'Monitoring', value: 'Permanent plots and remeasurement' },
     ],

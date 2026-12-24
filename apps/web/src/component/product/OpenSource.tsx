@@ -1,77 +1,62 @@
-import { Check } from 'lucide-react';
-import { Section, SectionTitle, ctaPrimary, ctaSecondary } from './primitives';
+'use client';
 
-const ROADMAP = [
-  { title: 'Multi-user projects and roles', status: 'Shipped', done: true },
-  { title: 'Custom form builder with QR sharing', status: 'Shipped', done: true },
-  { title: 'Offline satellite basemap packs', status: 'In progress', done: false },
-  { title: 'Embeddable widgets for partner programmes', status: 'Sponsored build, in scoping', done: false },
-  { title: 'Classroom mode with teacher review', status: 'Planned', done: false },
-];
+import { Section, ctaPrimarySm, ctaSecondarySm } from './primitives';
+import { useGithubActivity } from './useGithubActivity';
 
+const REPO = 'https://github.com/Plant-for-the-Planet-org/treemapper';
+const SPONSOR_MAIL = 'mailto:treemapper@plant-for-the-planet.org?subject=Sponsor%20a%20TreeMapper%20feature';
+
+/** A short banner on purpose. Giving to the foundation has its own section, `SupportBlock`. */
 export function OpenSource() {
+  const activity = useGithubActivity();
+
   return (
-    <Section className="bg-tm-mist" innerClassName="grid items-center gap-11 lg:grid-cols-[1.05fr_1fr]">
-      <div>
-        <div className="mb-[18px] inline-block rounded-full border border-tm-edge bg-white px-3 py-[7px] text-[11px] font-extrabold tracking-[1.4px] uppercase text-tm-green">
-          Open source
-        </div>
-        <SectionTitle className="mb-4">Want TreeMapper to do something it doesn&apos;t do yet?</SectionTitle>
-        <p className="mb-[18px] max-w-[520px] text-[17px] leading-[1.65] text-tm-body">
-          Every line of TreeMapper is public, so you can read it, open an issue or send a pull request. If your work
-          needs something specific, such as an embeddable widget for a partner programme, you can sponsor that build
-          directly and it ships to everyone.
+    <Section
+      id="open-source"
+      className="border-t border-tm-line bg-white md:py-12"
+      innerClassName="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between lg:gap-14"
+    >
+      <div className="max-w-[660px]">
+        <h2 className="mb-2 text-2xl leading-[1.2] font-extrabold tracking-[-.4px] text-pretty text-tm-ink">
+          Need something TreeMapper cannot do yet?
+        </h2>
+        <p className="text-base leading-[1.6] text-tm-body">
+          TreeMapper is open source. Build it yourself and send us your code, or sponsor a feature and we build it for
+          you. Either way, everyone gets it.
         </p>
-        <p className="mb-6 max-w-[520px] text-[15px] leading-[1.65] text-tm-muted">
-          You can also support the foundation, which keeps TreeMapper free for non-profits, small teams and classrooms.
-        </p>
-        <div className="flex flex-wrap gap-3">
-          <a href="mailto:treemapper@plant-for-the-planet.org" className={ctaPrimary()}>
-            Sponsor a feature
-          </a>
-          <a
-            href="https://github.com/Plant-for-the-Planet-org"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={ctaSecondary()}
-          >
-            Contribute on GitHub
-          </a>
-          <a
-            href="https://www.plant-for-the-planet.org/donate/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={ctaSecondary()}
-          >
-            Support the foundation
-          </a>
-        </div>
+        {activity && (
+          <p className="mt-3 text-[15px] text-tm-body">
+            On GitHub now:{' '}
+            <GithubLink href={`${REPO}/pulls?q=is%3Apr+is%3Amerged`}>
+              {activity.mergedLastMonth} changes merged in the last 30 days
+            </GithubLink>
+            , <GithubLink href={`${REPO}/pulls`}>{activity.openPullRequests} in review</GithubLink>,{' '}
+            <GithubLink href={`${REPO}/issues`}>{activity.openIssues} open issues</GithubLink>
+          </p>
+        )}
       </div>
 
-      <div className="overflow-hidden rounded-[12px] border border-tm-rule bg-white">
-        <div className="flex items-center justify-between gap-3 border-b border-tm-line px-5 py-[15px]">
-          <span className="text-sm font-extrabold text-tm-ink">What we are building</span>
-          <span className="text-[11px] font-bold text-tm-muted">Public roadmap</span>
-        </div>
-        {ROADMAP.map((item, i) => (
-          <div
-            key={item.title}
-            className={`flex items-start gap-3 px-5 py-[15px] ${i < ROADMAP.length - 1 ? 'border-b border-tm-line' : ''}`}
-          >
-            {item.done ? (
-              <span className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-tm-edge">
-                <Check className="size-3 text-tm-green" strokeWidth={3} />
-              </span>
-            ) : (
-              <span className="mt-px size-5 shrink-0 rounded-full border border-tm-rule bg-tm-cream" />
-            )}
-            <div className="flex-1">
-              <div className="text-[13px] font-extrabold text-tm-ink">{item.title}</div>
-              <div className="text-[11px] font-bold text-tm-muted">{item.status}</div>
-            </div>
-          </div>
-        ))}
+      <div className="flex shrink-0 flex-wrap gap-3">
+        <a href={SPONSOR_MAIL} className={ctaPrimarySm()}>
+          Sponsor a feature
+        </a>
+        <a href={REPO} target="_blank" rel="noopener noreferrer" className={ctaSecondarySm()}>
+          Contribute on GitHub
+        </a>
       </div>
     </Section>
+  );
+}
+
+function GithubLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="font-bold text-tm-green underline-offset-4 hover:underline"
+    >
+      {children}
+    </a>
   );
 }

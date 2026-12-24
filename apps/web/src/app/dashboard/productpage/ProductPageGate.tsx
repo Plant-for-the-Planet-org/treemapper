@@ -13,7 +13,8 @@ import { logout } from '@/lib/logout';
 import { cn } from '@/lib/utils';
 
 /**
- * Team-only gate around the product page POC and its feature pages.
+ * Team-only gate around the product page POC and its feature pages. Used on the
+ * live site only: `layout.tsx` skips it on the dev app and locally.
  *
  * Not a security boundary: the product page is static marketing markup that
  * ships in the public JS bundle either way, and the email comes off an

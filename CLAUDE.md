@@ -686,8 +686,9 @@ the migration has landed. Shape of `apps/web/src/app`:
   reach the modal). But the same folder still holds **live shared modules the
   new routes import**: `DashboardClientLayout.tsx` and the whole
   `dashboard/workspace/components/` set. Do not delete `app/dashboard`.
-  `app/dashboard/productpage` is the product-page POC, behind sign-in on
-  purpose; `/login` still serves the real login screen.
+  `app/dashboard/productpage` is the product-page POC. Anyone can open it
+  under `next dev` and where `NEXT_PUBLIC_MODE` is not `production`; on the
+  live site it stays behind a team sign-in. `/login` still serves the real login screen.
 - There is **no `middleware.ts`**. `localStorage('project')` is gone; landings
   resolve through `selectedProject`, then `user.primaryProjectUid`.
 - Link with `projectHref(uid, subpage)` from `src/lib/projectRoutes.ts`, and

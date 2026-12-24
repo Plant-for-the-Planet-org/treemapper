@@ -25,7 +25,6 @@ export function ProductShell({
 
       <SiteNav
         isAuthenticated={auth.isAuthenticated}
-        onSignIn={auth.openSignIn}
         onOpenDashboard={auth.openDashboard}
         homePath={homePath}
       />

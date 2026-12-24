@@ -3,6 +3,7 @@ import moreThanATree from '@/assets/testimonial-more-than-a-tree.jpg';
 import newGrowth from '@/assets/testimonial-new-growth.jpg';
 import terre from '@/assets/testimonial-terre.jpg';
 import { cn } from '@/lib/utils';
+import { LoopCarousel } from './LoopCarousel';
 import { Section, SectionTitle } from './primitives';
 
 interface Testimonial {
@@ -57,41 +58,47 @@ const TESTIMONIALS: Testimonial[] = [
   },
 ];
 
+/** One quote. The marks around it belong to the design: every text here is the team's own words. */
+function Quote({ item }: { item: Testimonial }) {
+  return (
+    <figure className="flex w-full flex-col overflow-hidden rounded-[12px] bg-tm-canopy md:flex-row">
+      <div className="relative aspect-[4/3] shrink-0 md:aspect-auto md:w-[34%]">
+        <Image
+          src={item.photo}
+          alt={item.alt}
+          fill
+          // Taller than the strip is wide, so `cover` needs more than its width.
+          sizes="(min-width: 768px) 640px, 100vw"
+          className={cn('object-cover', item.photoClassName)}
+        />
+      </div>
+      <div className="flex flex-1 flex-col p-6 md:p-8 lg:p-9">
+        <blockquote className="mb-6 text-pretty text-base leading-[1.65] text-tm-ink lg:text-[17px]">
+          “{item.before && `${item.before} `}
+          <strong className="font-bold">{item.highlight}</strong> {item.after}”
+        </blockquote>
+        <figcaption className="mt-auto text-[15px] leading-[1.4] text-tm-body">
+          <span className="block text-base font-extrabold text-tm-ink">{item.team}</span>
+          {item.place}
+        </figcaption>
+      </div>
+    </figure>
+  );
+}
+
 export function Testimonials() {
   return (
     <Section className="bg-white">
-      <SectionTitle className="mb-7">What teams say</SectionTitle>
-
-      <div className="grid gap-5 xl:grid-cols-2">
-        {TESTIMONIALS.map(item => (
-          <figure
-            key={item.team}
-            // An odd last card takes the full row instead of leaving a gap.
-            className="flex flex-col overflow-hidden rounded-[12px] bg-tm-canopy sm:flex-row xl:last:odd:col-span-2"
-          >
-            <div className="relative aspect-[4/3] shrink-0 sm:aspect-auto sm:min-h-[220px] sm:w-[220px]">
-              <Image
-                src={item.photo}
-                alt={item.alt}
-                fill
-                // Taller than the strip is wide, so `cover` needs more than 220px.
-                sizes="(min-width: 640px) 640px, 100vw"
-                className={cn('object-cover', item.photoClassName)}
-              />
-            </div>
-            <div className="flex flex-1 flex-col p-5 sm:px-6">
-              <blockquote className="mb-4 text-pretty text-sm leading-[1.6] text-tm-ink">
-                {item.before && `${item.before} `}
-                <strong className="font-bold">{item.highlight}</strong> {item.after}
-              </blockquote>
-              <figcaption className="mt-auto text-[13px] leading-[1.4] text-tm-body">
-                <span className="block text-sm font-extrabold text-tm-ink">{item.team}</span>
-                {item.place}
-              </figcaption>
-            </div>
-          </figure>
-        ))}
-      </div>
+      <SectionTitle className="mb-7">Trusted in the field, in their own words</SectionTitle>
+      <LoopCarousel
+        items={TESTIMONIALS}
+        getKey={item => item.team}
+        renderItem={item => <Quote item={item} />}
+        label="What teams say about TreeMapper"
+        itemClassName="w-[92%] lg:w-[80%]"
+        // Long quotes, so they stay longer than the feature cards do.
+        autoplayMs={12000}
+      />
     </Section>
   );
 }

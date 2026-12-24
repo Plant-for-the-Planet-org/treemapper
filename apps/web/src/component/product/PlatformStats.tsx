@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PROJECT_STORIES, type ProjectStory } from './projectStories';
 
@@ -117,14 +117,13 @@ function StoryCarousel() {
   const [index, setIndex] = useState(0);
   const count = PROJECT_STORIES.length;
 
-  /** The visitor's own choice, from the pause button. */
-  const [playing, setPlaying] = useState(true);
+  const [reduceMotion, setReduceMotion] = useState(false);
   /** Short holds while someone is reading, tabbing through or swiping. */
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [touching, setTouching] = useState(false);
   const [onScreen, setOnScreen] = useState(false);
-  const autoplay = playing && onScreen && !hovered && !focused && !touching;
+  const autoplay = !reduceMotion && onScreen && !hovered && !focused && !touching;
 
   const handleScroll = () => {
     const list = listRef.current;
@@ -134,13 +133,12 @@ function StoryCarousel() {
   const goTo = useCallback((next: number) => {
     const list = listRef.current;
     if (!list) return;
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     list.scrollTo({ left: next * cardStep(list), behavior: reduceMotion ? 'auto' : 'smooth' });
-  }, []);
+  }, [reduceMotion]);
 
   // Nothing moves by itself for people who ask for less motion.
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+    setReduceMotion(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }, []);
 
   useEffect(() => {
@@ -189,14 +187,6 @@ function StoryCarousel() {
 
       <div className="mt-4 flex justify-end">
         <div className="flex shrink-0 items-center gap-3">
-          <button
-            type="button"
-            aria-label={playing ? 'Pause slideshow' : 'Play slideshow'}
-            onClick={() => setPlaying(p => !p)}
-            className="flex size-10 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15"
-          >
-            {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-          </button>
           <button
             type="button"
             aria-label="Previous project"

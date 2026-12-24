@@ -6,20 +6,25 @@ import { useAccessToken } from '@/hooks/useAccessToken';
 import { buildSocialAuthorizeUrl, buildUniversalLoginAuthorizeUrl } from '@/lib/auth/auth0-config';
 import { getSafeRedirectPath } from '@/lib/utils/auth';
 
+/**
+ * Follows the token, not the profile store: useUserStore is only filled in by
+ * DashboardClientLayout, which does not wrap these pages, so a signed-in
+ * visitor would otherwise still be asked to sign in.
+ */
+export function useIsSignedIn() {
+  const { accessToken, tokenLoading } = useAccessToken();
+  return !tokenLoading && !!accessToken;
+}
+
 /** Sign-in state and actions shared by the product page and its feature pages. */
 export function useProductSignIn() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { accessToken, tokenLoading } = useAccessToken();
+  const isAuthenticated = useIsSignedIn();
 
   const returnTo = searchParams.get('returnTo') ?? searchParams.get('redirectTo');
   const [loading, setLoading] = useState<string | false>(false);
   const [signInOpen, setSignInOpen] = useState(false);
-
-  // Follow the token, not the profile store: useUserStore is only filled in by
-  // DashboardClientLayout, which does not wrap this page, so a signed-in
-  // visitor would otherwise still be offered the sign-in dialog.
-  const isAuthenticated = !tokenLoading && !!accessToken;
 
   // Someone bounced off a protected route still gets sent straight back once
   // they are signed in. Visiting /login deliberately just shows the page.
@@ -71,7 +76,6 @@ export function useProductSignIn() {
   );
 
   const openDashboard = useCallback(() => goToApp('/'), [goToApp]);
-  const openSignIn = useCallback(() => setSignInOpen(true), []);
 
-  return { isAuthenticated, loading, signInOpen, setSignInOpen, handleLogin, goToApp, openDashboard, openSignIn };
+  return { isAuthenticated, loading, signInOpen, setSignInOpen, handleLogin, goToApp, openDashboard };
 }

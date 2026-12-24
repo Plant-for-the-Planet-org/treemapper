@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { track } from '@/lib/analytics/client';
+import { DashboardButton } from './DashboardButton';
 
 const PLAY_STORE = 'https://play.google.com/store/apps/details?id=org.pftp.treemapper';
 const APP_STORE = 'https://apps.apple.com/in/app/treemapper/id1524353784';
@@ -9,8 +10,7 @@ const APP_STORE = 'https://apps.apple.com/in/app/treemapper/id1524353784';
 /**
  * The two store marks live in `public/`. Both are drawn for the dark badge every
  * store ships: Google's stays full colour, and Apple's is the light grey mark
- * meant to sit on black. So the buttons are black rather than lime, with a hair
- * of white edge to lift them off the near-black footer.
+ * meant to sit on black. So the buttons stay black on the white footer.
  */
 const STORES = [
   { label: 'Google Play', href: PLAY_STORE, src: '/playstore.png' },
@@ -29,15 +29,15 @@ const LEGAL = [
 
 export function FooterCta({ onOpenDashboard }: { onOpenDashboard: () => void }) {
   return (
-    <footer id="download">
-      <div className="flex flex-col items-start justify-between gap-6 bg-tm-ink px-5 py-10 sm:px-8 md:flex-row md:items-center md:px-14">
+    <footer id="download" className="border-t border-tm-line bg-white">
+      <div className="flex flex-col items-start justify-between gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center md:px-14">
         <div>
-          <div className="mb-1.5 text-xl font-extrabold text-white sm:text-[21px]">
+          <div className="mb-1.5 text-xl font-extrabold text-tm-ink sm:text-[21px]">
             Any ideas how we can improve TreeMapper?
           </div>
           <a
             href="mailto:treemapper@plant-for-the-planet.org"
-            className="text-sm text-white/70 underline-offset-4 hover:text-white hover:underline"
+            className="text-sm text-tm-body underline-offset-4 hover:text-tm-green hover:underline"
           >
             Tell us at treemapper@plant-for-the-planet.org
           </a>
@@ -56,7 +56,7 @@ export function FooterCta({ onOpenDashboard }: { onOpenDashboard: () => void }) 
                   source: 'product_page',
                 })
               }
-              className="inline-flex items-center gap-2.5 rounded-[12px] border border-white/20 bg-black px-[22px] py-3 text-sm font-extrabold text-white transition-colors hover:border-white/35 hover:bg-[#111]"
+              className="inline-flex items-center gap-2.5 rounded-[12px] border border-black bg-black px-[22px] py-3 text-sm font-extrabold text-white transition-colors hover:bg-[#333]"
             >
               <Image
                 src={store.src}
@@ -68,17 +68,14 @@ export function FooterCta({ onOpenDashboard }: { onOpenDashboard: () => void }) 
               {store.label}
             </a>
           ))}
-          <button
-            type="button"
+          <DashboardButton
             onClick={onOpenDashboard}
-            className="rounded-[12px] border-[1.5px] border-white/35 px-[22px] py-3 text-sm font-extrabold text-white transition-colors hover:bg-white/10"
-          >
-            Open Dashboard
-          </button>
+            className="rounded-[12px] border-[1.5px] border-tm-green px-[22px] py-3 text-sm font-extrabold text-tm-green transition-colors hover:bg-tm-mist"
+          />
         </div>
       </div>
 
-      <div className="flex flex-col items-center justify-between gap-3 bg-tm-ink px-5 pb-8 text-xs text-white/50 sm:flex-row sm:px-8 md:px-14">
+      <div className="flex flex-col items-center justify-between gap-3 px-5 pb-8 text-[13px] text-tm-body sm:flex-row sm:px-8 md:px-14">
         <span>© {new Date().getFullYear()} Plant-for-the-Planet Foundation</span>
         <div className="flex gap-5">
           {LEGAL.map(link => (
@@ -87,7 +84,7 @@ export function FooterCta({ onOpenDashboard }: { onOpenDashboard: () => void }) 
               href={link.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold hover:text-white"
+              className="font-semibold hover:text-tm-green"
             >
               {link.label}
             </a>
@@ -97,7 +94,7 @@ export function FooterCta({ onOpenDashboard }: { onOpenDashboard: () => void }) 
             onClick={() => track('docs_clicked', { source: 'product_page' })}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-semibold hover:text-white"
+            className="font-semibold hover:text-tm-green"
           >
             Docs
           </a>

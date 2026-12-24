@@ -7,8 +7,6 @@ import { Faq } from './Faq';
 import { ForestCloud } from './ForestCloud';
 import { FormBuilder } from './FormBuilder';
 import { Hero } from './Hero';
-import { Interventions } from './Interventions';
-import { MonitoringPlots } from './MonitoringPlots';
 import { OpenSource } from './OpenSource';
 import { PlatformStats } from './PlatformStats';
 import { Pricing } from './Pricing';
@@ -18,18 +16,17 @@ import { SupportBlock } from './SupportBlock';
 import { Testimonials } from './Testimonials';
 import { TrustedBy } from './TrustedBy';
 import { useProductSignIn } from './useProductSignIn';
-import { VideoGuides } from './VideoGuides';
 import { WhatIsTreeMapper } from './WhatIsTreeMapper';
 import { WhatYouCanDo } from './WhatYouCanDo';
 
 /**
  * TreeMapper product page.
  *
- * Still a POC, so it is not public yet: /login keeps serving the old
- * split-screen login screen, and this renders at /dashboard/productpage behind
- * a Plant-for-the-Planet-only gate for team review. The sign-in choices live in
- * a dialog behind the nav and run the same Auth0 flow, so the page is ready to
- * take over /login once it is signed off.
+ * Still a POC: /login keeps serving the old split-screen login screen, and this
+ * renders at /dashboard/productpage. Anyone can open it on the dev app; the live
+ * site keeps it behind a Plant-for-the-Planet-only gate. The sign-in choices
+ * live in a dialog behind the nav and run the same Auth0 flow, so the page is
+ * ready to take over /login once it is signed off.
  */
 export default function ProductPage() {
   const auth = useProductSignIn();
@@ -42,9 +39,7 @@ export default function ProductPage() {
       <PlatformStats />
       <WhatIsTreeMapper onStartFree={openDashboard} />
       <WhatYouCanDo />
-      <MonitoringPlots />
-      <Interventions />
-      <VideoGuides />
+      {/* `VideoGuides` comes back here once the tutorials are recorded with the new UI. */}
       <Stories />
       <DashboardPreview onOpenDashboard={openDashboard} />
       <Audiences />

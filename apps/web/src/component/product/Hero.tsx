@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import heroPhoto from '@/assets/product-hero-las-americas.jpg';
+import { DashboardButton } from './DashboardButton';
 import { ctaPrimary, ctaSecondary } from './primitives';
 
 /**
@@ -43,9 +44,7 @@ export function Hero({ onOpenDashboard }: { onOpenDashboard: () => void }) {
           track survival on the dashboard, and export raw GeoJSON into QGIS or ArcGIS whenever you want it.
         </p>
         <div className="mb-[22px] flex flex-wrap gap-3">
-          <button type="button" onClick={onOpenDashboard} className={ctaPrimary()}>
-            Open the Dashboard
-          </button>
+          <DashboardButton onClick={onOpenDashboard} label="Open the Dashboard" className={ctaPrimary()} />
           <a href="#download" className={ctaSecondary()}>
             Download the App
           </a>

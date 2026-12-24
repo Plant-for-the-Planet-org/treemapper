@@ -1,53 +1,56 @@
 'use client';
 
+import { useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Menu } from 'lucide-react';
 import tmLogo from '@/assets/tmlogo.png';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
+import { AppSwitcher } from './AppSwitcher';
+import { DashboardButton } from './DashboardButton';
 import { productFont } from './font';
 import { ctaPrimarySm } from './primitives';
-
-/** Dot centres of the app switcher grid, straight from the design. */
-const SWITCHER_DOTS = [5, 12, 19];
-
-/**
- * App switcher mark: a 3x3 grid of dots. Lucide's `Grid3x3` is a ruled grid,
- * a different glyph, so the design's own circles are drawn here instead.
- */
-function AppSwitcherIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
-      {SWITCHER_DOTS.flatMap(cy =>
-        SWITCHER_DOTS.map(cx => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="2" />),
-      )}
-    </svg>
-  );
-}
+import { VISIBLE_STORIES } from './stories/stories';
 
 const NAV_LINKS = [
   { label: 'App', href: '#what-is' },
+  { label: 'Features', href: '#capabilities' },
+  ...(VISIBLE_STORIES.length > 0 ? [{ label: 'Stories', href: '#stories' }] : []),
   { label: 'Dashboard', href: '#dashboard' },
-  { label: 'Interventions', href: '#interventions' },
-  { label: 'Monitoring', href: '#monitoring-plots' },
   { label: 'Data', href: '#data' },
   { label: 'Pricing', href: '#pricing' },
+  { label: 'Support', href: '#faq' },
   { label: 'Docs', href: 'https://docs.treemapper.app/en' },
 ];
 
+/**
+ * Scrolls to a section of this page instead of jumping there. When the section
+ * is on another page, or the click opens a new tab, the link does its normal job.
+ */
+function scrollToSection(event: React.MouseEvent<HTMLAnchorElement>, href: string) {
+  if (!href.startsWith('#') || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const section = document.getElementById(href.slice(1));
+  if (!section) return;
+  event.preventDefault();
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  section.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth' });
+  window.history.pushState(null, '', href);
+}
+
 export function SiteNav({
   isAuthenticated,
-  onSignIn,
   onOpenDashboard,
   homePath = '',
 }: {
   isAuthenticated: boolean;
-  onSignIn: () => void;
   onOpenDashboard: () => void;
   /** Path of the product page when the nav is shown on another page. */
   homePath?: string;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** The menu closed because of a choice in it: a section link or the sign-in dialog. */
+  const leavingMenu = useRef(false);
   const toHref = (href: string) => (href.startsWith('#') ? `${homePath}${href}` : href);
 
   return (
@@ -57,9 +60,14 @@ export function SiteNav({
           <Image src={tmLogo} alt="TreeMapper logo" width={32} height={32} className="rounded-[7px]" priority />
           <span className="text-xl font-extrabold tracking-[-.3px] text-tm-ink">TreeMapper</span>
         </Link>
-        <div className="hidden items-center gap-6 text-[13px] font-bold text-tm-body lg:flex">
+        <div className="hidden items-center gap-4 text-[13px] font-bold text-tm-body lg:flex xl:gap-6">
           {NAV_LINKS.map(link => (
-            <Link key={link.label} href={toHref(link.href)} className="transition-colors hover:text-tm-green">
+            <Link
+              key={link.label}
+              href={toHref(link.href)}
+              onClick={event => scrollToSection(event, link.href)}
+              className="transition-colors hover:text-tm-green"
+            >
               {link.label}
             </Link>
           ))}
@@ -67,42 +75,29 @@ export function SiteNav({
       </div>
 
       <div className="flex items-center gap-3.5">
-        <a
-          href="https://www.plant-for-the-planet.org/"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Switch app"
-          className="hidden size-[38px] items-center justify-center rounded-[10px] border border-tm-rule bg-tm-cream text-tm-ink transition-colors hover:border-tm-edge hover:bg-tm-mist sm:flex"
-        >
-          <AppSwitcherIcon className="size-5" />
-          <span className="sr-only">Switch app</span>
-        </a>
-
-        {!isAuthenticated && (
-          <button
-            type="button"
-            onClick={onSignIn}
-            className="hidden text-[13px] font-bold text-tm-body transition-colors hover:text-tm-green sm:block"
-          >
-            Sign In
-          </button>
-        )}
+        <AppSwitcher isAuthenticated={isAuthenticated} />
 
         {/* Below sm the nav only has room for the logo and the menu. */}
-        <button
-          type="button"
+        <DashboardButton
           onClick={onOpenDashboard}
           className={ctaPrimarySm('hidden rounded-[10px] px-[18px] py-[11px] text-[13px] sm:inline-flex')}
-        >
-          Open Dashboard
-        </button>
+        />
 
-        <Sheet>
+        <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
           <SheetTrigger className="flex size-[38px] items-center justify-center rounded-[10px] border border-tm-rule bg-tm-cream text-tm-ink lg:hidden">
             <Menu className="size-5" />
             <span className="sr-only">Open menu</span>
           </SheetTrigger>
-          <SheetContent side="right" className={cn(productFont.className, 'bg-white')}>
+          <SheetContent
+            side="right"
+            className={cn(productFont.className, 'bg-white')}
+            // Focus normally goes back to the menu button, which would pull the page up again
+            // or take the focus from the sign-in dialog.
+            onCloseAutoFocus={event => {
+              if (leavingMenu.current) event.preventDefault();
+              leavingMenu.current = false;
+            }}
+          >
             <SheetHeader>
               {/* SheetTitle ships `font-heading`, which resolves to Inter. An inline
                   style is the only override a utility class cannot lose to. */}
@@ -115,23 +110,25 @@ export function SiteNav({
                 <Link
                   key={link.label}
                   href={toHref(link.href)}
+                  onClick={event => {
+                    leavingMenu.current = true;
+                    setMenuOpen(false);
+                    scrollToSection(event, link.href);
+                  }}
                   className="rounded-[8px] px-3 py-3 text-[15px] font-bold text-tm-body hover:bg-tm-mist hover:text-tm-green"
                 >
                   {link.label}
                 </Link>
               ))}
-              {!isAuthenticated && (
-                <button
-                  type="button"
-                  onClick={onSignIn}
-                  className="mt-2 rounded-[8px] px-3 py-3 text-left text-[15px] font-bold text-tm-green hover:bg-tm-mist"
-                >
-                  Sign In
-                </button>
-              )}
-              <button type="button" onClick={onOpenDashboard} className={ctaPrimarySm('mt-2 rounded-[10px] sm:hidden')}>
-                Open Dashboard
-              </button>
+              <DashboardButton
+                onClick={() => {
+                  // Out of the way, or the sign-in dialog opens on top of the menu.
+                  leavingMenu.current = true;
+                  setMenuOpen(false);
+                  onOpenDashboard();
+                }}
+                className={ctaPrimarySm('mt-2 rounded-[10px] sm:hidden')}
+              />
             </div>
           </SheetContent>
         </Sheet>

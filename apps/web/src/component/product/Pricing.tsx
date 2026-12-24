@@ -42,18 +42,18 @@ const ROWS: { label: string; sub?: string; values: [Cell, Cell, Cell] }[] = [
   },
   {
     label: 'Monitoring plots and survival rate',
-    sub: 'Permanent plots, scheduled remeasurement, growth over time',
+    sub: 'Permanent plots, measured again on every visit, with growth over time',
     values: [true, true, true],
   },
   {
-    label: '14 intervention types beyond planting',
+    label: '15 intervention types beyond planting trees',
     sub: 'Fire patrol, firebreaks, fencing, direct seeding, maintenance and more',
     values: [true, true, true],
   },
   { label: 'Species database with local names', values: [true, true, true] },
   {
-    label: 'Custom form builder with QR sharing',
-    sub: 'Build your own field forms, share them without an account',
+    label: 'Custom form builder',
+    sub: 'Build your own field forms, and your team gets them in the app',
     values: [true, true, true],
   },
   {

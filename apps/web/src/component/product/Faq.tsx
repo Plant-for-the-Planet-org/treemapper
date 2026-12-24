@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Section, SectionLead, SectionTitle, ctaSecondarySm } from './primitives';
+import { Section, SectionLead, SectionTitle, ctaPrimarySm } from './primitives';
 
 const DOCS_FAQ = 'https://docs.treemapper.app/en/docs/faq';
 const DOCS_SUPPORT = 'https://docs.treemapper.app/en/docs/contact-support';
@@ -145,11 +145,30 @@ export function Faq() {
 
   return (
     <Section id="faq" className="border-t border-tm-line bg-white">
-      <div className="mb-9 max-w-[720px]">
-        <SectionTitle className="mb-3.5">Frequently asked questions about TreeMapper</SectionTitle>
-        <SectionLead>
-          The questions restoration teams, funders and teachers ask us most often, answered directly.
-        </SectionLead>
+      {/* The nav's "Support" link lands here, so the contact button is at the top. */}
+      <div className="mb-9 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
+        <div className="max-w-[660px]">
+          <SectionTitle className="mb-3.5">Frequently asked questions about TreeMapper</SectionTitle>
+          <SectionLead>
+            The questions restoration teams, funders and teachers ask us most often, answered directly.
+          </SectionLead>
+        </div>
+        <div className="shrink-0">
+          <p className="mb-3 text-sm font-bold text-tm-body">Still have a question?</p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <a href={DOCS_SUPPORT} target="_blank" rel="noopener noreferrer" className={ctaPrimarySm()}>
+              Contact support
+            </a>
+            <a
+              href={DOCS_FAQ}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm font-extrabold text-tm-green hover:underline"
+            >
+              Read the FAQ in the docs
+            </a>
+          </div>
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
@@ -196,21 +215,6 @@ export function Faq() {
               </div>
             </div>
           ))}
-
-          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
-            <span className="text-sm font-bold text-tm-body">Still have a question?</span>
-            <a href={DOCS_SUPPORT} target="_blank" rel="noopener noreferrer" className={ctaSecondarySm()}>
-              Contact support
-            </a>
-            <a
-              href={DOCS_FAQ}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm font-extrabold text-tm-green hover:underline"
-            >
-              Read the FAQ in the docs
-            </a>
-          </div>
         </div>
       </div>
     </Section>
