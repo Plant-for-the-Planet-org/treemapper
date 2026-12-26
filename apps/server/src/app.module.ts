@@ -30,6 +30,7 @@ import { DevicesModule } from './devices/devices.module';
 import { TreeMatchModule } from './treematch/treematch.module';
 import { LandmarksModule } from './landmarks/landmarks.module';
 import { AdminNotificationsModule } from './admin-notifications/admin-notifications.module';
+import { RemeasurementModule } from './remeasurement/remeasurement.module';
 
 @Module({
   imports: [
@@ -64,6 +65,7 @@ import { AdminNotificationsModule } from './admin-notifications/admin-notificati
     TreeMatchModule,
     LandmarksModule,
     AdminNotificationsModule,
+    RemeasurementModule,
   ],
   controllers: [AppController],
   providers: [AppService],

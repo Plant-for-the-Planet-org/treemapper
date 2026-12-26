@@ -86,6 +86,13 @@ export const setGarminTetheredMode = (next: boolean) => {
 
 export const getGarminTetheredMode = (): boolean => useTethered
 
+/**
+ * Sessions using the one native link. A patrol keeps its session open for
+ * hours, and in that time the Garmin tile on a map may open and close its own.
+ * Both hear every event, and only the last one to leave shuts the link down.
+ */
+let openSessions = 0
+
 export const createNativeTransport = (): GarminTransport | null => {
   if (!nativeModule || !hasNativeGarminLink()) {
     return null
@@ -100,14 +107,19 @@ export const createNativeTransport = (): GarminTransport | null => {
       // Listen before starting. The native side emits its first log lines
       // from inside initialize(), and a dropped "SDK init failed" is the one
       // message that explains an otherwise silent screen.
+      if (!subscription) openSessions++
+      subscription?.remove()
       subscription = nativeModule.addListener(NATIVE_EVENT_NAME, listener)
       nativeModule.start(useTethered && Platform.OS === 'android')
     },
 
     stop() {
-      subscription?.remove()
+      // Safe to call twice: only a session that is open counts down.
+      if (!subscription) return
+      subscription.remove()
       subscription = null
-      nativeModule.stop()
+      openSessions--
+      if (openSessions === 0) nativeModule.stop()
     },
 
     send(command: GarminCommand) {

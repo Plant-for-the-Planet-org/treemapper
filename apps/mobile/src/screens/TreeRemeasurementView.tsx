@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors, Typography } from 'src/utils/constants'
 import PlotPlantRemeasureHeader from 'src/components/monitoringPlot/PlotPlantRemeasureHeader'
-import { History, SampleTree } from 'src/types/interface/slice.interface'
+import { History, InterventionData, SampleTree } from 'src/types/interface/slice.interface'
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { RootStackParamList } from 'src/types/type/navigation.type'
@@ -38,6 +38,7 @@ import * as ExpoImage from 'expo-image'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { guideEvent } from 'src/guide/guideStore'
+import { skipDueTree } from 'src/remeasurement/dueStore'
 import { registerRatingEvent } from 'src/store/slice/appStateSlice'
 
 const PredefineReasons: Array<{
@@ -169,6 +170,11 @@ const TreeRemeasurementView = () => {
 
     const handleSkip = async () => {
         setShowSkipModal(false)
+        // The id due dates go by, see DueTrees.
+        const record = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionId)
+        const serverTreeId = record?.intervention_key === 'single-tree-registration'
+            ? record.location_id || record.intervention_id
+            : treeDetails?.sloc_id || treeId
         const { lat, long } = getUserLocation()
         // Weak or stale GPS cannot confirm proximity, so it must not read as "yes".
         const skipProximity = checkProximity()
@@ -213,6 +219,7 @@ const TreeRemeasurementView = () => {
         const result = await addPlantHistory(treeId, param, true)
         if (result) {
             await checkAndUpdatePlantHistory(interventionId)
+            await skipDueTree(serverTreeId)
             setTimeout(() => {
                 navigation.replace('InterventionPreview', { id: 'preview', intervention: interventionId, sampleTree: treeId, interventionId: interventionId })
             }, 300);

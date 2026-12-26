@@ -48,9 +48,31 @@ const photoFileExists = (localUri: string) => {
   }
 }
 
-// Only one sync per patrol at a time: the detail screen and the list can both
-// start one, and two in flight would upload the same photos twice.
+// Only one sync per patrol at a time: the home map, the details and the list
+// can all start one, and two in flight would upload the same photos twice.
 const inFlight = new Map<string, Promise<PatrolSyncResult>>()
+
+export interface PatrolUploads {
+  /** Patrols being sent right now. */
+  ids: string[]
+  /** Set while "upload all" runs. */
+  batch: { done: number; total: number } | null
+}
+
+// Shared by every screen, so an upload started on one shows on the others.
+let uploads: PatrolUploads = { ids: [], batch: null }
+const uploadListeners = new Set<() => void>()
+const setUploads = (patch: Partial<PatrolUploads>) => {
+  uploads = { ...uploads, ...patch }
+  uploadListeners.forEach((listener) => listener())
+}
+export const getPatrolUploads = () => uploads
+export const subscribeToPatrolUploads = (listener: () => void) => {
+  uploadListeners.add(listener)
+  return () => {
+    uploadListeners.delete(listener)
+  }
+}
 
 const setStatus = (patrolId: string, patch: Partial<Pick<PatrolData, 'sync_status' | 'sync_error' | 'server_uid'>>) => {
   const row: any = appRealm.objectForPrimaryKey(RealmSchema.Patrol, patrolId)
@@ -161,33 +183,45 @@ export const syncPatrol = (patrolId: string): Promise<PatrolSyncResult> => {
       setStatus(patrolId, { sync_status: 'FAILED', sync_error: reason })
       return { ok: false, reason }
     })
-    .finally(() => inFlight.delete(patrolId))
+    .finally(() => {
+      inFlight.delete(patrolId)
+      setUploads({ ids: [...inFlight.keys()] })
+    })
   inFlight.set(patrolId, job)
+  setUploads({ ids: [...inFlight.keys()] })
   return job
 }
+
+let batchJob: ReturnType<typeof runBatch> | null = null
 
 /**
  * Every ended patrol that is not on the server yet, one after another.
  *
- * This is the only way a patrol uploads: the "Upload patrols" button on the
- * Patrols screen calls it. Ending a patrol only saves it on the phone, and the
- * main app sync does not touch patrols.
+ * Called by the patrol tile on the home map and by the Patrols screen. The
+ * details screen sends a single one (syncPatrol). Nothing uploads by itself:
+ * ending a patrol only saves it on the phone, and the main app sync does not
+ * touch patrols.
  */
-export const syncPendingPatrols = async (
-  userId: string,
-  onProgress?: (done: number, total: number) => void,
-) => {
+export const syncPendingPatrols = (userId: string) => {
+  batchJob ??= runBatch(userId).finally(() => {
+    batchJob = null
+    setUploads({ batch: null })
+  })
+  return batchJob
+}
+
+const runBatch = async (userId: string) => {
   const ids: string[] = ownPatrols(appRealm.objects(RealmSchema.Patrol), userId)
     .filtered('status == "COMPLETED" AND sync_status != "SYNCED"')
     .map((r: any) => r.patrol_id)
   let synced = 0
   let failed = 0
-  onProgress?.(0, ids.length)
+  setUploads({ batch: { done: 0, total: ids.length } })
   for (const id of ids) {
     const r = await syncPatrol(id)
     if (r.ok) synced++
     else failed++
-    onProgress?.(synced + failed, ids.length)
+    setUploads({ batch: { done: synced + failed, total: ids.length } })
   }
   return { synced, failed, total: ids.length }
 }

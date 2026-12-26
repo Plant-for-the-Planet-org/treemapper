@@ -30,6 +30,12 @@ interface Props {
   onInstallWatchApp: () => void
   /** iPhone only: open Garmin Connect so the user can pick a device. */
   onChooseDevice: () => void
+  /**
+   * For a screen that keeps every point by itself (a patrol), so there is no
+   * position to pick. The buttons become "Done", which closes this and leaves
+   * the link running, and "Disconnect".
+   */
+  onDisconnect?: () => void
 }
 
 /**
@@ -118,6 +124,7 @@ const GarminStreamModal = (props: Props) => {
     onRetune,
     onInstallWatchApp,
     onChooseDevice,
+    onDisconnect,
   } = props
   const {
     phase,
@@ -328,11 +335,17 @@ const GarminStreamModal = (props: Props) => {
         )}
 
         <View style={styles.actions}>
-          <TouchableOpacity style={styles.ghostButton} onPress={onClose}>
-            <Text style={styles.ghostLabel}>Cancel</Text>
+          <TouchableOpacity style={styles.ghostButton} onPress={onDisconnect ?? onClose}>
+            <Text style={styles.ghostLabel}>{onDisconnect && point ? 'Disconnect' : 'Cancel'}</Text>
           </TouchableOpacity>
 
-          {!!point && (
+          {!!point && !!onDisconnect && (
+            <TouchableOpacity style={styles.primaryButton} onPress={onClose}>
+              <Text style={styles.primaryLabel}>Done</Text>
+            </TouchableOpacity>
+          )}
+
+          {!!point && !onDisconnect && (
             <TouchableOpacity
               style={belowBar ? styles.warnButton : styles.primaryButton}
               onPress={onUsePoint}>

@@ -63,7 +63,6 @@ const SELECT_OPTIONS = {
   ecosystem: ['tropical_rainforest', 'temperate_forest', 'boreal_forest', 'grassland', 'wetland', 'desert', 'coastal', 'mountain'],
   scale: ['small', 'medium', 'large', 'enterprise'],
   intensity: ['low', 'medium', 'high'],
-  revisionPeriodicity: ['weekly', 'monthly', 'quarterly', 'annually', 'biannually'],
 } as const;
 
 const label = (v: string) => v.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -206,7 +205,7 @@ function ApiKeyManager({ projectUid, accessToken, enabled }: { projectUid: strin
 
 const EMPTY = {
   name: '', slug: '', type: '', description: '', purpose: '', classification: '',
-  ecosystem: '', scale: '', intensity: '', revisionPeriodicity: '', country: '',
+  ecosystem: '', scale: '', intensity: '', country: '',
   website: '', videoUrl: '', target: '',
   approvalBoardEnabled: false,
   approvalSettings: DEFAULT_APPROVAL_SETTINGS,
@@ -258,7 +257,6 @@ export default function ProjectSettingsModal({
             ecosystem: d.ecosystem || '',
             scale: d.scale || '',
             intensity: d.intensity || '',
-            revisionPeriodicity: d.revisionPeriodicity || '',
             country: d.country || '',
             website: d.website || '',
             videoUrl: d.videoUrl || '',
@@ -294,7 +292,7 @@ export default function ProjectSettingsModal({
   const buildPayload = () => {
     const p: Record<string, any> = {};
     const trimmed = (v: any) => (typeof v === 'string' ? v.trim() : v);
-    (['name', 'type', 'description', 'purpose', 'classification', 'ecosystem', 'scale', 'intensity', 'revisionPeriodicity', 'website', 'videoUrl'] as const)
+    (['name', 'type', 'description', 'purpose', 'classification', 'ecosystem', 'scale', 'intensity', 'website', 'videoUrl'] as const)
       .forEach((k) => { const v = trimmed(data[k]); if (v) p[k] = v; });
     if (data.country && data.country.trim()) p.country = data.country.trim().substring(0, 3).toUpperCase();
     if (data.target !== '' && data.target != null) {
@@ -391,10 +389,9 @@ export default function ProjectSettingsModal({
                     <Field label="Ecosystem"><PlainSelect value={data.ecosystem} onChange={(v) => set('ecosystem', v)} options={SELECT_OPTIONS.ecosystem} /></Field>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <Field label="Scale"><PlainSelect value={data.scale} onChange={(v) => set('scale', v)} options={SELECT_OPTIONS.scale} /></Field>
                     <Field label="Intensity"><PlainSelect value={data.intensity} onChange={(v) => set('intensity', v)} options={SELECT_OPTIONS.intensity} /></Field>
-                    <Field label="Revision periodicity"><PlainSelect value={data.revisionPeriodicity} onChange={(v) => set('revisionPeriodicity', v)} options={SELECT_OPTIONS.revisionPeriodicity} /></Field>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

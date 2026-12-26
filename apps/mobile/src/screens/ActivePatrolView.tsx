@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
@@ -7,13 +7,18 @@ import { useObject } from '@realm/react'
 import { useToast } from 'react-native-toast-notifications'
 import Header from 'src/components/common/Header'
 import PatrolMap from 'src/components/patrol/PatrolMap'
+import PatrolPhotoViewer from 'src/components/patrol/PatrolPhotoViewer'
+import GarminStreamModal from 'src/components/map/GarminStreamModal'
+import GarminDeviceIcon from 'assets/images/svg/GarminDeviceIcon.svg'
+import { isGarminAvailable, USABLE_QUALITY } from 'src/garmin'
+import { usePatrolGarmin } from 'src/patrol/PatrolGarmin'
 import i18next from 'src/locales'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { RootStackParamList } from 'src/types/type/navigation.type'
 import { Colors, Typography } from 'src/utils/constants'
 import useSiteGrids from 'src/hooks/useSiteGrids'
 import { findCell } from 'src/utils/helpers/siteGrid'
-import { durationSeconds, endPatrol, formatDistance, formatDuration } from 'src/patrol/patrolStore'
+import { durationSeconds, endPatrol, formatDistance, formatDuration, toPatrolData } from 'src/patrol/patrolStore'
 import { isPatrolTrackingRunning, reconcilePatrolTracking, recordFinalFix, stopPatrolTracking } from 'src/patrol/patrolTracking'
 
 const ActivePatrolView = () => {
@@ -54,9 +59,29 @@ const ActivePatrolView = () => {
     [patrol, patrol?.points.length],
   )
   const photos = useMemo(
-    () => (patrol ? patrol.photos.map((p: any) => ({ photo_id: p.photo_id, lat: p.lat, lon: p.lon })) : []),
+    () => (patrol ? toPatrolData(patrol).photos : []),
     [patrol, patrol?.photos.length],
   )
+
+  const [openPhotoId, setOpenPhotoId] = useState<string | null>(null)
+
+  // Kept above the navigator, so it goes on when this screen closes.
+  const garmin = usePatrolGarmin()
+  const [showGarmin, setShowGarmin] = useState(false)
+  const garminLive = garmin.active && garmin.state.healthy && garmin.state.quality >= USABLE_QUALITY
+  const openGarmin = () => {
+    if (!garmin.active) garmin.start()
+    setShowGarmin(true)
+  }
+  const closeGarmin = () => {
+    setShowGarmin(false)
+    // Closed on a dead end: nothing is connected, so nothing should look like it.
+    if (garmin.state.phase === 'blocked' && !garmin.state.point) garmin.stop()
+  }
+  const disconnectGarmin = () => {
+    setShowGarmin(false)
+    garmin.stop()
+  }
 
   // Ended elsewhere (logout, or a second instance of this screen): show the
   // finished patrol instead of an empty screen.
@@ -86,7 +111,7 @@ const ActivePatrolView = () => {
           await recordFinalFix()
           await stopPatrolTracking()
           endPatrol(patrolId)
-          // Saved on the phone only. Uploads happen from the Patrols screen.
+          // Saved on the phone only. The details offer the upload.
           navigation.replace('PatrolDetail', { patrolId })
         },
       },
@@ -97,7 +122,17 @@ const ActivePatrolView = () => {
     <SafeAreaView style={styles.container} edges={['top']}>
       <Header label={i18next.t('label.patrol')} />
       <View style={styles.mapWrap}>
-        <PatrolMap points={points} photos={photos} live />
+        <PatrolMap points={points} photos={photos} live onPhotoPress={setOpenPhotoId} />
+        {isGarminAvailable() && (
+          <TouchableOpacity
+            style={[styles.garminButton, garmin.active && styles.garminButtonOn]}
+            onPress={openGarmin}
+            accessibilityRole="button"
+            accessibilityLabel={i18next.t('label.patrol_garmin_connect')}
+            accessibilityState={{ selected: garmin.active }}>
+            <GarminDeviceIcon width={22} height={22} fill={garminLive ? Colors.NEW_PRIMARY : Colors.DARK_TEXT} />
+          </TouchableOpacity>
+        )}
         <View style={styles.banner}>
           <View style={styles.liveDot} />
           <Text style={styles.bannerText}>
@@ -117,12 +152,25 @@ const ActivePatrolView = () => {
           <Stat value={formatDuration(durationSeconds(patrol, now))} label={i18next.t('label.patrol_time')} />
           <Stat value={formatDistance(patrol.distance_m)} label={i18next.t('label.patrol_distance')} />
           <Stat
-            value={last && last.acc > 0 ? `±${Math.round(last.acc)} m` : '-'}
+            value={garminLive ? 'Garmin' : last && last.acc > 0 ? `±${Math.round(last.acc)} m` : '-'}
             label={i18next.t('label.patrol_gps')}
           />
-          <Stat value={String(photos.length)} label={i18next.t('label.patrol_photos')} />
+          <Stat
+            value={String(photos.length)}
+            label={i18next.t('label.patrol_photos')}
+            // The newest one first: that is the photo just taken.
+            onPress={photos.length ? () => setOpenPhotoId(photos[photos.length - 1].photo_id) : undefined}
+          />
         </View>
-        <Text style={styles.hint}>{i18next.t('label.patrol_recording_hint')}</Text>
+        <Text style={styles.hint}>
+          {i18next.t(
+            !garmin.active
+              ? 'label.patrol_recording_hint'
+              : garminLive
+                ? 'label.patrol_garmin_on'
+                : 'label.patrol_garmin_waiting',
+          )}
+        </Text>
         <View style={styles.actions}>
           <Pressable
             style={[styles.action, styles.secondary]}
@@ -134,15 +182,27 @@ const ActivePatrolView = () => {
           </Pressable>
         </View>
       </View>
+      <GarminStreamModal
+        visible={showGarmin}
+        state={garmin.state}
+        onClose={closeGarmin}
+        onUsePoint={closeGarmin}
+        onRetry={garmin.retry}
+        onRetune={garmin.retune}
+        onInstallWatchApp={garmin.installWatchApp}
+        onChooseDevice={garmin.chooseDevice}
+        onDisconnect={disconnectGarmin}
+      />
+      <PatrolPhotoViewer photos={photos} photoId={openPhotoId} onClose={() => setOpenPhotoId(null)} />
     </SafeAreaView>
   )
 }
 
-const Stat = ({ value, label }: { value: string; label: string }) => (
-  <View style={styles.stat}>
-    <Text style={styles.statValue}>{value}</Text>
-    <Text style={styles.statLabel}>{label}</Text>
-  </View>
+const Stat = ({ value, label, onPress }: { value: string; label: string; onPress?: () => void }) => (
+  <Pressable style={styles.stat} onPress={onPress} disabled={!onPress} hitSlop={8}>
+    <Text style={[styles.statValue, onPress && styles.statLink]}>{value}</Text>
+    <Text style={[styles.statLabel, onPress && styles.statLink]}>{label}</Text>
+  </Pressable>
 )
 
 export default ActivePatrolView
@@ -182,6 +242,25 @@ const styles = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center' },
   statValue: { fontFamily: Typography.FONT_FAMILY_BOLD, fontSize: Typography.FONT_SIZE_18, color: Colors.DARK_TEXT },
   statLabel: { fontFamily: Typography.FONT_FAMILY_REGULAR, fontSize: Typography.FONT_SIZE_12, color: Colors.TEXT_LIGHT },
+  statLink: { color: Colors.NEW_PRIMARY },
+  // Under the satellite button of PatrolMap.
+  garminButton: {
+    position: 'absolute',
+    top: 60,
+    right: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.WHITE,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  garminButtonOn: { borderWidth: 2, borderColor: Colors.NEW_PRIMARY },
   hint: {
     fontFamily: Typography.FONT_FAMILY_REGULAR,
     fontSize: Typography.FONT_SIZE_12,

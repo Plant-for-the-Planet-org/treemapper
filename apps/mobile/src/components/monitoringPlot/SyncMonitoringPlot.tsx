@@ -1,3 +1,4 @@
+import { refreshDue } from 'src/remeasurement/dueStore'
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import React, { useRef, useState } from 'react'
 import { useQuery, useRealm } from '@realm/react'
@@ -623,6 +624,8 @@ const SyncMonitoringPlot = ({ isLoggedIn, tokenValid }: Props) => {
         } finally {
             setIsSyncing(false)
             isStartingRef.current = false
+            // The visits just sent move the next due dates.
+            void refreshDue()
         }
     }
 

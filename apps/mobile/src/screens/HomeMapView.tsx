@@ -14,9 +14,13 @@ import SiteGridOverlay from 'src/components/map/SiteGridOverlay'
 import { StatusBar } from 'expo-status-bar'
 import MapAttribution from 'src/components/common/MapAttribution'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import PatrolSyncTile from 'src/components/patrol/PatrolSyncTile'
+import DueFilterChip from 'src/remeasurement/DueFilterChip'
+import useRemeasurement from 'src/remeasurement/useRemeasurement'
 import { getMobileHealth } from 'src/api/api.fetch'
 const HomeMapView = () => {
 
+  useRemeasurement()
   const [showFilterModal, setShowFilterModal] = useState(false)
   const [showProjectModal, setShowProjectModal] = useState(false)
   const [recenterRequest, setRecenterRequest] = useState(0)
@@ -52,6 +56,8 @@ const HomeMapView = () => {
       <DisplayMap recenterRequest={recenterRequest} />
       <SatelliteIconWrapper />
       <SiteGridOverlay hideChip={showCarousel} />
+      {!showCarousel && <DueFilterChip />}
+      {!showCarousel && <PatrolSyncTile />}
       <UserlocationMarker low stopAutoFocus={true} onLocate={() => setRecenterRequest(n => n + 1)} />
       <FilterModal
         isVisible={showFilterModal}

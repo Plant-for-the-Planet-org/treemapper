@@ -6,6 +6,7 @@ import { appRealm } from 'src/db/RealmProvider'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import i18next from 'src/locales'
 import { clockShift, FixClock } from './fixClock'
+import { GarminPoint, USABLE_QUALITY } from 'src/garmin'
 
 /**
  * Background GPS for patrols.
@@ -63,37 +64,23 @@ type Fix = { lat: number; lon: number; t: number; acc: number }
 const fixClock: FixClock = { behind: null }
 
 /**
- * Append the useful fixes to the active patrol.
- *
- * Exported for the foreground screen too, so a fix it already has (for a
- * photo, say) goes through the same filter as background ones.
+ * How long a Garmin point keeps the phone's own fixes out of the route. The
+ * device sends one every few seconds, so a longer silence means it is gone.
  */
-export const appendFixesToActivePatrol = (locations: Location.LocationObject[]) => {
-  if (!locations?.length) return
-  const patrol: any = appRealm
-    .objects(RealmSchema.Patrol)
-    .filtered('status == "ACTIVE"')
-    .sorted('started_at', true)[0]
-  if (!patrol) return
+export const GARMIN_FRESH_MS = 20_000
 
-  const times = locations.map((l) => l.timestamp).filter(Number.isFinite)
-  if (!times.length) return
-  const lastPoint = patrol.points.length ? patrol.points[patrol.points.length - 1] : null
-  const shift = clockShift(fixClock, Math.max(...times), lastPoint?.t ?? patrol.started_at, Date.now())
-  if (shift === null) return
+/** The newest good position from a Garmin, stamped with the phone's clock. */
+let garminFix: Fix | null = null
 
-  const fixes: Fix[] = locations
-    .map((l) => ({
-      lat: l.coords.latitude,
-      lon: l.coords.longitude,
-      t: l.timestamp + shift,
-      acc: l.coords.accuracy ?? -1,
-    }))
-    .filter((f) => Number.isFinite(f.lat) && Number.isFinite(f.lon) && f.t >= patrol.started_at)
-    .sort((a, b) => a.t - b.t)
+/** That position, while it still says where the person is. */
+export const freshGarminFix = (now = Date.now()) =>
+  garminFix && Math.abs(now - garminFix.t) <= GARMIN_FRESH_MS ? garminFix : null
 
-  if (!fixes.length) return
+const activePatrol = (): any =>
+  appRealm.objects(RealmSchema.Patrol).filtered('status == "ACTIVE"').sorted('started_at', true)[0]
 
+/** Add the fixes that show real movement. `fixes` must be in time order. */
+const addToRoute = (patrol: any, fixes: Fix[]) => {
   appRealm.write(() => {
     const pts = patrol.points
     let last: Fix | null = pts.length ? pts[pts.length - 1] : null
@@ -115,6 +102,65 @@ export const appendFixesToActivePatrol = (locations: Location.LocationObject[]) 
       last = f
     }
   })
+}
+
+/**
+ * One position from a connected Garmin.
+ *
+ * The phone's GPS keeps running the whole time. While good Garmin points
+ * arrive, the phone's fixes from the same moments are left out, because two
+ * receivers a few metres apart would draw a zigzag. When the Garmin goes quiet
+ * (out of range, paused, battery empty) the phone's fixes count again by
+ * themselves. This is decided on times, not on a timer: Android stops
+ * JavaScript timers while the screen is off.
+ *
+ * A weak Garmin reading is skipped, so the phone fills in there too. Connect IQ
+ * gives no accuracy in metres, so the point is stored with -1 (unknown).
+ */
+export const appendGarminPointToActivePatrol = (point: GarminPoint) => {
+  if (point.quality < USABLE_QUALITY) return
+  const patrol = activePatrol()
+  if (!patrol) return
+  // The time it arrived, not the satellite time: the phone's clock is the one
+  // the patrol starts and ends on (see fixClock.ts).
+  const fix: Fix = { lat: point.latitude, lon: point.longitude, t: Date.now(), acc: -1 }
+  garminFix = fix
+  addToRoute(patrol, [fix])
+}
+
+/**
+ * Append the useful fixes to the active patrol.
+ *
+ * Exported for the foreground screen too, so a fix it already has (for a
+ * photo, say) goes through the same filter as background ones.
+ */
+export const appendFixesToActivePatrol = (locations: Location.LocationObject[]) => {
+  if (!locations?.length) return
+  const patrol = activePatrol()
+  if (!patrol) return
+
+  const times = locations.map((l) => l.timestamp).filter(Number.isFinite)
+  if (!times.length) return
+  const lastPoint = patrol.points.length ? patrol.points[patrol.points.length - 1] : null
+  const shift = clockShift(fixClock, Math.max(...times), lastPoint?.t ?? patrol.started_at, Date.now())
+  if (shift === null) return
+
+  // Anything up to here is covered by the Garmin. Phone fixes come in batches,
+  // so one can be older than the Garmin point that is already on the route.
+  // A point from the future means the clock was set back: do not wait for it.
+  const garminUntil = garminFix && garminFix.t <= Date.now() ? garminFix.t + GARMIN_FRESH_MS : 0
+  const fixes: Fix[] = locations
+    .map((l) => ({
+      lat: l.coords.latitude,
+      lon: l.coords.longitude,
+      t: l.timestamp + shift,
+      acc: l.coords.accuracy ?? -1,
+    }))
+    .filter((f) => Number.isFinite(f.lat) && Number.isFinite(f.lon) && f.t >= patrol.started_at && f.t > garminUntil)
+    .sort((a, b) => a.t - b.t)
+
+  if (!fixes.length) return
+  addToRoute(patrol, fixes)
 }
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(

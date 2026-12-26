@@ -24,6 +24,7 @@ import Other from './user/other.json'
 import SimpleMode from './user/simpleMode.json'
 import SiteGrid from './user/siteGrid.json'
 import OfflineMaps from './user/offlineMaps.json'
+import Remeasurement from './user/remeasurement.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -51,4 +52,5 @@ export default {
   ...SimpleMode,
   ...SiteGrid,
   ...OfflineMaps,
+  ...Remeasurement,
 };

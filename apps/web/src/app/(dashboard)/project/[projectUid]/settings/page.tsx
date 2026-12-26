@@ -6,8 +6,7 @@ import {
   Settings, Users, MapPin, Shield, Trash2, Save, Leaf,
   Globe, Info, FileText, Upload, AlertTriangle, Lock,
   Check, Loader2, Video, AlertCircle, Image as ImageIcon, ImagePlus, X,
-  Key, Copy, RefreshCw, AtSign,
-} from 'lucide-react'
+  Key, Copy, RefreshCw, AtSign, Ruler } from 'lucide-react'
 
 import UnifiedMapComponent from '@/component/MapSelect'
 import { cdnUrl } from '@/lib/cdn'
@@ -33,6 +32,7 @@ import { assertOk } from '@/lib/apiResult'
 import PublicPageSection from './component/PublicPageSection'
 import { isProjectAdmin } from '@/lib/projectAccess'
 import JoinDomainsSettings from './component/JoinDomainsSettings'
+import RemeasurementSettings from './component/RemeasurementSettings'
 import { track } from '@/lib/analytics/client'
 
 // ---------- Approval settings helpers ----------
@@ -296,13 +296,10 @@ const GeneralSettings = ({ projectData, handleInputChange, handleSubmit, loading
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Location & monitoring" icon={Globe}>
+      <CollapsibleSection title="Country" icon={Globe}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <SelectField label="Country" name="country" value={projectData.country} onChange={handleInputChange} disabled={!canEdit} options={[
             { value: 'USA', label: 'United States' }, { value: 'CAN', label: 'Canada' }, { value: 'MEX', label: 'Mexico' }, { value: 'BRA', label: 'Brazil' }, { value: 'IND', label: 'India' }, { value: 'PAK', label: 'Pakistan' }, { value: 'CHN', label: 'China' }, { value: 'DEU', label: 'Germany' }, { value: 'FRA', label: 'France' }, { value: 'GBR', label: 'United Kingdom' }, { value: 'AUS', label: 'Australia' },
-          ]} />
-          <SelectField label="Revision periodicity" name="revisionPeriodicity" value={projectData.revisionPeriodicity} onChange={handleInputChange} disabled={!canEdit} options={[
-            { value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }, { value: 'quarterly', label: 'Quarterly' }, { value: 'annually', label: 'Annually' }, { value: 'biannually', label: 'Bi-annually' },
           ]} />
         </div>
       </CollapsibleSection>
@@ -699,6 +696,7 @@ const NAV_ITEMS = [
   { id: 'general', label: 'General settings', icon: Settings },
   { id: 'location', label: 'Location', icon: MapPin },
   { id: 'features', label: 'Features', icon: Shield },
+  { id: 'remeasurement', label: 'Remeasurement', icon: Ruler },
   { id: 'public-page', label: 'Impact Page', icon: Globe },
   { id: 'domains', label: 'Email domains', icon: AtSign },
   { id: 'danger', label: 'Danger zone', icon: Trash2, danger: true },
@@ -726,7 +724,7 @@ const ProjectSettings = () => {
 
   const [projectData, setProjectData] = useState<any>({
     name: '', slug: '', type: '', ecosystem: '', scale: '', target: '', website: '', videoUrl: '',
-    description: '', purpose: '', classification: '', intensity: '', revisionPeriodicity: '', country: '',
+    description: '', purpose: '', classification: '', intensity: '', country: '',
     image: null, location: null, originalGeometry: null, metadata: {}, approvalBoardEnabled: false,
     approvalSettings: DEFAULT_APPROVAL_SETTINGS,
     leaderboardEnabled: true, bulkUploadEnabled: true, apiEnabled: false, status: '',
@@ -785,7 +783,6 @@ const ProjectSettings = () => {
           purpose: result.data.purpose || '',
           classification: result.data.classification || '',
           intensity: result.data.intensity || '',
-          revisionPeriodicity: result.data.revisionPeriodicity || '',
           country: result.data.country || '',
           image: result.data.image ?? null,
           location: result.data.location ?? null,
@@ -978,7 +975,7 @@ const ProjectSettings = () => {
   // before, a blank was dropped and the old value stayed.
   const CLEARABLE_FIELDS = [
     'description', 'purpose', 'classification', 'ecosystem', 'scale', 'intensity',
-    'revisionPeriodicity', 'country', 'website', 'videoUrl', 'target',
+    'country', 'website', 'videoUrl', 'target',
   ]
 
   const changedFields = (current: Record<string, unknown>) => {
@@ -1005,7 +1002,6 @@ const ProjectSettings = () => {
     if (data.ecosystem && data.ecosystem.trim()) cleaned.ecosystem = data.ecosystem.trim()
     if (data.scale && data.scale.trim()) cleaned.scale = data.scale.trim()
     if (data.intensity != null && data.intensity !== '') cleaned.intensity = data.intensity
-    if (data.revisionPeriodicity && data.revisionPeriodicity.trim()) cleaned.revisionPeriodicity = data.revisionPeriodicity.trim()
     if (data.country && data.country.trim()) cleaned.country = data.country.trim().substring(0, 3).toUpperCase()
     if (data.website && data.website.trim()) cleaned.website = data.website.trim()
     if (data.videoUrl && data.videoUrl.trim()) cleaned.videoUrl = data.videoUrl.trim()
@@ -1070,6 +1066,10 @@ const ProjectSettings = () => {
             projectImages={projectImages}
           />
         )
+      case 'remeasurement':
+        // Not `canEdit`, for the same reason as the email domains below: how
+        // often a team measures its trees is no part of the public listing.
+        return <RemeasurementSettings projectUid={selectedProject?.uid || ''} accessToken={accessToken} canManage={isProjectAdmin(userRole) || isImpersonatingSuperAdmin} />
       case 'domains':
         // Gated on the project role alone, not `canEdit`: the platform
         // workspace's read-only rule is about the public listing, and a school
@@ -1090,7 +1090,7 @@ const ProjectSettings = () => {
         <Alert className="rounded-none border-x-0 border-t-0">
           <Lock />
           <AlertDescription>
-            This project belongs to the platform workspace, so its settings are read-only{isProjectOwnerAdmin ? ', except the Impact Page' : ''}.
+            This project belongs to the platform workspace, so its settings are read-only{isProjectOwnerAdmin ? ', except Remeasurement, Impact Page and Email domains' : ''}.
             {isProjectOwnerAdmin
               ? ' You can edit them only while the project is in review.'
               : ' Only the platform workspace owner can change them.'}

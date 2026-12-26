@@ -56,6 +56,8 @@ export const getUrlMobileApi = {
   getMobileaLinkInviteStatus: `${mobileBaseUrl}/mobile/invites`,
   getNotifications: `${mobileBaseUrl}/mobile/notifications`,
   getUnreadNotificationCount: `${mobileBaseUrl}/mobile/notifications/unread-count`,
+  // When the trees this person can measure are due.
+  getDueTrees: `${mobileBaseUrl}/mobile/remeasurement/due`,
   getSingleIntervention: `${mobileBaseUrl}/mobile/intervention`,
   // Project-scoped forms built on the web app. Same /projects API as sites.
   getProjectForms: `${mobileBaseUrl}/projects`,

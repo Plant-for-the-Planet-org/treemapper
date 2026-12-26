@@ -16,7 +16,7 @@ import { Colors, Typography } from 'src/utils/constants'
 import { createPatrol, durationSeconds, formatDistance, formatDuration, ownPatrols } from 'src/patrol/patrolStore'
 import { startPatrolTracking } from 'src/patrol/patrolTracking'
 import { requestPreciseLocation } from 'src/hooks/useLocationPermission'
-import { syncPendingPatrols } from 'src/patrol/patrolSync'
+import usePatrolUpload from 'src/patrol/usePatrolUpload'
 import PatrolSyncBadge from 'src/components/patrol/PatrolSyncBadge'
 
 const PatrolsView = () => {
@@ -40,8 +40,8 @@ const PatrolsView = () => {
     sites.some((s) => s.id === selectedSite.siteId) ? selectedSite.siteId : '',
   )
   const [starting, setStarting] = useState(false)
-  const [syncing, setSyncing] = useState(false)
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const { batch, uploadingIds, uploadAll } = usePatrolUpload()
+  const syncing = !!batch || uploadingIds.length > 0
 
   const start = () => {
     if (!currentProject.projectId) {
@@ -95,26 +95,14 @@ const PatrolsView = () => {
     navigation.replace('ActivePatrol', { patrolId })
   }
 
-  const syncAll = async () => {
-    setSyncing(true)
-    const r = await syncPendingPatrols(userId, (done, total) => setProgress({ done, total }))
-    setSyncing(false)
-    setProgress(null)
-    if (r.failed) {
-      toast.show(i18next.t('label.patrol_sync_some_failed', { failed: r.failed, total: r.total }), { type: 'danger' })
-    } else if (r.total) {
-      toast.show(i18next.t('label.patrol_sync_done_count', { count: r.synced }), { type: 'success' })
-    }
-  }
-
-  // The one place patrols upload. Always shown, so it is clear where to go.
+  // Sends every waiting patrol. Always shown, so it is clear where to go.
   const renderSync = () => (
     <View style={[styles.card, styles.syncCard]}>
       <View style={styles.flex}>
         <Text style={styles.cardTitle}>{i18next.t('label.patrol_sync_title')}</Text>
         <Text style={styles.muted}>
-          {syncing && progress
-            ? i18next.t('label.patrol_sync_progress', { done: progress.done, total: progress.total })
+          {batch
+            ? i18next.t('label.patrol_sync_progress', { done: batch.done, total: batch.total })
             : pendingCount > 0
               ? i18next.t('label.patrol_sync_pending', { count: pendingCount })
               : i18next.t('label.patrol_sync_none')}
@@ -122,7 +110,7 @@ const PatrolsView = () => {
       </View>
       <PatrolButton
         label={i18next.t('label.patrol_sync')}
-        onPress={syncAll}
+        onPress={uploadAll}
         loading={syncing}
         disabled={syncing || pendingCount === 0}
         style={styles.syncButton}

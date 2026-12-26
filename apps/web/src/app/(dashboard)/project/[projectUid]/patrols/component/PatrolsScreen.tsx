@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Lightbox, type Photo } from '../../monitoring-plots/component/PlotPhotos';
 import PatrolMap from './PatrolMap';
 import {
   formatDateTime,
@@ -68,6 +69,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
   const [detail, setDetail] = useState<PatrolDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [selectedPhotoUid, setSelectedPhotoUid] = useState<string | null>(null);
+  const [openPhotoUid, setOpenPhotoUid] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [gridSites, setGridSites] = useState<SiteWithGrid[]>([]);
@@ -135,6 +137,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
     let cancelled = false;
     setDetailLoading(true);
     setSelectedPhotoUid(null);
+    setOpenPhotoUid(null);
     getPatrolDetail(token, projectUid, selectedUid)
       .then((res) => {
         if (cancelled) return;
@@ -207,6 +210,30 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
     const [lng, lat] = ph.location.coordinates;
     const hit = findCell(gridSites, lng, lat, detail?.site?.uid);
     return hit?.inSite ? hit.label : null;
+  };
+
+  // A click on a photo, in the list or on the map, shows it full screen. It is
+  // also marked, so the map is at the right place when the photo is closed.
+  const openPhoto = (uid: string) => {
+    setSelectedPhotoUid(uid);
+    setOpenPhotoUid(uid);
+  };
+  const closePhoto = useCallback(() => setOpenPhotoUid(null), []);
+  const lightboxPhotos: Photo[] = (detail?.photos ?? []).map((ph) => {
+    const cell = cellOfPhoto(ph);
+    return {
+      key: ph.uid,
+      url: cdnUrl('patrol', ph.image) ?? '',
+      caption: formatDateTime(ph.takenAt),
+      meta: cell ? `Grid cell ${cell}` : null,
+      note: ph.note,
+    };
+  });
+  const openIndex = lightboxPhotos.findIndex((p) => p.key === openPhotoUid);
+  const photoUids = detail?.photos.map((ph) => ph.uid);
+  const stepPhoto = (delta: number) => {
+    if (!photoUids?.length || openIndex < 0) return;
+    openPhoto(photoUids[(openIndex + delta + photoUids.length) % photoUids.length]);
   };
 
   return (
@@ -307,7 +334,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
                 track={detail.track}
                 photos={detail.photos}
                 selectedPhotoUid={selectedPhotoUid}
-                onPhotoClick={setSelectedPhotoUid}
+                onPhotoClick={openPhoto}
                 gridSites={gridSites}
               />
 
@@ -363,7 +390,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
                       return (
                         <button
                           key={ph.uid}
-                          onClick={() => setSelectedPhotoUid(ph.uid)}
+                          onClick={() => openPhoto(ph.uid)}
                           className={`overflow-hidden rounded-xl border text-left transition ${
                             selectedPhotoUid === ph.uid ? 'border-[#2F80ED] ring-1 ring-[#2F80ED]' : ''
                           }`}
@@ -396,6 +423,10 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
           )}
         </div>
       </div>
+
+      {openIndex >= 0 && (
+        <Lightbox photos={lightboxPhotos} index={openIndex} onClose={closePhoto} onStep={stepPhoto} />
+      )}
 
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <DialogContent>

@@ -824,8 +824,10 @@ impersonation exit).
   the Sites page's full screen map (owner or admin) and shown on the overview
   map too. Private by default; never serve a private one from a public
   endpoint.
-- **A patrol is recorded offline on the phone and uploaded once, whole**, from
-  the Patrols screen's upload button. The main sync does not touch patrols.
+- **A patrol is recorded offline on the phone and uploaded once, whole**, when
+  the user asks: from the tile on the home map, the Patrols screen or the
+  patrol's details. All three go through `src/patrol/usePatrolUpload.ts`. The
+  main sync does not touch patrols.
   The upload is idempotent on (project, `clientId`). On the web, contributors
   see only their own patrols.
 - The background location task is defined in `src/patrol/patrolTracking.ts` and
@@ -838,8 +840,33 @@ impersonation exit).
   and `useAppStartup` does that each time the app is opened. Fix times are
   satellite time and the patrol's start and end are phone time;
   `src/patrol/fixClock.ts` lines them up when the phone's clock is wrong.
+- **A Garmin can record the route** (`src/patrol/PatrolGarmin.tsx`, mounted above
+  the navigator so it outlives the patrol screen). The phone's GPS never stops:
+  its fixes are left out while good Garmin points arrive and count again 20 s
+  after the last one. `patrolTracking.ts` decides that on times, because Android
+  stops JavaScript timers while the screen is off. A patrol and the Garmin tile
+  on a map share the one native link, counted in `nativeTransport.ts`.
 - Patrols stay on the phone after a logout, so each one keeps the `user_id` of
   the person who recorded it, and only that person sees and uploads it.
+
+## Remeasurement reminders
+
+- **The schedule is `project.metadata.remeasurement`**: on or off, months between
+  visits, and an own frequency (or never) per site. Off by default. The old
+  `project.revision_periodicity` and `tree.next_measurement_date` columns are not
+  used by this.
+- **Nothing is stored on a tree.** Due = last visit or planting date plus the
+  frequency, worked out when read (`apps/server/src/remeasurement/`). The last
+  visit comes from `tree_record`, because `last_measurement_date` is mostly empty.
+- **Reminders scan every hour and need `REMEASUREMENT_REMINDERS=true`**, in one
+  deployment only: a copied database holds the push tokens of real phones. Each
+  person hears once about a tree becoming due, in their morning and at most once a
+  week per project. What was announced is read from their `notifications` rows with
+  category `remeasurement`, so do not hard-delete those.
+- **The phone gets due dates from `GET /mobile/remeasurement/due`** and keeps them in
+  a file (`apps/mobile/src/remeasurement/`), because it never learns about visits by
+  others. `applyDueTrees` turns them into the stored flags the map reads. A skip
+  stays on the phone.
 
 ## Site grid and water check
 

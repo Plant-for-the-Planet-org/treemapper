@@ -26,6 +26,7 @@ import Analytics from './user/analytics.json'
 import SimpleMode from './user/simpleMode.json'
 import Patrol from './user/patrol.json'
 import SiteGrid from './user/siteGrid.json'
+import Remeasurement from './user/remeasurement.json'
 import OfflineMaps from './user/offlineMaps.json'
 export default {
   ...WelcomeScreen,
@@ -56,5 +57,6 @@ export default {
   ...SimpleMode,
   ...Patrol,
   ...SiteGrid,
+  ...Remeasurement,
   ...OfflineMaps,
 };

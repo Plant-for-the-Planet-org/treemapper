@@ -1,3 +1,4 @@
+import { refreshDue } from 'src/remeasurement/dueStore'
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import React, { useMemo, useRef, useState } from 'react'
 import { Colors, Mixins, Typography } from 'src/utils/constants'
@@ -286,6 +287,8 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
         } finally {
             dispatch(updateSyncDetails(false))
             isStartingRef.current = false
+            // The visits just sent move the next due dates.
+            void refreshDue()
         }
     }
 

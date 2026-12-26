@@ -10,6 +10,8 @@ import { getNotifications, markNotificationAsRead } from 'src/api/api.fetch'
 import { Ionicons } from '@expo/vector-icons'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
+import i18next from 'src/locales/index'
+import { openReminder, reminderFromLink } from 'src/remeasurement/pushTap'
 
 type NotificationDetailRouteProp = RouteProp<RootStackParamList, 'NotificationDetail'>
 
@@ -123,6 +125,8 @@ const NotificationDetailView = () => {
     )
   }
 
+  const reminder = reminderFromLink(notification.actionUrl)
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <Header label="Notification Details" />
@@ -159,6 +163,13 @@ const NotificationDetailView = () => {
             <Text style={styles.infoLabel}>Type:</Text>
             <Text style={styles.infoValue}>{notification.type}</Text>
           </View>
+        )}
+
+        {reminder && (
+          <TouchableOpacity style={styles.actionButton} onPress={() => openReminder(reminder)}>
+            <Text style={styles.actionButtonText}>{i18next.t('label.remeasure_show_trees')}</Text>
+            <Ionicons name="arrow-forward" size={20} color={Colors.WHITE} />
+          </TouchableOpacity>
         )}
 
         {!!notification.actionUrl && !!notification.actionText && (

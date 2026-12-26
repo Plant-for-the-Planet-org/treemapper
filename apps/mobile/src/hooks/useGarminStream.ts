@@ -159,9 +159,17 @@ const blockerMessage = (reason: GarminBlocker): string => {
 interface Options {
   /** Where the user is, as [lng, lat]. Used by the development mock only. */
   origin?: [number, number] | null
+  /**
+   * Called for every new position, straight from the link. A screen does not
+   * need it (`state.point` is enough), but a patrol does: with the phone locked
+   * React may not render, and the point still has to be saved.
+   */
+  onPoint?: (point: GarminPoint) => void
+  /** Ask the device for this interval once per session, instead of its own. */
+  intervalMs?: number
 }
 
-export const useGarminStream = ({ origin }: Options = {}) => {
+export const useGarminStream = ({ origin, onPoint, intervalMs }: Options = {}) => {
   const [active, setActive] = useState(false)
   const [state, setState] = useState<GarminStreamState>(initialState)
 
@@ -185,6 +193,15 @@ export const useGarminStream = ({ origin }: Options = {}) => {
   useEffect(() => {
     originRef.current = origin
   }, [origin])
+
+  const onPointRef = useRef(onPoint)
+  useEffect(() => {
+    onPointRef.current = onPoint
+  }, [onPoint])
+
+  // The device session that was already asked for our interval. Once each, so
+  // two open sessions with different wishes do not keep overruling each other.
+  const rateAskedForRef = useRef<number | null>(null)
 
   const patch = useCallback((next: Partial<GarminStreamState>) => {
     // The ref is written here, not inside the updater: React may invoke an
@@ -235,6 +252,7 @@ export const useGarminStream = ({ origin }: Options = {}) => {
     greetedRef.current = false
     lastPointAtRef.current = null
     startedAtRef.current = null
+    rateAskedForRef.current = null
     setActive(false)
   }, [clearTimers])
 
@@ -298,12 +316,23 @@ export const useGarminStream = ({ origin }: Options = {}) => {
       // sends to answer us is a position it did not send.
       stopPinging()
 
+      if (intervalMs && rateAskedForRef.current !== point.sessionId) {
+        rateAskedForRef.current = point.sessionId
+        // The device confirms in a `ready`, which may be a while. Expect the
+        // slower pace from now on, or the stream looks broken until then.
+        intervalRef.current = intervalMs
+        transportRef.current?.send(setRate(intervalMs))
+      }
+
+      onPointRef.current?.(point)
+
       setState(prev => ({
         ...prev,
         phase: 'streaming',
         point,
         quality: point.quality,
         gpsRunning: true,
+        intervalMs: intervalRef.current,
         received: prev.received + 1,
         missed: prev.missed + Math.max(0, gap),
         sinceLastPoint: 0,
@@ -313,7 +342,7 @@ export const useGarminStream = ({ origin }: Options = {}) => {
       }))
       phaseRef.current = 'streaming'
     },
-    [stopPinging],
+    [intervalMs, stopPinging],
   )
 
   const handleEvent = useCallback(

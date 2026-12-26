@@ -9,6 +9,7 @@ import {
   setBackgroundMessageHandler,
 } from '@react-native-firebase/messaging'
 import Bugsnag from '@bugsnag/expo'
+import { reportNotifeePress } from 'src/remeasurement/pushTap'
 
 // Push runs on Firebase Cloud Messaging. The server sends to the FCM token the
 // app reports through device registration (`fcmToken` on user_device).
@@ -120,5 +121,5 @@ export const initializePushNotifications = async (): Promise<void> => {
 // background event, and Notifee warns on every one when no handler is set.
 export const registerBackgroundPushHandler = (): void => {
   setBackgroundMessageHandler(getMessaging(), async () => {})
-  notifee.onBackgroundEvent(async () => {})
+  notifee.onBackgroundEvent(async event => reportNotifeePress(event))
 }

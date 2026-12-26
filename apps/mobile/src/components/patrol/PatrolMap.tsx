@@ -21,6 +21,7 @@ interface Props {
   photos: Array<{ photo_id: string; lat: number; lon: number }>
   /** Live mode follows the user. Review mode fits the whole track once. */
   live: boolean
+  onPhotoPress?: (photoId: string) => void
 }
 
 const PHOTO_COLOR = '#2F80ED'
@@ -31,7 +32,7 @@ const PHOTO_COLOR = '#2F80ED'
  * photos and thousands of points, and native layers stay smooth where a view
  * per pin does not.
  */
-const PatrolMap = ({ points, photos, live }: Props) => {
+const PatrolMap = ({ points, photos, live, onPhotoPress }: Props) => {
   const cameraRef = useRef<CameraRef>(null)
   const fitted = useRef(false)
   // Site grid under the track, following the home map's show/hide setting.
@@ -138,7 +139,13 @@ const PatrolMap = ({ points, photos, live }: Props) => {
             style={{ lineColor: Colors.NEW_PRIMARY, lineWidth: 4, lineJoin: 'round', lineCap: 'round' }}
           />
         </GeoJSONSource>
-        <GeoJSONSource id="patrol-pins" data={pins as any}>
+        <GeoJSONSource
+          id="patrol-pins"
+          data={pins as any}
+          onPress={(e) => {
+            const photo = e.nativeEvent.features.find((f) => f.properties?.kind === 'photo')
+            if (photo) onPhotoPress?.(photo.properties?.id)
+          }}>
           <Layer
             id="patrol-pins-circle"
             type="circle"

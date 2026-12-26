@@ -136,6 +136,10 @@ export const getMobileInterventions = async (page: string) => {
   return result;
 };
 
+export const getDueTrees = async () => {
+  return fetchGetCall(getUrlMobileApi.getDueTrees, true);
+};
+
 export const getSingleIntervention = async (interventionId: string) => {
   const uri = `${getUrlMobileApi.getSingleIntervention}/${interventionId}`;
   const result = await fetchGetCall(uri, true);

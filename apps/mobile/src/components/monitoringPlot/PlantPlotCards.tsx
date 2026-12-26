@@ -7,6 +7,9 @@ import AddIcon from 'assets/images/svg/AddIcon.svg'
 import { Colors, Typography } from 'src/utils/constants'
 import DividerDot from '../common/DividerDot'
 import { PlantedPlotSpecies } from 'src/types/interface/slice.interface'
+import i18next from 'src/locales/index'
+import { isPlantDue } from 'src/remeasurement/dueTrees'
+import { useDueState } from 'src/remeasurement/dueStore'
 import { formatRelativeTimeCustom } from 'src/utils/helpers/appHelper/dataAndTimeHelper'
 interface Props {
     item: PlantedPlotSpecies
@@ -15,6 +18,7 @@ interface Props {
 
 const PlantPlotCards = (props: Props) => {
     const { handleSelection, item } = props;
+    const due = isPlantDue(useDueState(), item, Date.now())
     const plantImage = [...item.timeline].reverse().find(t => t.image)?.image ?? ''
     const handlePlantSelection = () => {
         handleSelection(item.plot_plant_id)
@@ -40,6 +44,7 @@ const PlantPlotCards = (props: Props) => {
                         <DividerDot width={20} height={20} size={20} color={Colors.DARK_TEXT_COLOR} />
                         <Text style={styles.speciesLabel}>{item.scientificName}</Text>
                     </View>
+                    {due && <Text style={styles.dueLabel}>{i18next.t('label.remeasure_due')}</Text>}
                 </View>
                 <View style={[styles.addIconWrapper, { backgroundColor: item.type === 'PLANTED' ? Colors.NEW_PRIMARY : Colors.RECRUIT_PLANT_THEME }]}>
                     <AddIcon fill={Colors.WHITE} />
@@ -108,6 +113,11 @@ const styles = StyleSheet.create({
         fontSize: Typography.FONT_SIZE_14,
         fontFamily: Typography.FONT_FAMILY_ITALIC,
         color: Colors.TEXT_COLOR
+    },
+    dueLabel: {
+        fontSize: Typography.FONT_SIZE_12,
+        fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+        color: '#C2410C'
     },
     addIconWrapper: {
         width: 25,

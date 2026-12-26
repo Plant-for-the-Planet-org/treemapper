@@ -136,6 +136,7 @@ export const getUrlApi = {
   projectApiKey: `${baseUrl}/projects`,
   // Public project page settings and preview (project-scoped)
   publicPageSettings: `${baseUrl}/projects`,
+  remeasurement: `${baseUrl}/projects`,
   publicPagePreview: `${baseUrl}/projects`,
   projectJoinDomains: `${baseUrl}/projects`,
   domainJoinMatch: `${baseUrl}/domain-join/match`,
@@ -172,6 +173,7 @@ export const patchUrlApi = {
   treematch: `${baseUrl}/treematch/projects`,
   // Public project page settings (project-scoped)
   publicPageSettings: `${baseUrl}/projects`,
+  remeasurement: `${baseUrl}/projects`,
 
 } as const;
 

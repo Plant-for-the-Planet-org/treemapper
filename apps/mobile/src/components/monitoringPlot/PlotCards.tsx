@@ -6,6 +6,8 @@ import { Colors, Typography } from 'src/utils/constants'
 import DividerDot from '../common/DividerDot'
 import { MonitoringPlot } from 'src/types/interface/slice.interface'
 import { formatRelativeTimeCustom } from 'src/utils/helpers/appHelper/dataAndTimeHelper'
+import { isPlantDue } from 'src/remeasurement/dueTrees'
+import { useDueState } from 'src/remeasurement/dueStore'
 import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import { useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
@@ -18,6 +20,9 @@ interface Props {
 
 const PlotCards = (props: Props) => {
     const { handleSelection, item } = props;
+    const dueState = useDueState()
+    const now = Date.now()
+    const dueCount = item.plot_plants.filter(plant => isPlantDue(dueState, plant, now)).length
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
 
     // A plot the server refused, or one whose payload could not be built, stays
@@ -69,6 +74,7 @@ const PlotCards = (props: Props) => {
                             <Text style={styles.plantedLabel}>{item.observations.length} obs.</Text>
                         </View>
                     )}
+                    {dueCount > 0 && <Text style={styles.dueLabel}>{i18next.t('label.remeasure_only_due', { number: dueCount })}</Text>}
                     <Text style={styles.speciesLabel}>{formatRelativeTimeCustom(item.plot_created_at)}</Text>
                 </View>
                 {item.plot_group.length > 0 && <View style={styles.plotDetailsWrapper}>
@@ -124,6 +130,11 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
         backgroundColor: "#FCF4DB"
+    },
+    dueLabel: {
+        fontSize: Typography.FONT_SIZE_12,
+        fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+        color: '#C2410C'
     },
     chipLabel: {
         fontSize: Typography.FONT_SIZE_10,

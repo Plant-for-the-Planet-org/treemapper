@@ -1,0 +1,7 @@
+{
+  "remeasure_due": "Por medir",
+  "remeasure_only_due": "Árboles por medir: {{number}}",
+  "remeasure_none_due": "Ahora no hay árboles por medir",
+  "remeasure_show_all": "Mostrar todos los árboles",
+  "remeasure_show_trees": "Mostrar árboles"
+}

@@ -155,7 +155,7 @@ const AddOptionModal = (props: Props) => {
     {
       svgIcon: <PatrolIcon width={SCALE_24} height={SCALE_24} />,
       key: 'patrol',
-      title: activePatrolId ? i18next.t('label.patrol_active_short') : i18next.t('label.patrol'),
+      title: activePatrolId ? i18next.t('label.patrol_active_short') : i18next.t('label.patrols'),
       coming_soon: false,
       onPress: handlePatrol,
       disabled: false,
@@ -215,8 +215,8 @@ const AddOptionModal = (props: Props) => {
   // Simple view keeps only the two planting flows. The flows themselves are
   // unchanged; this only hides the other ways in.
   const SIMPLE_OPTIONS = ['single_tree', 'multiple_trees']
-  // Except a patrol that is still recording or waiting to upload. This row is
-  // the only way to it, so switching to Simple view would leave it stuck.
+  // Except a patrol that is still recording or waiting to upload, so switching
+  // to Simple view does not hide it.
   const hasOpenPatrol = !!activePatrolId || waitingPatrols.length > 0
   const addOptions = isSimple
     ? allOptions.filter((option) => SIMPLE_OPTIONS.includes(option.key) || (option.key === 'patrol' && hasOpenPatrol))

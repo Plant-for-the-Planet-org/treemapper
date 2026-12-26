@@ -5,7 +5,7 @@ import { RealmSchema } from 'src/types/enum/db.enum'
 import { File } from 'expo-file-system'
 import { copyImageAndGetData, updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import { shareJSONFile } from 'src/utils/helpers/fileManagementHelper'
-import { MAX_ACCURACY_M, patrolEndTime } from './patrolTracking'
+import { freshGarminFix, MAX_ACCURACY_M, patrolEndTime } from './patrolTracking'
 
 /** Plain copies of the Realm rows, safe to hold across awaits. */
 export interface PatrolPointData { lat: number; lon: number; t: number; acc: number }
@@ -146,11 +146,13 @@ export const deletePatrol = (patrolId: string) => {
 }
 
 /**
- * Where to pin a photo: the newest track point if it is fresh, otherwise a new
- * fix. The camera can take a while, and the newest point may be 30 s old
- * because fixes arrive in batches.
+ * Where to pin a photo: a connected Garmin's position first, then the newest
+ * track point if it is fresh, otherwise a new fix. The camera can take a while,
+ * and the newest point may be 30 s old because fixes arrive in batches.
  */
 export const locateForPhoto = async (patrolId: string): Promise<{ lat: number; lon: number }> => {
+  const garmin = freshGarminFix()
+  if (garmin) return { lat: garmin.lat, lon: garmin.lon }
   const row = getRow(patrolId)
   const last = row?.points?.length ? row.points[row.points.length - 1] : null
   if (last && Date.now() - last.t < 20_000) return { lat: last.lat, lon: last.lon }
@@ -196,6 +198,11 @@ export const formatDuration = (seconds: number) => {
   const s = seconds % 60
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
 }
+
+export const formatDateTime = (ms: number) =>
+  ms
+    ? `${new Date(ms).toLocaleDateString()} ${new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+    : '-'
 
 export const formatDistance = (meters: number) =>
   meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`

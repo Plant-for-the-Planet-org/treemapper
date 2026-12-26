@@ -22,6 +22,8 @@ export type Photo = {
   url: string;
   caption: string;
   meta: string | null;
+  /** Longer text, shown in full under the photo in the lightbox. */
+  note?: string | null;
 };
 
 /** Drop photos with no filename, and label each with its kind and capture date. */
@@ -42,7 +44,7 @@ export const toPhotos = (images: PlotImage[] | undefined, captionPrefix = ''): P
 
 /* ------------------------------------------------------------------ lightbox */
 
-const Lightbox = ({
+export const Lightbox = ({
   photos, index, onClose, onStep,
 }: {
   photos: Photo[];
@@ -121,6 +123,15 @@ const Lightbox = ({
           </button>
         )}
       </div>
+
+      {photo.note && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex-none max-h-[20vh] overflow-y-auto px-4 pb-4 text-center text-sm text-white whitespace-pre-wrap"
+        >
+          {photo.note}
+        </div>
+      )}
     </div>
   );
 };

@@ -735,7 +735,7 @@ export class DevicesService {
   // FCM reported these tokens as unregistered or invalid, which means the
   // install is gone. Clearing them stops every later send from retrying a dead
   // target.
-  private async clearInvalidFcmTokens(fcmTokens: string[]) {
+  async clearInvalidFcmTokens(fcmTokens: string[]) {
     try {
       await this.drizzle.db
         .update(userDevice)

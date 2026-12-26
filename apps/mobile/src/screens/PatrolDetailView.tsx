@@ -19,6 +19,9 @@ import { useObject } from '@realm/react'
 import Header from 'src/components/common/Header'
 import PatrolMap from 'src/components/patrol/PatrolMap'
 import PatrolSyncBadge from 'src/components/patrol/PatrolSyncBadge'
+import PatrolButton from 'src/components/patrol/PatrolButton'
+import PatrolPhotoViewer from 'src/components/patrol/PatrolPhotoViewer'
+import usePatrolUpload from 'src/patrol/usePatrolUpload'
 import i18next from 'src/locales'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { RootStackParamList } from 'src/types/type/navigation.type'
@@ -26,6 +29,7 @@ import { Colors, Typography } from 'src/utils/constants'
 import {
   deletePatrol,
   durationSeconds,
+  formatDateTime,
   formatDistance,
   formatDuration,
   sharePatrolGeoJSON,
@@ -36,11 +40,6 @@ import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import useSiteGrids from 'src/hooks/useSiteGrids'
 import { findCell } from 'src/utils/helpers/siteGrid'
 
-const formatDateTime = (ms: number) =>
-  ms
-    ? `${new Date(ms).toLocaleDateString()} ${new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-    : '-'
-
 const PatrolDetailView = () => {
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
   const route = useRoute<RouteProp<RootStackParamList, 'PatrolDetail'>>()
@@ -48,12 +47,15 @@ const PatrolDetailView = () => {
   const patrol: any = useObject(RealmSchema.Patrol, patrolId)
   const [notes, setNotes] = useState<string>(patrol?.notes ?? '')
   const [editing, setEditing] = useState(false)
+  const [openPhotoId, setOpenPhotoId] = useState<string | null>(null)
+  const { uploadingIds, uploadOne } = usePatrolUpload()
+  const uploading = uploadingIds.includes(patrolId)
   const scrollRef = useRef<ScrollView>(null)
   const notesY = useRef(0)
 
   const data = useMemo(
     () => (patrol ? toPatrolData(patrol) : null),
-    [patrol, patrol?.sync_status, patrol?.photos.length],
+    [patrol, patrol?.sync_status, patrol?.sync_error, patrol?.photos.length],
   )
 
   // Above the early return: hooks must run in the same order every render.
@@ -111,7 +113,7 @@ const PatrolDetailView = () => {
 
           <View style={styles.map}>
             {data.points.length || data.photos.length ? (
-              <PatrolMap points={data.points} photos={data.photos} live={false} />
+              <PatrolMap points={data.points} photos={data.photos} live={false} onPhotoPress={setOpenPhotoId} />
             ) : (
               <Text style={styles.empty}>{i18next.t('label.patrol_too_few_points')}</Text>
             )}
@@ -166,6 +168,8 @@ const PatrolDetailView = () => {
                 placeholderTextColor={Colors.TEXT_LIGHT}
                 style={styles.input}
                 multiline
+                // What is typed now would miss the upload that is running.
+                editable={!uploading}
                 maxLength={2000}
               />
             )}
@@ -175,7 +179,12 @@ const PatrolDetailView = () => {
             <View style={styles.card}>
               <Text style={styles.label}>{i18next.t('label.patrol_photos')}</Text>
               {data.photos.map((ph) => (
-                <View key={ph.photo_id} style={styles.photoRow}>
+                <Pressable
+                  key={ph.photo_id}
+                  style={styles.photoRow}
+                  onPress={() => setOpenPhotoId(ph.photo_id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={i18next.t('label.patrol_photo_open')}>
                   {/* The stored path goes stale when iOS moves the app container on an update. */}
                   <Image source={{ uri: updateFilePath(ph.local_uri) }} style={styles.thumb} />
                   <View style={styles.flex}>
@@ -185,20 +194,39 @@ const PatrolDetailView = () => {
                       {photoCell(ph) ? ` · ${i18next.t('label.site_grid_cell')} ${photoCell(ph)}` : ''}
                     </Text>
                   </View>
-                </View>
+                </Pressable>
               ))}
             </View>
           )}
 
-          {!synced && <Text style={styles.hint}>{i18next.t('label.patrol_upload_hint')}</Text>}
+          {!synced && (
+            <>
+              <Text style={styles.hint}>{i18next.t('label.patrol_upload_hint')}</Text>
+              <PatrolButton
+                label={i18next.t(data.sync_status === 'FAILED' ? 'label.patrol_upload_retry' : 'label.patrol_upload')}
+                onPress={() => {
+                  Keyboard.dismiss()
+                  void uploadOne(patrolId)
+                }}
+                loading={uploading}
+                style={styles.upload}
+              />
+            </>
+          )}
           <Pressable style={styles.outline} onPress={share}>
             <Text style={styles.outlineText}>{i18next.t('label.patrol_share_geojson')}</Text>
           </Pressable>
-          <Pressable style={styles.link} onPress={confirmDelete}>
+          <Pressable style={[styles.link, uploading && styles.off]} onPress={confirmDelete} disabled={uploading}>
             <Text style={styles.linkText}>{i18next.t('label.patrol_delete')}</Text>
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
+      <PatrolPhotoViewer
+        photos={data.photos}
+        photoId={openPhotoId}
+        onClose={() => setOpenPhotoId(null)}
+        cellOf={photoCell}
+      />
     </SafeAreaView>
   )
 }
@@ -289,6 +317,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.WHITE,
   },
   outlineText: { fontFamily: Typography.FONT_FAMILY_BOLD, fontSize: Typography.FONT_SIZE_16, color: Colors.NEW_PRIMARY },
+  upload: { marginTop: 12 },
+  off: { opacity: 0.4 },
   link: { alignItems: 'center', paddingVertical: 16 },
   linkText: { fontFamily: Typography.FONT_FAMILY_SEMI_BOLD, fontSize: Typography.FONT_SIZE_14, color: '#B4372F' },
 })

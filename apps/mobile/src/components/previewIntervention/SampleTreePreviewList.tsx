@@ -114,14 +114,14 @@ const SampleTreePreviewList = (props: Props) => {
             {(details.is_alive && details.status === 'SYNCED') ? (
               i === tourTreeIndex ? (
                 <GuideTarget id={GUIDE_TARGETS.REMEASURE_TREE}>
-                  <TouchableOpacity style={styles.editWrapperIcon} onPress={() => {
+                  <TouchableOpacity style={[styles.editWrapperIcon, details.remeasurement_requires && styles.dueIcon]} onPress={() => {
                     remeasurement(details.tree_id)
                   }}>
                     <RemeasurementIcon width={30} height={30} fill={Colors.TEXT_COLOR} />
                   </TouchableOpacity>
                 </GuideTarget>
               ) : (
-                <TouchableOpacity style={styles.editWrapperIcon} onPress={() => {
+                <TouchableOpacity style={[styles.editWrapperIcon, details.remeasurement_requires && styles.dueIcon]} onPress={() => {
                   remeasurement(details.tree_id)
                 }}>
                   <RemeasurementIcon width={30} height={30} fill={Colors.TEXT_COLOR} />
@@ -139,6 +139,9 @@ const SampleTreePreviewList = (props: Props) => {
             <Text style={styles.valueLabel}>
               {timestampToBasicDate(details.plantation_date)}
             </Text>
+            {details.is_alive && details.remeasurement_requires && (
+              <Text style={styles.dueLabel}>{i18next.t('label.remeasure_due')}</Text>
+            )}
           </View>
           <View style={styles.imageSectionWrapper}>
             {uri !== '' && <FallbackImage uri={uri} fallbackUri={fallbackUri} style={styles.imageWrapper} />}
@@ -324,6 +327,17 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.GRAY_BACKDROP,
     marginLeft: 10,
     borderRadius: 8,
+  },
+  // The orange of a due pin on the map.
+  dueIcon: {
+    backgroundColor: '#FFE4D3',
+  },
+  dueLabel: {
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    fontSize: Typography.FONT_SIZE_14,
+    color: '#C2410C',
+    marginLeft: 20,
+    marginTop: 4,
   },
   editWrapperIcon: {
     width: 35,

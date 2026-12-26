@@ -1,0 +1,7 @@
+{
+  "remeasure_due": "To measure",
+  "remeasure_only_due": "Trees to measure: {{number}}",
+  "remeasure_none_due": "No trees to measure right now",
+  "remeasure_show_all": "Show all trees",
+  "remeasure_show_trees": "Show trees"
+}

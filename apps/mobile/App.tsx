@@ -23,6 +23,7 @@ import GuideCard from 'src/components/guide/GuideCard'
 import { setGuideRoute } from 'src/guide/guideStore'
 import AnalyticsConsentGate from 'src/components/analytics/AnalyticsConsentGate'
 import AppRatingGate from 'src/components/rating/AppRatingGate'
+import { PatrolGarminProvider } from 'src/patrol/PatrolGarmin'
 
 
 // PostHog is controlled entirely by env. There is no build-type fallback, so
@@ -99,7 +100,11 @@ export default function App() {
                           // translated and can hold live values.
                           propsToCapture: ['testID', 'ph-label'],
                         }}>
-                        <RootNavigator />
+                        {/* Above the screens, so a patrol keeps its Garmin
+                            when the user leaves the patrol screen. */}
+                        <PatrolGarminProvider>
+                          <RootNavigator />
+                        </PatrolGarminProvider>
                         {/* Needs PostHog and the rehydrated store, so it sits here. */}
                         <AnalyticsConsentGate />
                         <AppRatingGate />

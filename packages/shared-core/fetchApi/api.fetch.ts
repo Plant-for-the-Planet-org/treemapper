@@ -1711,6 +1711,24 @@ export interface PublicPageLayoutBlock {
   };
 }
 
+// How often a project's trees are measured again. Owner or admin only.
+export const getRemeasurement = async (token: string, prid: string) => {
+  return fetchGetCall(`${getUrlApi.remeasurement}/${prid}/remeasurement`, token);
+};
+
+/** `sites` holds only the ones to change: null follows the project, 0 is never. */
+export const updateRemeasurement = async (
+  token: string,
+  prid: string,
+  payload: {
+    enabled?: boolean;
+    everyMonths?: number;
+    sites?: { uid: string; everyMonths: number | null }[];
+  },
+) => {
+  return fetchPatchCall(`${patchUrlApi.remeasurement}/${prid}/remeasurement`, payload, token);
+};
+
 export const getPublicPageSettings = async (token: string, prid: string) => {
   const uri = `${getUrlApi.publicPageSettings}/${prid}/public-page/settings`;
   const result = await fetchGetCall(uri, token);
