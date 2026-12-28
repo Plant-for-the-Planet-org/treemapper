@@ -188,7 +188,7 @@ const InfoSection = ({ setFileData, updateStep, selectedProject, selectedSite }:
                     <span className="font-medium text-primary hover:text-primary/80 cursor-pointer">Click to upload</span>{' '}
                     or drag and drop
                   </div>
-                  <p className="text-xs text-muted-foreground">CSV files only (max 10MB)</p>
+                  <p className="text-xs text-muted-foreground">Excel (.xlsx) or CSV, max 10MB</p>
                 </div>
               )}
             </div>

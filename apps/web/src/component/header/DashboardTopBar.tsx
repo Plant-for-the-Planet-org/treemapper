@@ -38,7 +38,8 @@ export default function DashboardTopBar() {
   const isOverview = !subpage || subpage === 'overview'
   const isSites = subpage === 'sites'
   const isIntervention = subpage === 'intervention'
-  const canBulkUpload = projectRole !== 'contributor'
+  // Matches the server: only owners and admins may send a bulk upload.
+  const canBulkUpload = isAdminOrOwner
   const registeredActions = useRegisteredTopBarActions()
 
   const goNewIntervention = () => router.push(selectedProject ? `/project/${selectedProject.uid}/new-intervention` : '/')

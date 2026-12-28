@@ -352,7 +352,7 @@ const LocationSettings = ({ handleLocationUpdate, existingGeoJSON, loading, canE
         <GeoJSONUpload onGeoJSONChange={setGeoJSON} />
       </SectionCard>
 
-      <SaveBar onClick={handleSave} loading={isLoading || loading} disabled={!canEdit} label="Update location" savingLabel="Updating..." />
+      <SaveBar onClick={handleSave} loading={isLoading || loading} disabled={!canEdit || !geoJSON} label="Update location" savingLabel="Updating..." />
     </div>
   )
 }
@@ -1072,7 +1072,9 @@ const ProjectSettings = () => {
     if (!canDelete) { toast.error('Only the project owner can delete this project.'); return }
     const response = await deleteProject(accessToken, selectedProject.uid)
     if (response.statusCode !== 200 && response.statusCode !== 201) { toast.error(response?.message || 'Could not delete the project'); return }
-    window.location.reload()
+    // Not a reload: this URL names the project that is now gone. The server has
+    // already picked another main project, and / opens it.
+    window.location.href = '/'
   }
 
   const renderTabContent = () => {

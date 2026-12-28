@@ -26,7 +26,7 @@ export const buildPlanningPayload = (formData: FormData) => {
     payload.species = [{
       uid: species.uid,
       scientificSpeciesId: species.scientificSpeciesId || undefined,
-      scientificSpeciesUid: species.scientificSpeciesId || undefined,
+      scientificSpeciesUid: species.scientificSpeciesUid || undefined,
       speciesName: species.speciesName || species.otherSpeciesName,
       isUnknown: species.scientificSpeciesId ? false : true,
       speciesCount: 1,
@@ -38,7 +38,7 @@ export const buildPlanningPayload = (formData: FormData) => {
     payload.species = formData.species.map(species => ({
       uid: species.uid,
       scientificSpeciesId: species.scientificSpeciesId || undefined,
-      scientificSpeciesUid: species.scientificSpeciesId || undefined,
+      scientificSpeciesUid: species.scientificSpeciesUid || undefined,
       speciesName: species.speciesName || species.otherSpeciesName,
       isUnknown: species.scientificSpeciesId ? false : true,
       speciesCount: species.count,
@@ -115,7 +115,7 @@ export const buildApiPayload = (formData: FormData) => {
     payload.species = [{
       uid: species.uid,
       scientificSpeciesId: species.scientificSpeciesId || undefined,
-      scientificSpeciesUid: species.scientificSpeciesId || undefined,
+      scientificSpeciesUid: species.scientificSpeciesUid || undefined,
       speciesName: species.speciesName || species.otherSpeciesName,
       isUnknown: species.scientificSpeciesId ? false : true,
       speciesCount: 1,
@@ -132,7 +132,7 @@ export const buildApiPayload = (formData: FormData) => {
     payload.species = formData.species.map(species => ({
       uid: species.uid,
       scientificSpeciesId: species.scientificSpeciesId || undefined,
-      scientificSpeciesUid: species.scientificSpeciesId || undefined,
+      scientificSpeciesUid: species.scientificSpeciesUid || undefined,
       speciesName: species.speciesName || species.otherSpeciesName,
       isUnknown: species.scientificSpeciesId ? false : true,
       speciesCount: species.count

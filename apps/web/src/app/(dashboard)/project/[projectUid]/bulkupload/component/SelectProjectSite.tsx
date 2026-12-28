@@ -1,11 +1,12 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
+import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
 import { ArrowRight, CheckCircle, RefreshCw, AlertCircle, MapPin, Calendar } from 'lucide-react'
 import { getUserProjectSites } from '@shared-core/fetchApi/api.fetch'
 import useProjectStore from '@shared-core/store/useProjectStore'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import { RadioGroup } from '@/components/ui/radio-group'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -23,6 +24,28 @@ const statusVariant = (status: string): 'default' | 'secondary' | 'outline' => {
 
 const formatDate = (date: string | Date) =>
   new Date(date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+
+const NO_SITE = 'none'
+
+/** One choice of the site list: a radio button drawn as a card. */
+const SiteCard = ({ value, selected, name, children }: {
+  value: string; selected: boolean; name: string; children: React.ReactNode
+}) => (
+  <RadioGroupPrimitive.Item
+    value={value}
+    className={cn(
+      'flex cursor-pointer flex-col gap-2.5 rounded-xl border bg-card p-4 text-left shadow-xs outline-none transition-all',
+      'focus-visible:ring-3 focus-visible:ring-ring/50',
+      selected ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:border-foreground/20',
+    )}
+  >
+    <span className="flex items-start justify-between gap-2">
+      <span className="text-sm font-semibold text-foreground leading-snug line-clamp-2">{name}</span>
+      {selected && <CheckCircle size={14} className="text-primary flex-shrink-0 mt-0.5" />}
+    </span>
+    {children}
+  </RadioGroupPrimitive.Item>
+)
 
 const SelectProjectSite = ({ onBack, accessToken, handleFinalSelection }) => {
   const activeProject = useProjectStore((state) => state.selectedProject)
@@ -105,7 +128,7 @@ const SelectProjectSite = ({ onBack, accessToken, handleFinalSelection }) => {
       {selectedProject && (
         <div className="mb-8">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-foreground">
+            <h3 id="bulk-upload-site-label" className="text-sm font-semibold text-foreground">
               Choose a site <span className="text-xs font-normal text-muted-foreground">(optional)</span>
             </h3>
             {sitesError && (
@@ -133,43 +156,32 @@ const SelectProjectSite = ({ onBack, accessToken, handleFinalSelection }) => {
               <p className="text-xs text-amber-600/80 dark:text-amber-400 mt-1">You can proceed without selecting a site</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-              {sites.map((site) => {
-                const isSelected = selectedSite?.uid === site.uid
-                return (
-                  <Card
-                    key={site.uid}
-                    onClick={() => setSelectedSite(site)}
-                    className={cn(
-                      'cursor-pointer transition-all gap-0 py-0',
-                      isSelected
-                        ? 'border-primary ring-2 ring-primary/20'
-                        : 'hover:border-border/80',
-                    )}
-                  >
-                    <div className="p-4 flex flex-col gap-2.5 h-full">
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="text-sm font-semibold text-foreground leading-snug line-clamp-2">{site.name}</h4>
-                        {isSelected && <CheckCircle size={14} className="text-primary flex-shrink-0 mt-0.5" />}
-                      </div>
+            <RadioGroup
+              aria-labelledby="bulk-upload-site-label"
+              value={selectedSite?.uid ?? NO_SITE}
+              onValueChange={(uid) => setSelectedSite(sites.find((site) => site.uid === uid) ?? null)}
+              className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            >
+              <SiteCard value={NO_SITE} selected={!selectedSite} name="No site">
+                <span className="text-xs text-muted-foreground">Upload to the project only</span>
+              </SiteCard>
+              {sites.map((site) => (
+                <SiteCard key={site.uid} value={site.uid} selected={selectedSite?.uid === site.uid} name={site.name}>
+                  <Badge variant={statusVariant(site.status)} className="self-start capitalize">
+                    {site.status}
+                  </Badge>
 
-                      <Badge variant={statusVariant(site.status)} className="self-start capitalize">
-                        {site.status}
-                      </Badge>
+                  {site.description && (
+                    <span className="text-xs text-muted-foreground line-clamp-2">{site.description}</span>
+                  )}
 
-                      {site.description && (
-                        <p className="text-xs text-muted-foreground line-clamp-2 flex-1">{site.description}</p>
-                      )}
-
-                      <div className="flex items-center gap-1 pt-2 border-t border-border text-xs text-muted-foreground">
-                        <Calendar size={12} />
-                        Created {formatDate(site.createdAt)}
-                      </div>
-                    </div>
-                  </Card>
-                )
-              })}
-            </div>
+                  <span className="mt-auto flex items-center gap-1 pt-2 border-t border-border text-xs text-muted-foreground">
+                    <Calendar size={12} />
+                    Created {formatDate(site.createdAt)}
+                  </span>
+                </SiteCard>
+              ))}
+            </RadioGroup>
           )}
         </div>
       )}

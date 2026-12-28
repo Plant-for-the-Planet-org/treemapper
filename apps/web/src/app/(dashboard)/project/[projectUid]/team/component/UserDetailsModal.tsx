@@ -3,6 +3,7 @@ import { Calendar, Shield, User, Mail, AlertCircle, Trash2, Save, CheckCircle, K
 import { expireInvite, removeProjectMember, updateUserRole, updateMemberExtraPermissions } from '@shared-core/fetchApi/api.fetch'
 import { useToken } from '@/context/useTokenContext'
 import useProjectStore from '@shared-core/store/useProjectStore'
+import { isProjectAdmin } from '@/lib/projectAccess'
 import { toast } from 'react-toastify'
 import avatar from 'animal-avatar-generator'
 import { Modal } from '@/app/(dashboard)/project/[projectUid]/species/components/Modal'
@@ -57,6 +58,7 @@ const UserDetailsModal = ({ isOpen, onClose, user, handleRefresh, isImpersonatin
   const [permissionsSaveSuccess, setPermissionsSaveSuccess] = useState(false)
   const { accessToken } = useToken()
   const selectedProject = useProjectStore((state) => state.selectedProject)
+  const canManageTeam = isProjectAdmin(selectedProject?.userRole)
 
   useEffect(() => {
     if (user && isOpen) {
@@ -222,7 +224,7 @@ const UserDetailsModal = ({ isOpen, onClose, user, handleRefresh, isImpersonatin
           </div>
 
           {/* Role management */}
-          {user.role !== 'Owner' && user.type !== 'invitation' && (
+          {canManageTeam && user.role !== 'Owner' && user.type !== 'invitation' && (
             <div className="space-y-3">
               <div className="flex items-center gap-2">
                 <Shield size={14} className="text-muted-foreground" />
@@ -283,7 +285,7 @@ const UserDetailsModal = ({ isOpen, onClose, user, handleRefresh, isImpersonatin
           )}
 
           {/* Pending invitation */}
-          {user.role !== 'Owner' && user.type === 'invitation' && (
+          {canManageTeam && user.role !== 'Owner' && user.type === 'invitation' && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800 p-4 space-y-3">
               <div className="flex items-center gap-2">
                 <Clock size={14} className="text-amber-600" />
@@ -306,7 +308,7 @@ const UserDetailsModal = ({ isOpen, onClose, user, handleRefresh, isImpersonatin
           )}
 
           {/* Footer actions */}
-          {user.role !== 'Owner' && user.type !== 'invitation' && (
+          {canManageTeam && user.role !== 'Owner' && user.type !== 'invitation' && (
             <div className="flex justify-between items-center pt-2">
               <Button
                 variant="destructive"

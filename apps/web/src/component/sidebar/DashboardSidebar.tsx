@@ -154,7 +154,7 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
     const first = (User as any).firstName || ''
     const last = (User as any).lastName || ''
     if (first || last) return `${first} ${last}`.trim()
-    return (User as any).name || ''
+    return User.displayName || User.name || User.email || ''
   })()
 
   const userInitials = userName
@@ -234,7 +234,7 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
         // Recorded on the mobile app. Owners and admins see every patrol,
         // contributors only their own; observers have no route at all.
         ...(canWriteToProject(projectRole) ? [{ icon: Route, label: 'Patrols', id: 'patrols' }] : []),
-        { icon: Upload, label: 'Bulk Upload', id: 'bulkupload' },
+        ...(isAdminOrOwner ? [{ icon: Upload, label: 'Bulk Upload', id: 'bulkupload' }] : []),
         ...(!isContributor ? [{ icon: CheckSquare, label: 'Approvals', id: 'approvals' }] : []),
         ...(!isContributor ? [{ icon: FileText, label: 'Forms', id: 'forms' }] : []),
         // Owner and admin only: the fleet shows every member's device name,

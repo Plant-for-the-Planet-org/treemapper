@@ -155,6 +155,7 @@ export default function ProjectInviteModal() {
         }, 2000);
         return
       }
+      setLoading(false);
       if (response && response.message) {
         toast.error(String(response.message));
         return
