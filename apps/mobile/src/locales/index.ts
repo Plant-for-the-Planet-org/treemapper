@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import i18next from 'i18next'
+import i18next, { type FormatterModule } from 'i18next'
 import { getLocales } from 'expo-localization'
 import moment from 'moment/min/moment-with-locales'
 import { initReactI18next } from 'react-i18next'
@@ -44,14 +44,22 @@ function getDeviceLanguage(): string {
 
 let userLang = getDeviceLanguage()
 
-i18next.use(initReactI18next).init({
+/** Formats dates in labels like "{{date, ll}}" with moment. */
+const momentFormatter: FormatterModule = {
+  type: 'formatter',
+  init() {},
+  add() {},
+  addCached() {},
+  format(value, format) {
+    if (value instanceof Date) return moment(value).format(format)
+    return value
+  },
+}
+
+i18next.use(momentFormatter).use(initReactI18next).init({
   compatibilityJSON: 'v3',
   interpolation: {
     escapeValue: false,
-    format: function (value, format) {
-      if (value instanceof Date) return moment(value).format(format)
-      return value
-    },
   },
   lng: userLang,
   fallbackLng: 'en',
