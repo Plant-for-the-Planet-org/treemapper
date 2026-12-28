@@ -66,7 +66,7 @@ export interface AnalyticsEventProps {
 
   // ── Team ──────────────────────────────────────────────────────────────────
   /** D8: a project invitation was sent. */
-  team_invite_sent: { role: string; has_message: boolean }
+  team_invite_sent: { role: string }
   /** D9: a bulk invite link was made. */
   invite_link_created: { domain_restricted: boolean }
   /** D10: an invited person joined. `domain` is join by email domain. */

@@ -1,0 +1,10 @@
+{
+  "notifications_title": "Benachrichtigungen",
+  "notifications_mark_all_read": "Alle als gelesen markieren",
+  "notifications_failed": "Deine Nachrichten konnten nicht geladen werden",
+  "notifications_failed_note": "Prüfe deine Verbindung und versuche es noch einmal.",
+  "notifications_empty": "Noch keine Benachrichtigungen",
+  "notifications_empty_note": "Hier siehst du deine Nachrichten",
+  "notification_detail_title": "Nachricht",
+  "notification_not_found": "Diese Nachricht wurde nicht gefunden"
+}

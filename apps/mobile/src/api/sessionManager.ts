@@ -12,6 +12,7 @@ import { RealmSchema } from 'src/types/enum/db.enum'
 import auth0 from './auth0Client'
 import NetInfo from '@react-native-community/netinfo'
 import { endActivePatrolOnLogout } from 'src/patrol/patrolTracking'
+import { releasePushToken } from 'src/utils/pushNotifications'
 
 // Wipe the local data a logout should clear. Mirrors the realm hooks
 // (deleteAllSyncedIntervention / deleteAllProjects / deleteAllUserSpecies) but
@@ -48,6 +49,9 @@ export const forceLogout = async () => {
   } catch (err) {
     console.error('Auth0 clearCredentials failed', err)
   }
+  // The session is dead, so the server cannot be told that this phone signed
+  // out. Without its token no push for this person can reach it any more.
+  void releasePushToken()
   await endActivePatrolOnLogout()
   clearLocalRealmData()
   store.dispatch(resetProjectState())

@@ -25,8 +25,10 @@ export class SendDeviceNotificationDto {
   @IsIn(['normal', 'high'])
   priority?: 'normal' | 'high';
 
-  // 'fleet' = every member device with notifications on.
-  // 'selected' = only the devices named in deviceUids.
+  // 'fleet' = every active member in the app, plus a push to each of their
+  // devices with notifications on.
+  // 'selected' = the people behind the devices named in deviceUids, plus a push
+  // to those devices.
   @IsIn(['fleet', 'selected'])
   recipients: 'fleet' | 'selected';
 

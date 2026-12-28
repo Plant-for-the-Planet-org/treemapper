@@ -88,9 +88,13 @@ export class CreateDeviceDto {
   @Min(0)
   appBuild?: number;
 
+  // A language tag. Android 14 and later adds the phone's regional settings to
+  // it ("en-US-u-fw-mon-mu-celsius"). The limit was 10 characters, and going
+  // over it failed the whole registration, so such a phone got no push at all.
+  // The server keeps the language part only (mapDeviceFields).
   @IsOptional()
   @IsString()
-  @MaxLength(10)
+  @MaxLength(255)
   locale?: string;
 
   @IsOptional()

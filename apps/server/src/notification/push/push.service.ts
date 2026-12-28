@@ -1,10 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { App, cert, getApps, initializeApp, ServiceAccount } from 'firebase-admin/app';
-import { getMessaging, Messaging, MulticastMessage } from 'firebase-admin/messaging';
+import { getMessaging, Messaging, TokenMessage } from 'firebase-admin/messaging';
 
-// FCM's hard limit on tokens per multicast call. Larger fleets are split
-// across sequential calls.
+// FCM's hard limit on messages per call. Larger fleets are split across
+// sequential calls.
 const TOKEN_CHUNK_SIZE = 500;
 
 // Give up rather than hold a dashboard request open indefinitely.
@@ -49,6 +49,14 @@ export interface PushMessage {
   data?: Record<string, string>;
 }
 
+export interface PushTarget {
+  token: string;
+  // Added to the message's own data. `notificationUid` is what the app opens on
+  // a tap, and it also makes a repeated send replace the first one on the
+  // phone instead of showing twice.
+  data?: Record<string, string>;
+}
+
 export interface PushResult {
   // False when no Firebase credentials are configured. Callers should report
   // this honestly rather than treating the send as a success.
@@ -56,6 +64,7 @@ export interface PushResult {
   // Tokens FCM accepted for delivery. This is not proof of arrival: the device
   // still has to be reachable.
   accepted: number;
+  acceptedTokens: string[];
   // Tokens FCM reported as dead, usually because the app was uninstalled.
   invalidTokens: string[];
   // A stable code, never Firebase's own wording. The upstream detail goes to
@@ -86,6 +95,10 @@ class PushTimeoutError extends Error {
 // Credentials come from FIREBASE_SERVICE_ACCOUNT: the service account JSON
 // from the Firebase console, either as-is or base64-encoded (easier to paste
 // into a single-line env var). Never log its contents.
+//
+// The credentials alone send nothing: PUSH_NOTIFICATIONS must also be "true".
+// A copy of the live database holds the tokens of real phones, so a test server
+// that happens to have the key must not be able to reach them.
 @Injectable()
 export class PushService {
   private readonly logger = new Logger(PushService.name);
@@ -103,6 +116,12 @@ export class PushService {
   private initMessaging(): Messaging | null {
     const raw = this.configService.get<string>('FIREBASE_SERVICE_ACCOUNT')?.trim();
     if (!raw) {
+      return null;
+    }
+    if (this.configService.get<string>('PUSH_NOTIFICATIONS')?.trim() !== 'true') {
+      this.logger.warn(
+        'FIREBASE_SERVICE_ACCOUNT is set but PUSH_NOTIFICATIONS is not "true", so this server sends no push.',
+      );
       return null;
     }
 
@@ -132,24 +151,31 @@ export class PushService {
   }
 
   private emptyResult(configured: boolean, error: PushErrorCode | null = null): PushResult {
-    return { configured, accepted: 0, invalidTokens: [], error };
+    return { configured, accepted: 0, acceptedTokens: [], invalidTokens: [], error };
   }
 
   // Sends one push to every given FCM token. Never throws: a failed send must
   // not roll back the in-app notification rows the caller already wrote.
   async sendToTokens(tokens: string[], message: PushMessage): Promise<PushResult> {
+    return this.send(tokens.map((token) => ({ token })), message);
+  }
+
+  // The same message to every target, each with its own extra data.
+  async send(targets: PushTarget[], message: PushMessage): Promise<PushResult> {
     if (!this.messaging) {
       // Logged once per process so a dev environment without keys stays quiet.
       if (!this.warnedMissingConfig) {
         this.logger.warn(
-          'FIREBASE_SERVICE_ACCOUNT is not set. Push notifications are recorded in-app only.',
+          'Push is not set up on this server. Notifications are recorded in-app only.',
         );
         this.warnedMissingConfig = true;
       }
       return this.emptyResult(false, 'push_not_configured');
     }
 
-    const unique = [...new Set(tokens.filter(isFcmToken))];
+    const unique = [
+      ...new Map(targets.filter((t) => isFcmToken(t.token)).map((t) => [t.token, t])).values(),
+    ];
     if (unique.length === 0) {
       return this.emptyResult(true);
     }
@@ -161,6 +187,7 @@ export class PushService {
       const chunkResult = await this.sendChunk(this.messaging, chunk, message);
 
       result.accepted += chunkResult.accepted;
+      result.acceptedTokens.push(...chunkResult.acceptedTokens);
       result.invalidTokens.push(...chunkResult.invalidTokens);
       // Keep the first error so the caller has something specific to surface.
       if (chunkResult.error && !result.error) {
@@ -171,21 +198,23 @@ export class PushService {
     return result;
   }
 
-  private buildMessage(tokens: string[], message: PushMessage): MulticastMessage {
+  private buildMessage(target: PushTarget, message: PushMessage): TokenMessage {
     const isHigh = message.priority === 'high';
+    const data = { ...message.data, ...target.data };
+    const uid = data.notificationUid;
     return {
-      tokens,
+      token: target.token,
       notification: { title: message.title, body: message.message },
-      ...(message.data ? { data: message.data } : {}),
+      data,
       android: {
         // 'high' wakes a dozing phone; 'normal' may wait for its next window.
         priority: isHigh ? 'high' : 'normal',
-        notification: { channelId: ANDROID_CHANNEL_ID },
+        notification: { channelId: ANDROID_CHANNEL_ID, ...(uid ? { tag: uid } : {}) },
       },
       apns: {
         // Always 10: Apple only delays priority 5, it does not make an alert
         // less intrusive. iOS urgency is set through the interruption level.
-        headers: { 'apns-priority': '10' },
+        headers: { 'apns-priority': '10', ...(uid ? { 'apns-collapse-id': uid } : {}) },
         payload: {
           aps: {
             sound: 'default',
@@ -198,7 +227,7 @@ export class PushService {
 
   private async sendChunk(
     messaging: Messaging,
-    tokens: string[],
+    targets: PushTarget[],
     message: PushMessage,
   ): Promise<PushResult> {
     let timer: NodeJS.Timeout | undefined;
@@ -207,18 +236,22 @@ export class PushService {
         timer = setTimeout(() => reject(new PushTimeoutError()), REQUEST_TIMEOUT_MS);
       });
       const response = await Promise.race([
-        messaging.sendEachForMulticast(this.buildMessage(tokens, message)),
+        messaging.sendEach(targets.map((target) => this.buildMessage(target, message))),
         timeout,
       ]);
 
+      const acceptedTokens: string[] = [];
       const invalidTokens: string[] = [];
       const otherErrors = new Map<string, number>();
 
       response.responses.forEach((r, index) => {
-        if (r.success) return;
+        if (r.success) {
+          acceptedTokens.push(targets[index].token);
+          return;
+        }
         const code = r.error?.code || 'unknown';
         if (DEAD_TOKEN_CODES.has(code)) {
-          invalidTokens.push(tokens[index]);
+          invalidTokens.push(targets[index].token);
         } else {
           otherErrors.set(code, (otherErrors.get(code) ?? 0) + 1);
         }
@@ -231,7 +264,8 @@ export class PushService {
 
       return {
         configured: true,
-        accepted: response.successCount,
+        accepted: acceptedTokens.length,
+        acceptedTokens,
         invalidTokens,
         // A dead token is routine cleanup, not a failed send. Only report an
         // error when something else went wrong.

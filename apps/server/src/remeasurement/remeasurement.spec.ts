@@ -2,7 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { applyChanges, projectSchedule, resolveSettings, siteSchedules } from './remeasurement-schedule';
 import { RemeasurementSettingsDto } from './remeasurement.dto';
-import { buildReminder, DueSite, localHour, mayRemind } from './reminder';
+import { buildReminder, DueSite, localHour, mayRemind, withOpened } from './reminder';
 
 const DAY = 24 * 60 * 60 * 1000;
 const T1 = new Date('2026-01-01T00:00:00.000Z');
@@ -84,6 +84,12 @@ describe('what', () => {
   it('says nothing when every due tree was announced before', () => {
     expect(buildReminder('en', 'P', [site(40, 0)])).toBeNull();
     expect(buildReminder('en', 'P', [])).toBeNull();
+  });
+  it('announces old due trees on a site the person was given since', () => {
+    const sites = [site(40, 0), site(5, 0, 'South'), site(2, 0, null)];
+    expect(buildReminder('en', 'P', withOpened(sites, undefined))).toBeNull();
+    expect(withOpened(sites, new Set(['South'])).map((s) => s.fresh)).toEqual([0, 5, 0]);
+    expect(withOpened(sites, 'all').map((s) => s.fresh)).toEqual([40, 5, 2]);
   });
   it('counts all due trees, and names the site when there is one', () => {
     expect(buildReminder('en-US', 'P', [site(1200, 3)])!.message).toBe('1,200 trees are due in North (P).');

@@ -1,0 +1,10 @@
+{
+  "notifications_title": "Notifications",
+  "notifications_mark_all_read": "Tout marquer comme lu",
+  "notifications_failed": "Impossible de charger vos messages",
+  "notifications_failed_note": "Vérifiez votre connexion et réessayez.",
+  "notifications_empty": "Aucune notification pour le moment",
+  "notifications_empty_note": "Vous verrez vos messages ici",
+  "notification_detail_title": "Message",
+  "notification_not_found": "Ce message est introuvable"
+}

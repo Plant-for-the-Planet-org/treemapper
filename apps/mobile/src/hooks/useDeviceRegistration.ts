@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { useSelector } from 'react-redux';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -11,7 +11,7 @@ import Bugsnag from '@bugsnag/expo';
 import { registerUserDevice } from '../api/api.fetch';
 import { DeviceRegistrationParams } from '../types/type/device.type';
 import { collectDeviceTelemetry } from '../utils/helpers/deviceTelemetry';
-import { RootState } from 'src/store';
+import store, { RootState } from 'src/store';
 import {
   getPushToken,
   hasPushPermission,
@@ -32,6 +32,26 @@ const getOrCreateDeviceId = async (): Promise<string> => {
 const getPushData = async (): Promise<{ fcmToken: string | null; hasPermission: boolean }> => {
   const [fcmToken, hasPermission] = await Promise.all([getPushToken(), hasPushPermission()]);
   return { fcmToken, hasPermission };
+};
+
+// True while a logout runs. The logout opens a browser, and coming back from it
+// counts as opening the app, which used to register the phone as active again
+// for the person who was just leaving.
+let signingOut = false;
+let registering: Promise<boolean> | null = null;
+
+const settled = (work: Promise<unknown>, ms: number) =>
+  Promise.race([work.catch(() => undefined), new Promise(resolve => setTimeout(resolve, ms))]);
+
+export const beginSignOut = async (): Promise<void> => {
+  signingOut = true;
+  // One already on its way must not arrive after the device was signed out.
+  if (registering) await settled(registering, 5000);
+};
+
+// Call when the logout is over, however it ended.
+export const endSignOut = (): void => {
+  signingOut = false;
 };
 
 // Marks this device inactive so the dashboard stops treating a signed-out
@@ -75,57 +95,60 @@ const getAppBuild = (): number | undefined => {
   return Number.isFinite(parsed) ? parsed : undefined;
 };
 
+const mayRegister = () => !signingOut && store.getState().appState.isLoggedIn;
+
+const sendRegistration = async (): Promise<boolean> => {
+  try {
+    // No internet: skip silently. The next app-open will retry.
+    const net = await NetInfo.fetch();
+    if (!net.isConnected) {
+      return false;
+    }
+
+    const deviceId = await getOrCreateDeviceId();
+    const { fcmToken, hasPermission } = await getPushData();
+
+    const params: DeviceRegistrationParams = {
+      deviceId,
+      fcmToken: fcmToken || undefined,
+      deviceOs: Device.osName || undefined,
+      deviceName: Device.deviceName || undefined,
+      deviceModel: Device.modelName || undefined,
+      osVersion: Device.osVersion || undefined,
+      appVersion: Application.nativeApplicationVersion || undefined,
+      appBuild: getAppBuild(),
+      locale: Localization.getLocales()[0]?.languageTag || undefined,
+      timezone: Localization.getCalendars()[0]?.timeZone || undefined,
+      notificationPermission: hasPermission,
+      isActive: true,
+      ...collectDeviceTelemetry(net, store.getState().appState.lastSyncDate),
+    };
+
+    // Asked again, because all of the above takes a moment.
+    if (!mayRegister()) {
+      return false;
+    }
+    const { success } = await registerUserDevice(params);
+    return success;
+  } catch (error) {
+    // Silent for the user; reported for us.
+    Bugsnag.notify(error as Error);
+    return false;
+  }
+};
+
+// Calls that come close together (login and foreground) share one request. Also
+// used after a logout that did not go through.
+export const registerDevice = (): Promise<boolean> => {
+  if (!mayRegister()) return Promise.resolve(false);
+  registering ??= sendRegistration().finally(() => {
+    registering = null;
+  });
+  return registering;
+};
+
 const useDeviceRegistration = () => {
   const isLoggedIn = useSelector((state: RootState) => state.appState.isLoggedIn);
-  const lastSyncDate = useSelector((state: RootState) => state.appState.lastSyncDate);
-  // Prevents overlapping calls when login and foreground events fire close together.
-  const inFlightRef = useRef(false);
-  // Read inside the callback so registerDevice keeps a stable identity and the
-  // AppState listener is not torn down and rebuilt on every sync.
-  const lastSyncDateRef = useRef(lastSyncDate);
-  lastSyncDateRef.current = lastSyncDate;
-
-  const registerDevice = useCallback(async (): Promise<boolean> => {
-    if (inFlightRef.current) {
-      return false;
-    }
-    inFlightRef.current = true;
-    try {
-      // No internet: skip silently. The next app-open will retry.
-      const net = await NetInfo.fetch();
-      if (!net.isConnected) {
-        return false;
-      }
-
-      const deviceId = await getOrCreateDeviceId();
-      const { fcmToken, hasPermission } = await getPushData();
-
-      const params: DeviceRegistrationParams = {
-        deviceId,
-        fcmToken: fcmToken || undefined,
-        deviceOs: Device.osName || undefined,
-        deviceName: Device.deviceName || undefined,
-        deviceModel: Device.modelName || undefined,
-        osVersion: Device.osVersion || undefined,
-        appVersion: Application.nativeApplicationVersion || undefined,
-        appBuild: getAppBuild(),
-        locale: Localization.getLocales()[0]?.languageTag || undefined,
-        timezone: Localization.getCalendars()[0]?.timeZone || undefined,
-        notificationPermission: hasPermission,
-        isActive: true,
-        ...collectDeviceTelemetry(net, lastSyncDateRef.current),
-      };
-
-      const { success } = await registerUserDevice(params);
-      return success;
-    } catch (error) {
-      // Silent for the user; reported for us.
-      Bugsnag.notify(error as Error);
-      return false;
-    } finally {
-      inFlightRef.current = false;
-    }
-  }, []);
 
   // Run once after login (and on a cold start while already logged in), then
   // again every time the app returns to the foreground. The internet check
@@ -145,7 +168,9 @@ const useDeviceRegistration = () => {
 
     // FCM can rotate the token while the app is open. Without this the server
     // would keep sending to the old one until the next foreground.
-    const unsubscribeTokenRefresh = subscribeToPushTokenRefresh(() => {
+    // After a request already on its way, which may carry the old token.
+    const unsubscribeTokenRefresh = subscribeToPushTokenRefresh(async () => {
+      await registering;
       registerDevice();
     });
 
@@ -153,9 +178,7 @@ const useDeviceRegistration = () => {
       subscription.remove();
       unsubscribeTokenRefresh();
     };
-  }, [isLoggedIn, registerDevice]);
-
-  return { registerDevice };
+  }, [isLoggedIn]);
 };
 
 export default useDeviceRegistration;

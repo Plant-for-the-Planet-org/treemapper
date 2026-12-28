@@ -1,14 +1,14 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, eq, inArray, max, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, max, sql } from 'drizzle-orm';
 import { canAccessSite } from '../common/site-access';
 import { DrizzleService } from '../database/drizzle.service';
-import { notifications, project } from '../database/schema';
+import { auditLog, notifications, project } from '../database/schema';
 import { DevicesService } from '../devices/devices.service';
 import { PushService } from '../notification/push/push.service';
 import { generateUid } from '../util/uidGenerator';
 import { resolveSettings } from './remeasurement-schedule';
-import { DueSite, buildReminder, mayRemind } from './reminder';
+import { DueSite, Opened, buildReminder, mayRemind, withOpened } from './reminder';
 import { Recipient, RemeasurementService, remindingProjects } from './remeasurement.service';
 
 const CATEGORY = 'remeasurement';
@@ -112,11 +112,49 @@ export class RemeasurementRemindersService implements OnModuleInit, OnModuleDest
     return new Map(rows.map((r) => [r.userId, r.at]));
   }
 
+  /**
+   * What each member got access to since their last reminder. There is no date
+   * for it on the membership, so it comes from the audit log.
+   */
+  private async openedSince(people: Recipient[], last: Map<number, Date | null>): Promise<Map<number, Opened>> {
+    // Only a member limited to some sites can have been given more of them.
+    const limited = people.filter((p) => last.get(p.userId) && p.siteAccess !== 'all_sites');
+    const opened = new Map<number, Opened>();
+    if (limited.length === 0) return opened;
+    const memberById = new Map(limited.map((p) => [p.memberId, p]));
+    const since = new Date(Math.min(...limited.map((p) => last.get(p.userId)!.getTime())));
+    const changes = await this.drizzle.db
+      .select({ memberId: auditLog.entityId, action: auditLog.action, values: auditLog.newValues, at: auditLog.occurredAt })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entityType, 'project_member'),
+          inArray(auditLog.entityId, [...memberById.keys()]),
+          inArray(auditLog.action, ['permission_change', 'role_change']),
+          gt(auditLog.occurredAt, since),
+        ),
+      );
+    for (const change of changes) {
+      const person = memberById.get(change.memberId)!;
+      if (change.at <= last.get(person.userId)!) continue;
+      const values = (change.values ?? {}) as Record<string, unknown>;
+      if (change.action === 'role_change' && values.role === 'admin') {
+        opened.set(person.userId, 'all');
+      } else if (values.grantedTo && typeof values.siteUid === 'string' && opened.get(person.userId) !== 'all') {
+        const sites = (opened.get(person.userId) as Set<string> | undefined) ?? new Set<string>();
+        opened.set(person.userId, sites.add(values.siteUid));
+      }
+    }
+    return opened;
+  }
+
   private async remindProject(row: DueProject, now: Date): Promise<number> {
     const people = (await this.remeasurement.recipients(row.id)).filter((p) => p.phone);
     if (people.length === 0) return 0;
     const last = await this.lastReminders(this.drizzle.db, row.id, people.map((p) => p.userId));
     const ready = people.filter((p) => mayRemind(now, p.phone!.timezone, last.get(p.userId) ?? null));
+
+    const opened = await this.openedSince(ready, last);
 
     const settings = resolveSettings(row.metadata);
     // Most people of a project were last reminded at the same moment.
@@ -128,7 +166,10 @@ export class RemeasurementRemindersService implements OnModuleInit, OnModuleDest
       if (!counted.has(key)) {
         counted.set(key, await this.remeasurement.dueBySite(row.id, settings, now, announcedUntil));
       }
-      const sites = counted.get(key)!.filter((s) => canAccessSite(person, s.siteUid, 'write'));
+      const sites = withOpened(
+        counted.get(key)!.filter((s) => canAccessSite(person, s.siteUid, 'write')),
+        opened.get(person.userId),
+      );
       const reminder = buildReminder(person.phone!.locale, row.name, sites);
       if (reminder && (await this.send(row, person, reminder, now))) sent++;
     }
@@ -168,15 +209,24 @@ export class RemeasurementRemindersService implements OnModuleInit, OnModuleDest
     });
     if (!saved || person.phone!.tokens.length === 0) return saved;
 
+    await this.pushReminder(row, person, { ...reminder, uid }, now);
+    return true;
+  }
+
+  private async pushReminder(
+    row: DueProject,
+    person: Recipient,
+    reminder: { uid: string; title: string; message: string; target: 'map' | 'plots' },
+    now: Date,
+  ): Promise<void> {
     const push = await this.push.sendToTokens(person.phone!.tokens, {
       title: reminder.title,
       message: reminder.message,
-      data: { category: CATEGORY, projectUid: row.uid, target: reminder.target, notificationUid: uid },
+      data: { category: CATEGORY, projectUid: row.uid, target: reminder.target, notificationUid: reminder.uid },
     });
     if (push.accepted > 0) {
-      await this.drizzle.db.update(notifications).set({ deliveredAt: now }).where(eq(notifications.uid, uid));
+      await this.drizzle.db.update(notifications).set({ deliveredAt: now }).where(eq(notifications.uid, reminder.uid));
     }
     if (push.invalidTokens.length > 0) await this.devices.clearInvalidFcmTokens(push.invalidTokens);
-    return true;
   }
 }

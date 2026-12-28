@@ -7,7 +7,8 @@ import useProjectManagement from './realm/useProjectManagement'
 import useManageScientificSpecies from './realm/useManageScientificSpecies'
 import Bugsnag from '@bugsnag/expo'
 import useLogManagement from './realm/useLogManagement'
-import { deactivateCurrentDevice } from './useDeviceRegistration'
+import { beginSignOut, deactivateCurrentDevice, endSignOut, registerDevice } from './useDeviceRegistration'
+import { releasePushToken } from 'src/utils/pushNotifications'
 
 
 const useAuthentication = () => {
@@ -29,8 +30,10 @@ const useAuthentication = () => {
       // Tell the server this device is signing out before the session goes
       // away, otherwise the access token is gone and the call cannot be made.
       // Never rejects, so it cannot block the logout.
-      deactivateCurrentDevice()
+      beginSignOut()
+        .then(() => deactivateCurrentDevice())
         .then(() => clearSession())
+        .then(() => releasePushToken())
         // .then(() => clearCredentials())
         .then(async () => {
           await endActivePatrolOnLogout()
@@ -55,6 +58,13 @@ const useAuthentication = () => {
             logStack: JSON.stringify(error)
           })
           reject(new Error(JSON.stringify(error)))
+          return true
+        })
+        .then(failed => {
+          endSignOut()
+          // Still signed in, for one after closing the sign-out browser: this
+          // phone was marked as signed out above, so take that back.
+          if (failed) void registerDevice()
         })
     })
   }

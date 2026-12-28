@@ -3,6 +3,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, Transporter } from 'nodemailer';
+import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as handlebars from 'handlebars';
@@ -39,7 +40,13 @@ export class EmailService {
     // or with SSL: smtps://user:password@host:port
     const smtpUrl = this.configService.get<string>('SMTP_URL');
     if (smtpUrl) {
-      this.transporter = createTransport(smtpUrl);
+      // The library's own limits run to 10 minutes, and an invite waits for this.
+      this.transporter = createTransport({
+        url: smtpUrl,
+        connectionTimeout: 15_000,
+        greetingTimeout: 15_000,
+        socketTimeout: 30_000,
+      } as SMTPTransport.Options);
     }
   }
 
@@ -53,7 +60,6 @@ export class EmailService {
     token,
     expiresAt,
     role,
-    message,
   }: {
     email: string;
     projectName: string;
@@ -61,9 +67,13 @@ export class EmailService {
     token: string;
     expiresAt: Date;
     role: string;
-    message?: string;
   }): Promise<boolean> {
-    const inviteUrl = `${this.frontendUrl}?project-invite=${token}`;
+    // Without the site's address the button would lead nowhere.
+    if (!/^https?:\/\//i.test(this.frontendUrl.trim())) {
+      this.logger.error('DASHBOARD_URL is not set, so no invite email was sent');
+      return false;
+    }
+    const inviteUrl = `${this.frontendUrl.trim()}?project-invite=${token}`;
     const expiryDate = new Date(expiresAt).toLocaleDateString('en-GB', {
       day: 'numeric',
       month: 'long',
@@ -83,7 +93,6 @@ export class EmailService {
         inviteUrl,
         expiryDate,
         role: this.formatRoleName(role),
-        message: message?.trim(),
       },
     });
   }
@@ -279,7 +288,9 @@ export class EmailService {
       this.logger.log(`Email sent successfully to ${maskEmail(to)}`);
       return true;
     } catch (error) {
-      this.logger.error(`Failed to send email to ${maskEmail(to)}`, error.stack);
+      // Mail servers repeat the full address in their answer.
+      const reason = String(error?.message ?? error).replace(/[^\s<>"'(:,;]+@[^\s<>"'),:;]+/g, maskEmail);
+      this.logger.error(`Failed to send email to ${maskEmail(to)}: ${error?.code ?? ''} ${reason}`);
       return false;
     }
   }

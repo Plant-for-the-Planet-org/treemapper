@@ -28,6 +28,7 @@ import SendNotificationDialog, { type ComposePrefill } from './SendNotificationD
 const BRAND = '#007A49'
 
 const EMPTY_STATS: FleetStats = {
+  members: 0,
   total: 0, online: 0, notificationsEnabled: 0, inactive: 0,
   ios: 0, android: 0, needsUpdate: 0, pendingSync: 0,
   draftsPending: 0, fixRequired: 0,
@@ -200,7 +201,7 @@ const DeviceManagement = () => {
           <Button
             size="sm"
             onClick={() => openCompose({ target: 'fleet' })}
-            disabled={loading || stats.notificationsEnabled === 0}
+            disabled={loading || stats.members === 0}
             className="bg-[#007A49] hover:bg-green-700 text-white"
           >
             <Send size={14} className="mr-1.5" />
@@ -414,7 +415,8 @@ const DeviceManagement = () => {
         open={notifyOpen}
         onOpenChange={setNotifyOpen}
         prefill={prefill}
-        fleetCount={stats.notificationsEnabled}
+        memberCount={stats.members}
+        reachableCount={stats.notificationsEnabled}
         onSent={loadFleet}
       />
     </div>

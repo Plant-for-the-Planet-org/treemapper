@@ -1,0 +1,10 @@
+{
+  "notifications_title": "Fampandrenesana",
+  "notifications_mark_all_read": "Mariho ho voavaky ny rehetra",
+  "notifications_failed": "Tsy azo nalaina ny hafatrao",
+  "notifications_failed_note": "Jereo ny fifandraisanao dia andramo indray.",
+  "notifications_empty": "Mbola tsy misy fampandrenesana",
+  "notifications_empty_note": "Ho hitanao eto ny hafatrao",
+  "notification_detail_title": "Hafatra",
+  "notification_not_found": "Tsy hita io hafatra io"
+}

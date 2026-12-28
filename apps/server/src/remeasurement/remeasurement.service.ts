@@ -23,6 +23,7 @@ const DEVICE_ACTIVE_DAYS = 60;
 const PHONE_HORIZON_DAYS = 90;
 
 export interface Recipient extends SiteAccessMembership {
+  memberId: number;
   userId: number;
   /** From the phone used last. Null when the person has no phone in use. */
   phone: { locale: string | null; timezone: string | null; tokens: string[] } | null;
@@ -61,7 +62,8 @@ export class RemeasurementService {
    * The last visit comes from `tree_record`, because `last_measurement_date`
    * is empty on most trees that were measured. A planting record is no visit:
    * its date is often the day of the upload. Trees someone still has to
-   * approve, and trees that are only planned, are left out.
+   * approve, and trees that are only planned, are left out. Approved late, a
+   * tree counts as newly due from the approval on.
    */
   private trees(projectId: number, settings: RemeasurementSettings): SQL {
     const own = JSON.stringify(siteSchedules(settings));
@@ -69,7 +71,10 @@ export class RemeasurementService {
     return sql`
       SELECT ${tree.uid} AS tree_uid, ${tree.treeType} AS tree_type, ${intervention.uid} AS intervention_uid,
              ${site.uid} AS site_uid, ${site.name} AS site_name, due.at AS due_at,
-             GREATEST(due.at, ${tree.createdAt}, schedule.since) AS became_due_at
+             GREATEST(
+               due.at, ${tree.createdAt}, schedule.since,
+               CASE WHEN ${intervention.reviewStatus} = 'approved' THEN ${intervention.approvedAt} END
+             ) AS became_due_at
       FROM ${intervention}
       JOIN ${tree} ON ${tree.interventionId} = ${intervention.id}
         AND ${tree.deletedAt} IS NULL AND ${tree.status} NOT IN ('dead', 'removed')
@@ -123,6 +128,7 @@ export class RemeasurementService {
   async recipients(projectId: number): Promise<Recipient[]> {
     const members = await this.drizzle.db
       .select({
+        memberId: projectMember.id,
         userId: projectMember.userId,
         role: projectMember.projectRole,
         siteAccess: projectMember.siteAccess,

@@ -23,6 +23,7 @@ import Plots from './monitoringPlots/plots.json'
 import Other from './user/other.json'
 import SimpleMode from './user/simpleMode.json'
 import SiteGrid from './user/siteGrid.json'
+import Notifications from './user/notifications.json'
 import Remeasurement from './user/remeasurement.json'
 import OfflineMaps from './user/offlineMaps.json'
 export default {
@@ -51,6 +52,7 @@ export default {
   ...Other,
   ...SimpleMode,
   ...SiteGrid,
+  ...Notifications,
   ...Remeasurement,
   ...OfflineMaps,
 };

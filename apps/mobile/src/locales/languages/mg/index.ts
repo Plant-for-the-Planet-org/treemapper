@@ -21,6 +21,7 @@ import Intervention from './user/intervention.json'
 import CommonStrings from './user/commonData.json'
 import Plots from './monitoringPlots/plots.json'
 import Other from './user/other.json'
+import Notifications from './user/notifications.json'
 import Remeasurement from './user/remeasurement.json'
 export default {
   ...WelcomeScreen,
@@ -46,5 +47,6 @@ export default {
   ...CommonStrings,
   ...Plots,
   ...Other,
+  ...Notifications,
   ...Remeasurement,
 };

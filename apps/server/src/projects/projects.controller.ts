@@ -72,7 +72,6 @@ export class ProjectsController {
       inviteDto.role,
       membership,
       currentUser,
-      inviteDto.message,
     );
   }
 

@@ -1,4 +1,5 @@
 import type { LngLatBounds } from '@maplibre/maplibre-react-native'
+import type { AppNotification } from './notification.type'
 import { AFTER_CAPTURE, FORM_TYPE, INTERVENTION_TYPE } from './app.type'
 
 export type BottomTabParamList = {
@@ -111,6 +112,8 @@ type PlannedTreeLocationView = {
 
 type NotificationDetailView = {
   notificationUid: string
+  /** What the opener already knows. From a push this is only the text. */
+  known?: Partial<AppNotification>
 }
 
 type SpeciesInfoView = {

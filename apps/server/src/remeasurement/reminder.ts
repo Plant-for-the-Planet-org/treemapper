@@ -70,6 +70,20 @@ export interface DueSite {
 }
 
 /**
+ * What one member got access to since their last reminder: some sites, or
+ * everything. Trees there can have become due long before, so by date alone
+ * they would never count as new for this person.
+ */
+export type Opened = Set<string> | 'all';
+
+export function withOpened(sites: DueSite[], opened: Opened | undefined): DueSite[] {
+  if (!opened) return sites;
+  return sites.map((s) =>
+    opened === 'all' || (s.siteUid !== null && opened.has(s.siteUid)) ? { ...s, fresh: s.due } : s,
+  );
+}
+
+/**
  * The reminder for one person, or null when there is nothing new to say. The
  * number is every due tree, not only the new ones, so it matches the map.
  */

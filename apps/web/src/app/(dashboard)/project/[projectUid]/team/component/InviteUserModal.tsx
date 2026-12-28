@@ -7,13 +7,11 @@ import { Modal } from '@/app/(dashboard)/project/[projectUid]/species/components
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { track } from '@/lib/analytics/client'
 
 const InviteUserModal = ({ isOpen, onClose, token, handleRefresh }) => {
   const [email, setEmail] = useState('')
-  const [message, setMessage] = useState('')
   const [role, setRole] = useState('contributor')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -25,7 +23,6 @@ const InviteUserModal = ({ isOpen, onClose, token, handleRefresh }) => {
     const newErrors: Record<string, string> = {}
     if (!email) newErrors.email = 'Email is required'
     else if (!/\S+@\S+\.\S+/.test(email)) newErrors.email = 'Email address is invalid'
-    if (message && message.length > 300) newErrors.message = 'Message must be 300 characters or less'
     setErrors(newErrors)
     return Object.keys(newErrors).length === 0
   }
@@ -34,15 +31,14 @@ const InviteUserModal = ({ isOpen, onClose, token, handleRefresh }) => {
     e.preventDefault()
     if (!validateForm()) return
     setIsSubmitting(true)
-    const response = await createProjectInvite(token, selectedProject?.uid || '', { email, message, role })
+    const response = await createProjectInvite(token, selectedProject?.uid || '', { email, role })
     setIsSubmitting(false)
     if (response.statusCode === 200 || response.statusCode === 201) {
-      track('team_invite_sent', { role, has_message: message.trim() !== '' })
+      track('team_invite_sent', { role })
       setIsSuccess(true)
       setTimeout(() => {
         setIsSuccess(false)
         setEmail('')
-        setMessage('')
         setRole('contributor')
         onClose()
         handleRefresh()
@@ -102,21 +98,6 @@ const InviteUserModal = ({ isOpen, onClose, token, handleRefresh }) => {
                 <SelectItem value="observer">Observer</SelectItem>
               </SelectContent>
             </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="invite-message">Message (optional)</Label>
-            <Textarea
-              id="invite-message"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              rows={4}
-              placeholder="Add a personal message..."
-              className={errors.message ? 'border-destructive' : ''}
-            />
-            <p className="text-xs text-muted-foreground text-right">
-              {errors.message ? <span className="text-destructive">{errors.message}</span> : `${message.length}/300`}
-            </p>
           </div>
 
           <div className="flex justify-end gap-2">

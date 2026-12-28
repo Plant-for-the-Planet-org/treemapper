@@ -21,6 +21,7 @@ import SyncIntervention from '../intervention/SyncIntervention'
 import { Colors } from 'src/utils/constants'
 import { SCALE_24 } from 'src/utils/constants/spacing'
 import SpeciesSync from '../common/SpeciesSync'
+import UnreadBadge from '../notifications/UnreadBadge'
 import NetInfo from "@react-native-community/netinfo";
 import { getMobileUserDetails } from '../../api/api.fetch'
 import { updateUserDetails } from '../../store/slice/userStateSlice'
@@ -316,6 +317,7 @@ const HomeHeader = (props: Props) => {
     <View style={styles.container}>
       <Pressable style={[styles.iconWrapper, styles.hamburger]} onPress={openHomeDrawer}>
         <HamburgerIcon onPress={openHomeDrawer} width={SCALE_24} height={SCALE_24} />
+        <UnreadBadge />
       </Pressable>
       <View style={{ alignItems: 'flex-start', gap: 5 }}>
         <SpeciesSync />

@@ -4,6 +4,8 @@ import Header from 'src/components/common/Header'
 import SideBarList from 'src/components/sidebar/SideBarList'
 import SidebarHeader from 'src/components/sidebar/SidebarHeader'
 import SideBarFooter from 'src/components/sidebar/SideBarFooter'
+import UnreadBadge from 'src/components/notifications/UnreadBadge'
+import i18next from 'src/locales/index'
 import { useSelector } from 'react-redux'
 import { RootState } from 'src/store'
 import { Colors, Typography } from 'src/utils/constants'
@@ -28,10 +30,14 @@ const HomeSideDrawer = () => {
       <TouchableOpacity
         style={styles.notificationButton}
         onPress={handleNotificationPress}
+        hitSlop={12}
+        accessibilityRole="button"
+        accessibilityLabel={i18next.t('label.notifications_title')}
       >
         <View style={styles.notificationIconWrapper}>
           <Ionicons name={'notifications'} size={16} color="#fff" style={{ paddingTop: 2 }} />
         </View>
+        <UnreadBadge />
       </TouchableOpacity>
     </>
 

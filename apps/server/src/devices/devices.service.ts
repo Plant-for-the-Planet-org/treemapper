@@ -57,6 +57,8 @@ const activeSince = (): Date =>
 const LATEST_BUILD_CACHE_KEY = 'devices:latest-app-build';
 const LATEST_BUILD_CACHE_TTL_MS = 5 * 60 * 1000;
 
+const ROWS_PER_INSERT = 1000;
+
 interface ProjectMemberRow {
   userId: number;
   role: string;
@@ -90,11 +92,13 @@ export class DevicesService {
         role: projectMember.projectRole,
       })
       .from(projectMember)
+      .innerJoin(user, eq(user.id, projectMember.userId))
       .where(
         and(
           eq(projectMember.projectId, projectId),
           eq(projectMember.status, 'active'),
           isNull(projectMember.deletedAt),
+          isNull(user.deletedAt),
         ),
       );
     return rows.map((r) => ({ userId: r.userId, role: r.role }));
@@ -158,6 +162,7 @@ export class DevicesService {
 
   private emptyStats(): ProjectDeviceStats {
     return {
+      members: 0,
       total: 0,
       online: 0,
       notificationsEnabled: 0,
@@ -358,6 +363,7 @@ export class DevicesService {
     });
 
     const stats: ProjectDeviceStats = {
+      members: members.length,
       total: devices.length,
       online: devices.filter((d) => d.online).length,
       notificationsEnabled: devices.filter(
@@ -509,7 +515,25 @@ export class DevicesService {
     };
   }
 
-  // Resolves the devices a send should reach.
+  // The members a message is for. 'fleet' is the whole team, and everyone gets
+  // it in the app, whether or not a push can reach them. 'selected' is the
+  // people behind the chosen devices.
+  private async resolveAudience(dto: SendDeviceNotificationDto, memberIds: number[]): Promise<number[]> {
+    if (dto.recipients === 'fleet') return memberIds;
+    const rows = await this.drizzle.db
+      .selectDistinct({ userId: userDevice.userId })
+      .from(userDevice)
+      .where(
+        and(
+          inArray(userDevice.uid, dto.deviceUids ?? []),
+          inArray(userDevice.userId, memberIds),
+          isNull(userDevice.deletedAt),
+        ),
+      );
+    return rows.map((r) => r.userId);
+  }
+
+  // The devices of those members that a push can reach.
   private async resolveTargetDevices(
     dto: SendDeviceNotificationDto,
     memberIds: number[],
@@ -542,8 +566,8 @@ export class DevicesService {
       .where(where);
   }
 
-  // Sends a push to the project's devices and records it in each recipient's
-  // in-app notification list.
+  // Records a message in the in-app list of everyone it is for, and pushes it
+  // to those of their devices that can get one.
   //
   // One notifications row per *user*, not per device: that table also backs the
   // in-app list, so a user with two phones would otherwise see the same message
@@ -559,8 +583,6 @@ export class DevicesService {
       return this.noRecipientsResponse('No project members to notify');
     }
 
-    const memberIds = members.map((m) => m.userId);
-
     if (dto.recipients === 'selected' && (dto.deviceUids ?? []).length === 0) {
       throw new BadRequestException({
         message: 'No devices selected',
@@ -568,38 +590,42 @@ export class DevicesService {
       });
     }
 
-    const targets = await this.resolveTargetDevices(dto, memberIds);
-    if (targets.length === 0) {
-      return this.noRecipientsResponse('No reachable recipients');
+    const audience = await this.resolveAudience(dto, members.map((m) => m.userId));
+    if (audience.length === 0) {
+      return this.noRecipientsResponse('These devices are no longer in this project');
     }
-
-    const targetUserIds = [...new Set(targets.map((t) => t.userId))];
-    // isFcmToken also drops OneSignal ids left by app builds from before the
-    // move to Firebase, so those devices count as in-app only below.
-    const fcmTokens = targets.map((t) => t.fcmToken).filter(isFcmToken);
+    const targets = await this.resolveTargetDevices(dto, audience);
 
     const now = new Date();
     const batchId = generateUid('batch');
+    const rows = audience.map((userId) => ({
+      uid: generateUid('noti'),
+      userId,
+      type: 'system' as const,
+      title: dto.title,
+      message: dto.message,
+      priority: dto.priority || 'normal',
+      category: 'device',
+      deliveryMethod: 'push',
+      batchId,
+      sentAt: now,
+    }));
 
-    let inserted: { id: number; uid: string }[];
+    let firstId: number;
     try {
-      inserted = await this.drizzle.db
-        .insert(notifications)
-        .values(
-          targetUserIds.map((userId) => ({
-            uid: generateUid('noti'),
-            userId,
-            type: 'system' as const,
-            title: dto.title,
-            message: dto.message,
-            priority: dto.priority || 'normal',
-            category: 'device',
-            deliveryMethod: 'push',
-            batchId,
-            sentAt: now,
-          })),
-        )
-        .returning({ id: notifications.id, uid: notifications.uid });
+      firstId = await this.drizzle.db.transaction(async (tx) => {
+        const ids: { id: number }[] = [];
+        // In parts, because Postgres takes 65535 values per statement.
+        for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
+          ids.push(
+            ...(await tx
+              .insert(notifications)
+              .values(rows.slice(i, i + ROWS_PER_INSERT))
+              .returning({ id: notifications.id })),
+          );
+        }
+        return ids[0].id;
+      });
     } catch (error) {
       this.logger.error('Failed to record device notification', error);
       throw new InternalServerErrorException({
@@ -608,17 +634,32 @@ export class DevicesService {
       });
     }
 
+    // isFcmToken also drops OneSignal ids left by app builds from before the
+    // move to Firebase, so those devices count as in-app only below.
+    const uidOf = new Map(rows.map((r) => [r.userId, r.uid]));
+    const reachable = targets.filter((t) => isFcmToken(t.fcmToken));
+
     // Push is attempted after the rows exist, so an FCM outage still
     // leaves the message in the in-app list. PushService never throws.
-    const push = await this.pushService.sendToTokens(fcmTokens, {
-      title: dto.title,
-      message: dto.message,
-      priority: dto.priority || 'normal',
-      data: { category: 'device', batchId },
-    });
+    const push = await this.pushService.send(
+      reachable.map((t) => ({
+        token: t.fcmToken as string,
+        data: { notificationUid: uidOf.get(t.userId) as string },
+      })),
+      {
+        title: dto.title,
+        message: dto.message,
+        priority: dto.priority || 'normal',
+        data: { category: 'device', batchId },
+      },
+    );
 
-    if (push.accepted > 0) {
-      await this.markBatchDelivered(batchId, now);
+    const accepted = new Set(push.acceptedTokens);
+    const pushedUserIds = [
+      ...new Set(reachable.filter((t) => accepted.has(t.fcmToken as string)).map((t) => t.userId)),
+    ];
+    if (pushedUserIds.length > 0) {
+      await this.markBatchDelivered(batchId, pushedUserIds, now);
     }
 
     if (push.invalidTokens.length > 0) {
@@ -628,7 +669,7 @@ export class DevicesService {
     // Fire-and-forget so the audit write never delays the response.
     this.auditService.log('notifications', {
       action: 'create',
-      entityId: inserted[0].id,
+      entityId: firstId,
       entityUid: batchId,
       userId: actorUserId,
       projectId,
@@ -637,20 +678,25 @@ export class DevicesService {
         recipients: dto.recipients,
         priority: dto.priority || 'normal',
         devicesTargeted: targets.length,
-        usersNotified: inserted.length,
+        usersNotified: rows.length,
         pushAccepted: push.accepted,
       },
     });
 
+    const inAppOnly = rows.length - pushedUserIds.length;
     const data = {
       batchId,
       // Devices we addressed.
       devicesTargeted: targets.length,
       // In-app notification rows written.
-      usersNotified: inserted.length,
+      usersNotified: rows.length,
+      // Of those, the people no push went out to: notifications off, no phone
+      // in use, or the push failed. They see the message when they open the
+      // app or the dashboard.
+      usersInAppOnly: inAppOnly,
       // Devices with no FCM token, so in-app only. Includes every device still
       // on an app build from before the move to Firebase.
-      devicesWithoutPushId: targets.length - fcmTokens.length,
+      devicesWithoutPushId: targets.length - reachable.length,
       pushAccepted: push.accepted,
       pushConfigured: push.configured,
       pushError: push.error,
@@ -658,7 +704,7 @@ export class DevicesService {
 
     if (!push.configured) {
       return {
-        message: `Saved in the app for ${inserted.length} recipient(s). Push delivery is not configured on this server.`,
+        message: `Saved in the app for ${rows.length} member(s). Push delivery is not configured on this server.`,
         statusCode: 201,
         error: null,
         data,
@@ -679,8 +725,8 @@ export class DevicesService {
       const partial = push.accepted > 0;
       return {
         message: partial
-          ? `Sent to ${push.accepted} device(s). The rest did not go out, and all ${inserted.length} recipient(s) have it in the app.`
-          : `Saved in the app for ${inserted.length} recipient(s), but push delivery failed.`,
+          ? `Sent to ${push.accepted} device(s). The rest did not go out, and all ${rows.length} member(s) have it in the app.`
+          : `Saved in the app for ${rows.length} member(s), but push delivery failed.`,
         statusCode: 201,
         error: push.error,
         data,
@@ -688,8 +734,20 @@ export class DevicesService {
       };
     }
 
+    if (push.accepted === 0) {
+      return {
+        message: `Saved in the app for ${rows.length} member(s). None of them has a phone that can get a push right now.`,
+        statusCode: 201,
+        error: null,
+        data,
+        code: 'notification_in_app_only',
+      };
+    }
+
     return {
-      message: `Notification sent to ${push.accepted} device(s)`,
+      message:
+        `Sent to ${push.accepted} device(s).` +
+        (inAppOnly > 0 ? ` ${inAppOnly} member(s) have it in the app only.` : ''),
       statusCode: 201,
       error: null,
       data,
@@ -711,6 +769,7 @@ export class DevicesService {
         batchId: null,
         devicesTargeted: 0,
         usersNotified: 0,
+        usersInAppOnly: 0,
         devicesWithoutPushId: 0,
         pushAccepted: 0,
         pushConfigured: this.pushService.isConfigured,
@@ -720,12 +779,12 @@ export class DevicesService {
     };
   }
 
-  private async markBatchDelivered(batchId: string, sentAt: Date) {
+  private async markBatchDelivered(batchId: string, userIds: number[], sentAt: Date) {
     try {
       await this.drizzle.db
         .update(notifications)
         .set({ deliveredAt: sentAt })
-        .where(eq(notifications.batchId, batchId));
+        .where(and(eq(notifications.batchId, batchId), inArray(notifications.userId, userIds)));
     } catch (error) {
       // Cosmetic. The message is already recorded and pushed.
       this.logger.warn(`Could not stamp deliveredAt for batch ${batchId}`, error);

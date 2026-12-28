@@ -7,6 +7,8 @@ import { scaleFont, scaleSize } from 'src/utils/constants/mixins'
 import { RouteProp, useRoute } from '@react-navigation/native'
 import { RootStackParamList } from 'src/types/type/navigation.type'
 import { getNotifications, markNotificationAsRead } from 'src/api/api.fetch'
+import { refreshUnread } from 'src/notifications/unread'
+import { AppNotification } from 'src/types/type/notification.type'
 import { Ionicons } from '@expo/vector-icons'
 import { usePostHog } from 'posthog-react-native'
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics'
@@ -15,68 +17,67 @@ import { openReminder, reminderFromLink } from 'src/remeasurement/pushTap'
 
 type NotificationDetailRouteProp = RouteProp<RootStackParamList, 'NotificationDetail'>
 
-interface NotificationItem {
-  uid: string
-  type: string
-  title: string
-  message: string
-  isRead: boolean
-  priority?: string
-  category?: string
-  actionUrl?: string
-  actionText?: string
-  image?: string
-  createdAt: string
+const PAGE_SIZE = 100
+
+/** There is no route for a single message, so it is looked up in the list. */
+const findNotification = async (uid: string): Promise<{ found?: AppNotification; failed: boolean }> => {
+  for (let page = 1; ; page++) {
+    const { success, response } = await getNotifications(page, PAGE_SIZE)
+    const items: AppNotification[] | undefined = response?.data?.notifications
+    if (!success || !items) return { failed: true }
+    const found = items.find(item => item.uid === uid)
+    if (found || !response.data.pagination?.hasNextPage) return { found, failed: false }
+  }
 }
 
 const NotificationDetailView = () => {
   const route = useRoute<NotificationDetailRouteProp>()
-  const { notificationUid } = route.params
-  const [notification, setNotification] = useState<NotificationItem | null>(null)
+  const { notificationUid, known } = route.params
+  const [notification, setNotification] = useState<Partial<AppNotification> | null>(known ?? null)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const posthog = usePostHog()
 
   useEffect(() => {
-    loadNotification()
-  }, [notificationUid])
+    let current = true
 
-  const loadNotification = async () => {
-    try {
-      setLoading(true)
-      // Fetch all notifications and find the one with matching UID
-      const result = await getNotifications(1, 100)
-      
-      if (result.success && result.response) {
-        const found = result.response.notifications.find(
-          (n: NotificationItem) => n.uid === notificationUid
-        )
-        if (found) {
-          setNotification(found)
-          // Track which notifications users open and whether they were already
-          // read (opened from notification history vs a fresh push).
-          captureAnalyticsEvent(posthog, AnalyticsEvents.NOTIFICATION_OPENED, {
-            notification_type: found.type,
-            category: found.category,
-            priority: found.priority,
-            was_unread: !found.isRead,
-          })
-
-          // Mark as read if not already read
-          if (!found.isRead) {
-            try {
-              await markNotificationAsRead(found.uid)
-            } catch (error) {
-              console.error('Error marking notification as read:', error)
-            }
-          }
-        }
+    const load = async () => {
+      setNotification(known ?? null)
+      setFailed(false)
+      let full = known?.createdAt ? (known as AppNotification) : undefined
+      if (!full) {
+        setLoading(true)
+        const result = await findNotification(notificationUid)
+        if (!current) return
+        full = result.found
+        setFailed(result.failed)
+        // Without an answer the text of the push stays on screen. With one, a
+        // message that is not in this person's list is not shown: the push can
+        // be from someone who used this phone before.
+        if (!result.failed) setNotification(full ?? null)
       }
-    } catch (error) {
-      console.error('Error loading notification:', error)
-    } finally {
       setLoading(false)
+      if (!full) return
+      // Track which notifications users open and whether they were already
+      // read (opened from notification history vs a fresh push).
+      captureAnalyticsEvent(posthog, AnalyticsEvents.NOTIFICATION_OPENED, {
+        notification_type: full.type,
+        category: full.category,
+        priority: full.priority,
+        was_unread: !full.isRead,
+      })
+      if (!full.isRead) {
+        await markNotificationAsRead(full.uid)
+        void refreshUnread()
+      }
     }
-  }
+
+    void load()
+    return () => {
+      current = false
+    }
+  }, [notificationUid, attempt])
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString)
@@ -102,10 +103,10 @@ const NotificationDetailView = () => {
     }
   }
 
-  if (loading) {
+  if (loading && !notification?.message) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <Header label="Notification Details" />
+        <Header label={i18next.t('label.notification_detail_title')} />
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={Colors.NEW_PRIMARY || '#007A49'} />
         </View>
@@ -113,13 +114,20 @@ const NotificationDetailView = () => {
     )
   }
 
-  if (!notification) {
+  if (!notification?.message) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <Header label="Notification Details" />
+        <Header label={i18next.t('label.notification_detail_title')} />
         <View style={styles.emptyContainer}>
           <Ionicons name="alert-circle-outline" size={64} color={Colors.TEXT_LIGHT} />
-          <Text style={styles.emptyText}>Notification not found</Text>
+          <Text style={styles.emptyText}>
+            {i18next.t(failed ? 'label.notifications_failed' : 'label.notification_not_found')}
+          </Text>
+          {failed && (
+            <TouchableOpacity style={styles.actionButton} onPress={() => setAttempt(attempt + 1)}>
+              <Text style={styles.actionButtonText}>{i18next.t('label.try_again')}</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </SafeAreaView>
     )
@@ -129,7 +137,7 @@ const NotificationDetailView = () => {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <Header label="Notification Details" />
+      <Header label={i18next.t('label.notification_detail_title')} />
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.content}>
         {!!notification.image && (
           <Image source={{ uri: notification.image }} style={styles.image} />
@@ -138,7 +146,7 @@ const NotificationDetailView = () => {
         <View style={styles.headerSection}>
           <Text style={styles.title}>{notification.title}</Text>
           <View style={styles.metaRow}>
-            <Text style={styles.date}>{formatDate(notification.createdAt)}</Text>
+            {!!notification.createdAt && <Text style={styles.date}>{formatDate(notification.createdAt)}</Text>}
             {notification.priority && (
               <View style={[styles.priorityBadge, { backgroundColor: getPriorityColor(notification.priority) }]}>
                 <Text style={styles.priorityText}>{notification.priority}</Text>

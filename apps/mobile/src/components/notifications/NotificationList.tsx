@@ -1,26 +1,15 @@
 import { StyleSheet, View, Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native'
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Colors, Typography } from 'src/utils/constants'
 import { scaleFont, scaleSize } from 'src/utils/constants/mixins'
-import { getNotifications, markNotificationAsRead } from 'src/api/api.fetch'
+import { getNotifications, markAllNotificationsAsRead } from 'src/api/api.fetch'
+import { AppNotification } from 'src/types/type/notification.type'
+import { refreshUnread, useUnreadCount } from 'src/notifications/unread'
+import i18next from 'src/locales/index'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { RootStackParamList } from 'src/types/type/navigation.type'
-
-interface NotificationItem {
-  uid: string
-  type: string
-  title: string
-  message: string
-  isRead: boolean
-  priority?: string
-  category?: string
-  actionUrl?: string
-  actionText?: string
-  image?: string
-  createdAt: string
-}
 
 interface Pagination {
   page: number
@@ -32,22 +21,27 @@ interface Pagination {
 }
 
 interface NotificationResponse {
-  notifications: NotificationItem[]
+  notifications: AppNotification[]
   pagination: Pagination
   unreadCount: number
 }
 
 const NotificationList = () => {
-  const [notifications, setNotifications] = useState<NotificationItem[]>([])
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [pagination, setPagination] = useState<Pagination | null>(null)
-  const [page, setPage] = useState(1)
   const [loadingMore, setLoadingMore] = useState(false)
+  // Without this a failed request looked like an empty list.
+  const [failed, setFailed] = useState(false)
+  const unread = useUnreadCount()
+  const lastRequest = useRef(0)
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
 
   const loadNotifications = useCallback(async (pageNum: number = 1, isRefresh: boolean = false) => {
+    const request = ++lastRequest.current
     try {
+      setFailed(false)
       if (isRefresh) {
         setRefreshing(true)
       } else if (pageNum === 1) {
@@ -58,59 +52,61 @@ const NotificationList = () => {
 
       const result = await getNotifications(pageNum, 20)
       
-      if (result.success && result.response) {
-        const data: NotificationResponse = result.response
-        if (pageNum === 1) {
-          setNotifications(data.notifications)
-        } else {
-          setNotifications(prev => [...prev, ...data.notifications])
-        }
-        setPagination(data.pagination)
+      if (request !== lastRequest.current) return
+      const data: NotificationResponse | undefined = result.response?.data
+      if (!result.success || !data?.notifications) {
+        setFailed(true)
+        return
       }
-    } catch (error) {
-      console.error('Error loading notifications:', error)
+      if (pageNum === 1) {
+        setNotifications(data.notifications)
+      } else {
+        // A message that came in meanwhile moves the pages down by one.
+        setNotifications(prev => {
+          const known = new Set(prev.map(item => item.uid))
+          return [...prev, ...data.notifications.filter(item => !known.has(item.uid))]
+        })
+      }
+      setPagination(data.pagination)
     } finally {
-      setLoading(false)
-      setRefreshing(false)
-      setLoadingMore(false)
+      if (request === lastRequest.current) {
+        setLoading(false)
+        setRefreshing(false)
+        setLoadingMore(false)
+      }
     }
   }, [])
 
   useEffect(() => {
     loadNotifications(1)
+    void refreshUnread()
   }, [loadNotifications])
 
   const handleRefresh = useCallback(() => {
-    setPage(1)
     loadNotifications(1, true)
+    void refreshUnread()
   }, [loadNotifications])
 
   const handleLoadMore = useCallback(() => {
-    if (pagination?.hasNextPage && !loadingMore) {
-      const nextPage = page + 1
-      setPage(nextPage)
-      loadNotifications(nextPage)
+    // From the last page that arrived, so a failed one is asked for again.
+    if (pagination?.hasNextPage && !loadingMore && !refreshing) {
+      loadNotifications(pagination.page + 1)
     }
-  }, [pagination, loadingMore, page, loadNotifications])
+  }, [pagination, loadingMore, refreshing, loadNotifications])
 
-  const handleNotificationPress = async (notification: NotificationItem) => {
-    // Mark as read if not already read
-    if (!notification.isRead) {
-      try {
-        await markNotificationAsRead(notification.uid)
-        // Update local state
-        setNotifications(prev =>
-          prev.map(item =>
-            item.uid === notification.uid ? { ...item, isRead: true } : item
-          )
-        )
-      } catch (error) {
-        console.error('Error marking notification as read:', error)
-      }
-    }
+  const handleMarkAllRead = async () => {
+    const { success } = await markAllNotificationsAsRead()
+    if (!success) return
+    setNotifications(prev => prev.map(item => ({ ...item, isRead: true })))
+    void refreshUnread()
+  }
 
-    // Navigate to detail screen (we'll create this)
-    navigation.navigate('NotificationDetail', { notificationUid: notification.uid })
+  // The detail screen marks it as read on the server.
+  const handleNotificationPress = (notification: AppNotification) => {
+    navigation.navigate('NotificationDetail', { notificationUid: notification.uid, known: notification })
+    setNotifications(prev =>
+      prev.map(item => (item.uid === notification.uid ? { ...item, isRead: true } : item))
+    )
   }
 
   const formatDate = (dateString: string) => {
@@ -147,7 +143,7 @@ const NotificationList = () => {
     }
   }
 
-  const renderNotificationItem = ({ item }: { item: NotificationItem }) => {
+  const renderNotificationItem = ({ item }: { item: AppNotification }) => {
     return (
       <TouchableOpacity
         style={[styles.notificationItem, !item.isRead && styles.unreadNotification]}
@@ -178,7 +174,30 @@ const NotificationList = () => {
     )
   }
 
+  const renderFailed = () => (
+    <View style={styles.failed}>
+      <Text style={styles.failedTitle}>{i18next.t('label.notifications_failed')}</Text>
+      <Text style={styles.emptySubtext}>{i18next.t('label.notifications_failed_note')}</Text>
+      <TouchableOpacity
+        style={styles.retry}
+        onPress={() => (notifications.length > 0 ? handleLoadMore() : loadNotifications(1))}
+      >
+        <Text style={styles.retryText}>{i18next.t('label.try_again')}</Text>
+      </TouchableOpacity>
+    </View>
+  )
+
+  const renderHeader = () => {
+    if (unread === 0 || notifications.length === 0) return null
+    return (
+      <TouchableOpacity style={styles.markAll} onPress={handleMarkAllRead} hitSlop={8}>
+        <Text style={styles.markAllText}>{i18next.t('label.notifications_mark_all_read')}</Text>
+      </TouchableOpacity>
+    )
+  }
+
   const renderFooter = () => {
+    if (failed && notifications.length > 0) return renderFailed()
     if (!loadingMore) return null
     return (
       <View style={styles.footerLoader}>
@@ -189,16 +208,17 @@ const NotificationList = () => {
 
   const renderEmpty = () => {
     if (loading) return null
+    if (failed) return <View style={styles.emptyContainer}>{renderFailed()}</View>
     return (
       <View style={styles.emptyContainer}>
         <Ionicons name="notifications-outline" size={64} color={Colors.TEXT_LIGHT} />
-        <Text style={styles.emptyText}>No notifications yet</Text>
-        <Text style={styles.emptySubtext}>You'll see notifications here when you receive them</Text>
+        <Text style={styles.emptyText}>{i18next.t('label.notifications_empty')}</Text>
+        <Text style={styles.emptySubtext}>{i18next.t('label.notifications_empty_note')}</Text>
       </View>
     )
   }
 
-  if (loading && notifications && notifications.length === 0) {
+  if (loading && notifications.length === 0) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color={Colors.NEW_PRIMARY || '#007A49'} />
@@ -219,10 +239,12 @@ const NotificationList = () => {
           colors={[Colors.NEW_PRIMARY || '#007A49']}
         />
       }
-      onEndReached={handleLoadMore}
+      // After a failure the user asks again, or it would fail in a loop.
+      onEndReached={failed ? undefined : handleLoadMore}
+      ListHeaderComponent={renderHeader()}
       onEndReachedThreshold={0.5}
-      ListFooterComponent={renderFooter}
-      ListEmptyComponent={renderEmpty}
+      ListFooterComponent={renderFooter()}
+      ListEmptyComponent={renderEmpty()}
     />
   )
 }
@@ -323,6 +345,38 @@ const styles = StyleSheet.create({
     color: Colors.TEXT_COLOR,
     marginTop: scaleSize(16),
     marginBottom: scaleSize(8),
+  },
+  failed: {
+    alignItems: 'center',
+    paddingVertical: scaleSize(16),
+  },
+  failedTitle: {
+    fontSize: scaleFont(16),
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    color: Colors.TEXT_COLOR,
+    textAlign: 'center',
+    marginBottom: scaleSize(4),
+  },
+  retry: {
+    marginTop: scaleSize(12),
+    paddingHorizontal: scaleSize(20),
+    paddingVertical: scaleSize(10),
+    borderRadius: 8,
+    backgroundColor: Colors.NEW_PRIMARY,
+  },
+  retryText: {
+    fontSize: scaleFont(14),
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    color: Colors.WHITE,
+  },
+  markAll: {
+    alignSelf: 'flex-end',
+    marginBottom: scaleSize(12),
+  },
+  markAllText: {
+    fontSize: scaleFont(14),
+    fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+    color: Colors.NEW_PRIMARY,
   },
   emptySubtext: {
     fontSize: scaleFont(14),

@@ -913,7 +913,7 @@ export class UsersService {
         if (dto.osVersion !== undefined) fields.osVersion = dto.osVersion;
         if (dto.appVersion !== undefined) fields.appVersion = dto.appVersion;
         if (dto.appBuild !== undefined) fields.appBuild = dto.appBuild;
-        if (dto.locale !== undefined) fields.locale = dto.locale;
+        if (dto.locale !== undefined) fields.locale = dto.locale.split(/-[a-z0-9]-/i)[0];
         if (dto.timezone !== undefined) fields.timezone = dto.timezone;
         if (dto.notificationPermission !== undefined) fields.notificationPermission = dto.notificationPermission;
         if (dto.isActive !== undefined) fields.isActive = dto.isActive;

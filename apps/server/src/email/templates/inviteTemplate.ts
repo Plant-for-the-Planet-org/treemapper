@@ -67,22 +67,6 @@ export const inviteTemplate = `<!DOCTYPE html>
                   </td>
                 </tr>
 
-                {{#if message}}
-                <!-- Personal note -->
-                <tr>
-                  <td class="px" style="padding:24px 40px 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                      <tr>
-                        <td style="border-left:3px solid #15803d; background-color:#f0fdf4; border-radius:0 8px 8px 0; padding:16px 20px;">
-                          <p style="margin:0 0 6px; font-size:12px; font-weight:600; color:#15803d;">{{#if inviterName}}A note from {{inviterName}}{{else}}A note for you{{/if}}</p>
-                          <p style="margin:0; font-size:15px; line-height:24px; color:#27272a; white-space:pre-line;">{{message}}</p>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-                {{/if}}
-
                 <!-- Details -->
                 <tr>
                   <td class="px" style="padding:24px 40px 0; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">

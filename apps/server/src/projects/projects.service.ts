@@ -8,7 +8,7 @@ import { PatchProjectDto } from './dto/patch-project.dto';
 import { AddProjectMemberDto } from './dto/add-project-member.dto';
 import { UpdateProjectRoleDto } from './dto/update-project-role.dto';
 import { UpdateExtraPermissionsDto } from './dto/update-extra-permissions.dto';
-import { eq, and, or, desc, ne, asc, isNull, inArray } from 'drizzle-orm';
+import { eq, and, or, desc, ne, asc, gt, isNull, inArray, lte } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { EmailService } from '../email/email.service';
 import { publicPageCacheKeys } from '../public-page/public-page.types';
@@ -96,6 +96,8 @@ export interface ProjectMembersAndInvitesResponse {
   members: ProjectMemberResponse[];
   invitations: ProjectInviteResponse[];
 }
+
+const MAX_INVITE_EMAILS_PER_ADDRESS_PER_DAY = 10;
 
 @Injectable()
 export class ProjectsService {
@@ -816,88 +818,123 @@ export class ProjectsService {
     }
   }
 
-  async inviteMember(email: string, role: string, membership: ProjectGuardResponse, currentUser: User, message?: string): Promise<any> {
+  async inviteMember(address: string, role: string, membership: ProjectGuardResponse, currentUser: User): Promise<any> {
+    // Accounts and invites are matched without regard to capitals.
+    const email = address.trim().toLowerCase();
+    const refuse = (statusCode: number, code: string, text: string) => ({
+      message: text,
+      statusCode,
+      error: statusCode === 409 ? 'conflict' : code,
+      data: null,
+      code,
+    });
     try {
-      const existingUser = await this.drizzleService.db
-        .select()
-        .from(user)
-        .where(eq(user.email, email))
-        .then(results => results[0] || null);
+      const expiryDate = new Date();
+      expiryDate.setDate(expiryDate.getDate() + 7);
 
-      if (existingUser) {
-        const existingMembership = await this.drizzleService.db
-          .select()
+      const { refused, invitation } = await this.drizzleService.db.transaction(async (tx) => {
+        // One at a time per address, so a double click does not send two emails.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`project-invite:${email}`}))`);
+
+        const [existingMembership] = await tx
+          .select({ id: projectMember.id })
           .from(projectMember)
+          .innerJoin(user, eq(user.id, projectMember.userId))
           .where(
             and(
               eq(projectMember.projectId, membership.projectId),
-              eq(projectMember.userId, existingUser.id),
+              eq(sql`lower(${user.email})`, email),
               // A removed member is no longer a member, so they can be invited
               // back; their old row is revived when they accept.
               isNull(projectMember.deletedAt)
             )
           )
-          .then(results => results[0] || null);
-
+          .limit(1);
         if (existingMembership) {
+          return { refused: refuse(409, 'user_already_member', 'User is already a member of this project') };
+        }
+
+        // An invite ran out but stayed "pending", which blocked every new one
+        // to the same person.
+        const now = new Date();
+        const samePerson = and(
+          eq(projectInvites.projectId, membership.projectId),
+          eq(sql`lower(${projectInvites.email})`, email),
+          eq(projectInvites.status, 'pending'),
+        );
+        await tx
+          .update(projectInvites)
+          .set({ status: 'expired', updatedAt: now })
+          .where(and(samePerson, lte(projectInvites.expiresAt, sql`now()`)));
+        const [existingInvite] = await tx
+          .select({ id: projectInvites.id })
+          .from(projectInvites)
+          .where(samePerson)
+          .limit(1);
+        if (existingInvite) {
+          return { refused: refuse(409, 'invite_already_sent', 'An invite has already been sent to this email') };
+        }
+
+        // Counts every project and sender: the limit protects the person who
+        // gets the emails, also from someone who cancels and invites again.
+        const [{ sent }] = await tx
+          .select({ sent: sql<number>`count(*)::int` })
+          .from(projectInvites)
+          .where(
+            and(
+              eq(sql`lower(${projectInvites.email})`, email),
+              gt(projectInvites.sentAt, new Date(now.getTime() - 24 * 60 * 60 * 1000)),
+            ),
+          );
+        if (sent >= MAX_INVITE_EMAILS_PER_ADDRESS_PER_DAY) {
           return {
-            message: 'User is already a member of this project',
-            statusCode: 409,
-            error: "conflict",
-            data: null,
-            code: 'user_already_member',
+            refused: refuse(
+              429,
+              'invite_limit_reached',
+              'This person got many invites today. Please try again tomorrow.',
+            ),
           };
         }
-      }
 
-      const existingInvite = await this.drizzleService.db
-        .select()
-        .from(projectInvites)
-        .where(
-          and(
-            eq(projectInvites.projectId, membership.projectId),
-            eq(projectInvites.email, email),
-            eq(projectInvites.status, 'pending')
-          )
-        )
-        .then(results => results[0] || null);
+        const [row] = await tx
+          .insert(projectInvites)
+          .values({
+            projectId: membership.projectId,
+            uid: generateUid('invi'),
+            email,
+            projectRole: role as 'owner' | 'admin' | 'contributor' | 'observer',
+            invitedById: membership.userId,
+            expiresAt: expiryDate,
+            token: uuidv4(),
+            sentAt: now,
+          })
+          .returning();
+        return { invitation: row };
+      });
+      if (!invitation) return refused;
 
-      if (existingInvite) {
-        return {
-          message: 'An invite has already been sent to this email',
-          statusCode: 409,
-          error: "conflict",
-          data: null,
-          code: 'invite_already_sent',
-        };
-      }
-
-      const expiryDate = new Date();
-      expiryDate.setDate(expiryDate.getDate() + 7);
-
-      const [invitation] = await this.drizzleService.db
-        .insert(projectInvites)
-        .values({
-          projectId: membership.projectId,
-          uid: generateUid('invi'),
-          email,
-          projectRole: role as 'owner' | 'admin' | 'contributor' | 'observer',
-          invitedById: membership.userId,
-          expiresAt: expiryDate,
-          message: message || '',
-          token: uuidv4(),
-        })
-        .returning();
-
-      await this.emailService.sendProjectInviteEmail({
+      const emailed = await this.emailService.sendProjectInviteEmail({
         email,
         projectName: membership.projectName,
         role,
         inviterName: currentUser.displayName || '',
         token: invitation.token,
         expiresAt: expiryDate,
-        message,
       });
+      if (!emailed) {
+        // It used to say "sent" here, and the invite then blocked a second try.
+        await this.drizzleService.db
+          .update(projectInvites)
+          .set({
+            status: 'discarded',
+            discardedAt: new Date(),
+            discardedById: membership.userId,
+            sentAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(projectInvites.id, invitation.id));
+        return refuse(502, 'invite_email_failed', 'The invite email could not be sent. Please try again later.');
+      }
       this.notificationService.createNotification(
         {
           userId: membership.userId,
@@ -1342,7 +1379,8 @@ export class ProjectsService {
         .innerJoin(project, eq(projectInvites.projectId, project.id))
         .innerJoin(workspace, eq(project.workspaceId, workspace.id))
         .innerJoin(user, eq(projectInvites.invitedById, user.id))
-        .where(eq(projectInvites.token, token))
+        // An invite to a deleted project must not add anyone to it.
+        .where(and(eq(projectInvites.token, token), isNull(project.deletedAt)))
         .orderBy(desc(projectInvites.createdAt))
         .limit(1)
         .then(results => results[0] || null);
@@ -1558,7 +1596,7 @@ export class ProjectsService {
         .where(
           and(
             eq(projectInvites.token, token),
-            eq(projectInvites.email, email),
+            eq(sql`lower(${projectInvites.email})`, email.toLowerCase()),
             eq(projectInvites.status, 'pending'),
           )
         )
@@ -2302,7 +2340,7 @@ export class ProjectsService {
         updatedAt: new Date()
       }).where(
         and(
-          eq(projectInvites.email, email),
+          eq(sql`lower(${projectInvites.email})`, email.toLowerCase()),
           eq(projectInvites.projectId, invite.invite.projectId),
           eq(projectInvites.status, 'pending')
         )

@@ -205,6 +205,46 @@ Both are saved by `saveBulkRows` in `interventions.service.ts`.
   one bad row is named and the others are saved. The total of a record is
   always the sum of its species, and "Single" is exactly one tree.
 
+## Notifications and push
+
+- **The in-app list is the promise, push is the extra.** Every notification is a
+  `notifications` row first, and a push can always fail to arrive (permission
+  off, or replaced by a newer one while an Android phone was offline). So the
+  phone and the web bell show the server's unread count, not a count of loaded
+  rows.
+- **Push needs `PUSH_NOTIFICATIONS=true` as well as `FIREBASE_SERVICE_ACCOUNT`.**
+  Without it the server logs a warning and saves in the app only. Set it where
+  real people should be reached and nowhere else: a copied database holds the
+  tokens of real phones.
+- `PushService` sends to listed tokens only, never to a topic. Each push carries
+  the `notificationUid` of that person's own row: the app opens it on a tap, and a
+  repeated send replaces the first on the phone.
+- **A message to the whole team is saved for every active member**, phone or not
+  (`DevicesService.sendNotification`). `usersInAppOnly` says how many got no push.
+  The dashboard asks for a second click before it goes to the whole team.
+- **Logout on the phone** marks the device inactive and then deletes the FCM
+  token. While it runs no registration may start (`beginSignOut` in
+  `useDeviceRegistration.ts`): coming back from the logout browser counts as
+  opening the app, and used to register the phone again.
+- The phone's language tag can be long (`en-US-u-fw-mon-mu-celsius`); the server
+  keeps the language part. A too strict limit on any field of `CreateDeviceDto`
+  fails the whole registration, and that phone then gets no push.
+
+## Emails
+
+- Only three things send email: a project invite, the public contact form and the
+  admin summary below. All go through `EmailService`, which returns false and never
+  throws, so **check the answer**. An unknown template name sends nothing.
+- **An invite email needs `DASHBOARD_URL`**; without it nothing is sent, because the
+  button would lead nowhere.
+- An invite whose email failed is taken back, one that ran out becomes `expired` when
+  the person is invited again, and one address gets at most 10 invite emails in 24
+  hours across all projects (counted on `project_invite.sent_at`).
+- **An invite has no personal note**, on purpose: it goes out from our address, to any
+  address. The server ignores `message` from older dashboard tabs.
+- Compare invite addresses with `lower()`. The link works only for an account with
+  that address.
+
 ## Admin activity emails
 
 A fixed list of TreeMapper admins gets one grouped email about new requests:
@@ -229,6 +269,10 @@ waiting for approval (any workspace). Server code is
   so a slow bulk upload still lands in its own window). A restart resumes at
   the current window, so nothing is sent twice; only a crash that keeps the
   process down across a window boundary loses that window.
+- **Each address has its own cursor**, which moves only when its email went out. If
+  the mail server refuses, a later scan retries a wider window (up to 24 hours) for
+  that address only. The wait doubles each time, because a server can take an email
+  and still report an error.
 - Only rows still waiting are sent: an item approved before the scan is left
   out. Interventions are timed by `coalesce(submitted_at, created_at)`, so a
   resubmitted one counts again. "Platform workspace" uses the same rule as
@@ -651,7 +695,7 @@ it is genuinely closed.
   response with `console.log` on every sync. Noisy, and response bodies are
   exactly the kind of thing that quietly grows to hold something you did not
   mean to publish. Prefer the injected `Logger` at debug level.
-- **No tests outside `apps/server`** (32 suites, 282 tests on 2026-12-24).
+- **No tests outside `apps/server`** (41 suites, 350 tests on 2026-12-28).
   `apps/web` and `apps/mobile` have none.
 
 **Dead code, ask before deleting**
@@ -856,7 +900,11 @@ impersonation exit).
   deployment only: a copied database holds the push tokens of real phones. Each
   person hears once about a tree becoming due, in their morning and at most once a
   week per project. What was announced is read from their `notifications` rows with
-  category `remeasurement`, so do not hard-delete those.
+  category `remeasurement`, so do not hard-delete those. A
+  reminder is never sent a second time, also not when the push failed or was not
+  opened: it waits in the list and in the unread count.
+- "Newly due" also counts from an approval, and, for a member given access to a site
+  later, from that change (read from `audit_log`, the membership has no date for it).
 - **The phone gets due dates from `GET /mobile/remeasurement/due`** and keeps them in
   a file (`apps/mobile/src/remeasurement/`), because it never learns about visits by
   others. `applyDueTrees` turns them into the stored flags the map reads. A skip

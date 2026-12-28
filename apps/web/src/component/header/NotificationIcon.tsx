@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell, X, MessageSquare, Heart, UserPlus, Star, Settings, AlertCircle,
   Calendar, Clock, Tag, ExternalLink, Archive, Trash2
 } from 'lucide-react';
-import { getMyNotification, markNotificationRead, markSingleNotificationRead } from '@shared-core/fetchApi/api.fetch';
+import { archiveNotification, getMyNotification, markNotificationRead, markSingleNotificationRead } from '@shared-core/fetchApi/api.fetch';
 import { useToken } from "@/context/useTokenContext";
 import NotificationIcon, { NotificationType } from './NotificationIcons';
 import { NotificationModal } from './NotificationModal';
@@ -15,6 +15,9 @@ import { cn } from '@/lib/utils';
 
 
 
+const PAGE_SIZE = 20;
+const REFRESH_MS = 5 * 60 * 1000;
+
 // Modal Component
 
 
@@ -24,44 +27,95 @@ const NotificationsPanel = ({ variant = 'header' }: { variant?: 'header' | 'side
   const [notifications, setNotifications] = useState<Array<any>>([]);
   const [selectedNotification, setSelectedNotification] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const User = useUserStore((state) => state.user);
-  useEffect(() => {
-    if (User && User.primaryProjectUid) {
-      fetchAllNotification()
-    }
-  }, [User])
+  // Counted by the server over every message, not only the ones loaded here.
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const lastRequest = useRef(0);
+  const nextPage = useRef(2);
+  const listOpen = useRef(false);
+  const userUid = useUserStore((state) => state.user?.uid);
   const { accessToken } = useToken()
 
-  const fetchAllNotification = async () => {
-    const response = await getMyNotification(accessToken || '', 1, 10)
-    if (response && response.statusCode == 200) {
-      setNotifications(response.data.notifications)
+  const loadPage = useCallback(async (page: number) => {
+    if (!accessToken) return
+    const request = ++lastRequest.current
+    setLoading(true)
+    const response = await getMyNotification(accessToken, page, PAGE_SIZE).catch(() => null)
+    if (request !== lastRequest.current) return
+    setLoading(false)
+    const items: typeof notifications | undefined = response?.statusCode === 200 ? response.data?.notifications : undefined
+    setFailed(!items)
+    if (!items) return
+    setTotal(response.data.total)
+    setUnreadCount(response.data.unreadCount)
+    nextPage.current = page + 1
+    // A message that came in meanwhile moves the pages down by one.
+    setNotifications(prev =>
+      page === 1 ? items : [...prev, ...items.filter(item => !prev.some(n => n.id === item.id))])
+  }, [accessToken])
+
+  // On sign-in, when the person comes back to the tab, and every few minutes
+  // while it is open. Not while the list is open: it would jump back to page 1.
+  useEffect(() => {
+    if (!userUid) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && !listOpen.current) void loadPage(1)
     }
+    refresh()
+    const timer = setInterval(refresh, REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [userUid, loadPage])
+
+  const handleOpenChange = (open: boolean) => {
+    setIsOpen(open)
+    listOpen.current = open
+    if (open) void loadPage(1)
   }
 
-  const unreadCount = notifications.filter(n => !n.isRead).length;
+  // Shown at once. The real state is read again if the server did not take it,
+  // or if a list from before the change was still on its way.
+  const change = async (call: Promise<{ statusCode?: number } | null>) => {
+    const response = await call.catch(() => null)
+    if (response?.statusCode !== 200 || loading) void loadPage(1)
+  }
 
-  const markAllAsRead = async () => {
-    setNotifications(notifications.map(n => ({ ...n, isRead: true })));
-    await markNotificationRead(accessToken || '')
+  const markAllAsRead = () => {
+    setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+    setUnreadCount(0)
+    void change(markNotificationRead(accessToken || ''))
   };
 
-  const markAsRead = async (id) => {
-    setNotifications(notifications.map(n => n.id === id ? { ...n, isRead: true } : n));
-    await markSingleNotificationRead(accessToken, id)
+  const markAsRead = (id) => {
+    if (!notifications.some(n => n.id === id && !n.isRead)) return
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
+    setUnreadCount(prev => Math.max(0, prev - 1))
+    void change(markSingleNotificationRead(accessToken, id))
   };
 
+  // Archived on the server, so it does not come back on the next load.
   const removeNotification = (id) => {
-    setNotifications(notifications.filter(n => n.id !== id));
+    if (notifications.some(n => n.id === id && !n.isRead)) setUnreadCount(prev => Math.max(0, prev - 1))
+    setNotifications(prev => prev.filter(n => n.id !== id));
+    setTotal(prev => Math.max(0, prev - 1))
+    // Everything behind it moves up by one, so the last page has one more to give.
+    nextPage.current = Math.max(2, nextPage.current - 1)
+    void change(archiveNotification(accessToken, id))
   };
 
 
 
   const openNotificationModal = (notification) => {
-    setSelectedNotification(notification);
+    setSelectedNotification({ ...notification, isRead: true });
     setIsModalOpen(true);
     setIsOpen(false);
-    // markAsRead(notification.id);
+    listOpen.current = false
+    markAsRead(notification.id);
   };
 
   const closeModal = () => {
@@ -117,7 +171,7 @@ const NotificationsPanel = ({ variant = 'header' }: { variant?: 'header' | 'side
 
   return (
     <>
-      <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <Popover open={isOpen} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <button
             title="Notifications"
@@ -207,6 +261,28 @@ const NotificationsPanel = ({ variant = 'header' }: { variant?: 'header' | 'side
                   </div>
                 </button>
               ))}
+              {notifications.length < total && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={loading}
+                  onClick={() => loadPage(nextPage.current)}
+                  className="w-full text-xs text-muted-foreground"
+                >
+                  {loading ? 'Loading...' : failed ? 'Could not load. Try again' : 'Show older'}
+                </Button>
+              )}
+            </div>
+          ) : failed || loading ? (
+            <div className="px-3 py-8 text-center">
+              <p className="text-sm font-medium text-foreground">
+                {loading ? 'Loading...' : 'Notifications could not be loaded'}
+              </p>
+              {!loading && (
+                <Button variant="ghost" size="sm" onClick={() => loadPage(1)} className="mt-1 text-xs">
+                  Try again
+                </Button>
+              )}
             </div>
           ) : (
             <div className="px-3 py-8 text-center">

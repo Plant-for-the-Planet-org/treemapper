@@ -9,8 +9,9 @@ export class InviteProjectMemberDto {
   })
   role: 'admin'| 'contributor' | 'observer';
 
-  // Goes into an email sent from our address; capped so the invite form
-  // cannot be used to mail long text to any address.
+  // Ignored. An invite has no personal note any more: it goes out from our
+  // address, to any address. Still accepted, because a dashboard tab opened
+  // before the change sends it.
   @IsOptional()
   @IsString()
   @MaxLength(1000)

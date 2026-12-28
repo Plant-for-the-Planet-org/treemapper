@@ -21,8 +21,8 @@ import {
 /** Rows read per kind per window. A window holding more is cut, and logged. */
 const ROW_LIMIT = 2000;
 
-/** A scan that keeps failing never reaches back further than this. */
-const MAX_WINDOW_MS = 6 * 60 * 60 * 1000;
+/** A scan or an address that keeps failing never reaches back further than this. */
+const MAX_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Emails a fixed list of TreeMapper admins (ADMIN_NOTIFICATION_EMAILS) about
@@ -45,8 +45,12 @@ const MAX_WINDOW_MS = 6 * 60 * 60 * 1000;
  *
  * Nothing is stored. Windows are aligned to the clock (see windowEndAt), so a
  * restart picks up at the current window and only a crash that keeps the
- * process down across a window boundary loses that window. A scan that fails
- * keeps its cursor and the next tick retries a wider window.
+ * process down across a window boundary loses that window. Each address has its
+ * own cursor, which moves only when its email went out. So after a failed scan,
+ * or while the mail server refuses, a later tick retries a wider window for
+ * exactly the addresses that missed it. The wait doubles with each failure: a
+ * mail server can take an email and still report an error, and retrying every
+ * few minutes would then send the same email all day.
  */
 @Injectable()
 export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy {
@@ -57,7 +61,11 @@ export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy 
   private readonly intervalMs: number;
   private readonly dashboardUrl: string;
   private timer: NodeJS.Timeout | null = null;
+  /** End of the newest window already scanned, and the same per address. */
   private cursor = 0;
+  private readonly sentUntil = new Map<string, number>();
+  /** Addresses whose last email failed: how often in a row, and when to try again. */
+  private readonly failing = new Map<string, { times: number; nextAt: number }>();
   private running = false;
   private stopped = false;
 
@@ -94,6 +102,7 @@ export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy 
       this.logger.warn('DASHBOARD_URL is not set, so admin emails will go out without links');
     }
     this.cursor = windowEndAt(Date.now(), this.intervalMs, AdminNotificationsService.LAG_MS);
+    this.recipients.forEach((to) => this.sentUntil.set(to, this.cursor));
     this.logger.log(
       `Admin activity emails are on: every ${this.intervalMs / 60000} min to ${this.recipients.length} address(es)`,
     );
@@ -118,9 +127,28 @@ export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy 
     try {
       const end = windowEndAt(Date.now(), this.intervalMs, AdminNotificationsService.LAG_MS);
       if (end > this.cursor) {
-        const start = Math.max(this.cursor, end - MAX_WINDOW_MS);
-        await this.processWindow(new Date(start), new Date(end));
+        // One scan per starting point: normally one, two while an address lags.
+        const byStart = new Map<number, string[]>();
+        for (const to of this.recipients) {
+          if ((this.failing.get(to)?.nextAt ?? 0) > end) continue;
+          const start = Math.max(this.sentUntil.get(to) ?? this.cursor, end - MAX_WINDOW_MS);
+          byStart.set(start, [...(byStart.get(start) ?? []), to]);
+        }
+        // Before the scan, so that a failing one is retried at the next tick
+        // and not every second. What is still to be sent is in `sentUntil`.
         this.cursor = end;
+        for (const [start, recipients] of byStart) {
+          const { missed } = await this.processWindow(new Date(start), new Date(end), recipients);
+          for (const to of recipients) {
+            if (missed.includes(to)) {
+              const times = (this.failing.get(to)?.times ?? 0) + 1;
+              this.failing.set(to, { times, nextAt: end + this.intervalMs * 2 ** Math.min(times - 1, 8) });
+            } else {
+              this.failing.delete(to);
+              this.sentUntil.set(to, end);
+            }
+          }
+        }
       }
     } catch (error) {
       this.logger.error('Admin email scan failed; the next scan retries this window', (error as Error)?.stack);
@@ -131,10 +159,15 @@ export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy 
   }
 
   /**
-   * Reads everything new in [from, to) and emails it to every recipient.
+   * Reads everything new in [from, to) and emails it to the recipients.
+   * `missed` lists the addresses whose email did not go out.
    * Public so a script can run one window by hand; it sends real email.
    */
-  async processWindow(from: Date, to: Date): Promise<{ sent: number; failed: number; activity: Activity }> {
+  async processWindow(
+    from: Date,
+    to: Date,
+    recipients: string[] = this.recipients,
+  ): Promise<{ sent: number; missed: string[]; activity: Activity }> {
     const label = `${from.toISOString()} to ${to.toISOString()}`;
     const [approvals, species, domains, projects] = await Promise.all([
       this.readPendingApprovals(from, to),
@@ -146,28 +179,28 @@ export class AdminNotificationsService implements OnModuleInit, OnModuleDestroy 
 
     if (isEmpty(activity)) {
       this.logger.debug(`Window ${label}: nothing new`);
-      return { sent: 0, failed: 0, activity };
+      return { sent: 0, missed: [], activity };
     }
 
     const { subject, context } = renderActivity(activity, this.dashboardUrl);
     let sent = 0;
-    let failed = 0;
+    const missed: string[] = [];
     // One email per address, so recipients do not see each other, and one at
     // a time: parallel bursts are what SMTP providers throttle.
-    for (const to of this.recipients) {
+    for (const to of recipients) {
       const ok = await this.email.sendAdminActivityEmail({ to, subject, context });
       if (ok) sent++;
       else {
-        failed++;
-        this.logger.warn(`Admin activity email to ${maskEmail(to)} failed`);
+        missed.push(to);
+        this.logger.warn(`Admin activity email to ${maskEmail(to)} failed; a later scan tries again`);
       }
     }
 
     this.logger.log(
       `Window ${label}: ${approvals.length} projects with pending approvals, ${species.length} species requests, ` +
-        `${domains.length} domains, ${projects.length} projects; ${sent} emails sent, ${failed} failed`,
+        `${domains.length} domains, ${projects.length} projects; ${sent} emails sent, ${missed.length} failed`,
     );
-    return { sent, failed, activity };
+    return { sent, missed, activity };
   }
 
   // ── Reads ──────────────────────────────────────────────────────────────────

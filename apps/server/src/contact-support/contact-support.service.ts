@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { EmailService } from 'src/email/email.service';
 import { maskEmail } from '../common/utils/mask-email';
 
@@ -36,6 +36,8 @@ export class ContactSupportService {
 
     if (!sent) {
       this.logger.error(`Failed to send contact support email from ${maskEmail(email)}`);
+      // It used to answer "submitted successfully", and the message was gone.
+      throw new ServiceUnavailableException('Your message could not be sent. Please try again later.');
     }
   }
 }

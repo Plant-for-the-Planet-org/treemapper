@@ -53,15 +53,18 @@ export class NotificationRepository {
   async findByUserId(
     userId: number,
     query: NotificationQueryDto
-  ): Promise<{ notifications: Notification[]; total: number }> {
+  ): Promise<{ notifications: Notification[]; total: number; unreadCount: number }> {
     const { page = 1, limit = 20, unreadOnly, category, priority } = query;
     const offset = (page - 1) * limit;
 
-    let whereConditions = [eq(notifications.userId, userId), isNull(notifications.deletedAt)];
+    let whereConditions = [
+      eq(notifications.userId, userId),
+      eq(notifications.isArchived, false),
+      isNull(notifications.deletedAt),
+    ];
 
     if (unreadOnly) {
       whereConditions.push(eq(notifications.isRead, false));
-      whereConditions.push(eq(notifications.isArchived, false));
     }
 
     if (category) {
@@ -74,7 +77,7 @@ export class NotificationRepository {
 
     const whereClause = and(...whereConditions);
 
-    const [notificationsList, [{ count: totalCount }]] = await Promise.all([
+    const [notificationsList, [{ count: totalCount }], unreadCount] = await Promise.all([
       this.drizzle.db
         .select()
         .from(notifications)
@@ -86,12 +89,16 @@ export class NotificationRepository {
       this.drizzle.db
         .select({ count: count() })
         .from(notifications)
-        .where(whereClause)
+        .where(whereClause),
+
+      // Of the whole list, not of this page.
+      this.getUnreadCount(userId),
     ]);
 
     return {
       notifications: notificationsList,
-      total: totalCount
+      total: totalCount,
+      unreadCount,
     };
   }
 

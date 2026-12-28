@@ -63,6 +63,9 @@ export interface ProjectDevice {
 }
 
 export interface ProjectDeviceStats {
+  // Active members of the project, with or without a phone. A message to the
+  // whole team reaches all of them in the app.
+  members: number;
   total: number;
   online: number;
   notificationsEnabled: number;

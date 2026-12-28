@@ -10,7 +10,10 @@ export const selectedTempalte=(name)=>{
     return contactSupportTemplate
   }else if(name==='adminActivity'){
     return adminActivityTemplate
-  }else{
+  }else if(name==='project-invite'){
     return inviteTemplate
   }
+  // An unknown name used to get the invite, so a wrong name would have mailed
+  // someone "You're invited" with a dead button.
+  throw new Error(`No email template named ${name}`)
 }

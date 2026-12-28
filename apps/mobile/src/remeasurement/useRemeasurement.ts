@@ -20,6 +20,7 @@ import { InterventionData } from 'src/types/interface/slice.interface'
 import { AnalyticsEvents, captureAnalyticsEvent } from 'src/utils/analytics'
 import { AllInterventionType } from 'src/utils/constants/knownIntervention'
 import { applyDue, clearDue, refreshDue } from './dueStore'
+import { refreshUnread } from 'src/notifications/unread'
 import { ReminderTap, onReminderTap, watchPushTaps } from './pushTap'
 
 /** [west, south, east, north] of a project's due records, or null when there are none here. */
@@ -77,7 +78,7 @@ const useRemeasurement = () => {
         category: 'remeasurement',
         source: 'push',
       })
-      markNotificationAsRead(notificationUid).catch(() => undefined)
+      markNotificationAsRead(notificationUid).then(refreshUnread).catch(() => undefined)
     }
     // popTo, not navigate: from another screen, navigate puts a second Home on
     // top, and closing that one later stops reminder taps from being heard.

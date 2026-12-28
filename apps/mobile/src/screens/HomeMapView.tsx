@@ -17,10 +17,12 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import PatrolSyncTile from 'src/components/patrol/PatrolSyncTile'
 import DueFilterChip from 'src/remeasurement/DueFilterChip'
 import useRemeasurement from 'src/remeasurement/useRemeasurement'
+import useNotifications from 'src/notifications/useNotifications'
 import { getMobileHealth } from 'src/api/api.fetch'
 const HomeMapView = () => {
 
   useRemeasurement()
+  useNotifications()
   const [showFilterModal, setShowFilterModal] = useState(false)
   const [showProjectModal, setShowProjectModal] = useState(false)
   const [recenterRequest, setRecenterRequest] = useState(0)

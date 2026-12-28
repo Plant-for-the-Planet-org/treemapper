@@ -480,6 +480,12 @@ export const markSingleNotificationRead = async (token: string, id: number) => {
   return result;
 };
 
+export const archiveNotification = async (token: string, id: number) => {
+  const uri = `${patchUrlApi.markRead}/${id}/archive`;
+  const result = await fetchPatchCall(uri, {}, token);
+  return result;
+};
+
 
 
 export const updateProjectSettings = async (token: string, params, prid) => {

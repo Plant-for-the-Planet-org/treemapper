@@ -39,16 +39,20 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   prefill: ComposePrefill
-  fleetCount: number
+  memberCount: number
+  // Phones in the project a push can reach.
+  reachableCount: number
   onSent: () => void
 }
 
-const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSent }: Props) => {
+const SendNotificationDialog = ({ open, onOpenChange, prefill, memberCount, reachableCount, onSent }: Props) => {
   const [recipients, setRecipients] = useState<Recipients>('fleet')
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
   const [priority, setPriority] = useState<Priority>('normal')
   const [sending, setSending] = useState(false)
+  // The whole team takes a second click, because a send cannot be taken back.
+  const [confirming, setConfirming] = useState(false)
 
   const selectedProject = useProjectStore(state => state.selectedProject)
   const { accessToken } = useToken()
@@ -64,13 +68,16 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
       setTitle((prefill.title ?? '').slice(0, TITLE_MAX))
       setMessage((prefill.message ?? '').slice(0, MESSAGE_MAX))
       setPriority('normal')
+      setConfirming(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, prefill])
 
-  const recipientCount = recipients === 'fleet' ? fleetCount : prefillUids.length
+  const people = `${memberCount} ${memberCount === 1 ? 'member' : 'members'}`
+  const phones = `${reachableCount} ${reachableCount === 1 ? 'phone' : 'phones'}`
+  const recipientCount = recipients === 'fleet' ? memberCount : prefillUids.length
   const targetLabel = recipients === 'fleet'
-    ? 'Whole fleet'
+    ? 'Whole team'
     : prefill.targetLabel ?? `${prefillUids.length} device${prefillUids.length !== 1 ? 's' : ''}`
 
   const canSend = title.trim().length > 0 && message.trim().length > 0
@@ -113,7 +120,7 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
         // Nothing was reachable. Stale fleet counts make this reachable from a
         // dialog whose Send button looked enabled.
         case 'no_recipients':
-          toast.warning(response?.message || 'No reachable devices right now')
+          toast.warning(response?.message || 'There is nobody to send this to')
           return
 
         // Some phones have it, some do not. Not a failure worth resending.
@@ -135,12 +142,17 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
           )
           break
 
+        // Nobody has a phone a push can reach, but the message is there.
+        case 'notification_in_app_only':
+          toast.warning(response?.message || 'Saved in the app. No phone could get a push.')
+          break
+
         default: {
           track('push_notification_sent', { recipients, partial: false })
-          const skipped = result?.devicesWithoutPushId ?? 0
+          const inApp = result?.usersInAppOnly ?? 0
           toast.success(
             result
-              ? `Sent to ${result.pushAccepted} device(s)${skipped > 0 ? `, ${skipped} in-app only` : ''}`
+              ? `Sent to ${result.pushAccepted} device(s)${inApp > 0 ? `, ${inApp} member(s) see it in the app only` : ''}`
               : response?.message || 'Notification sent',
           )
         }
@@ -161,7 +173,11 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
   }) => (
     <button
       type="button"
-      onClick={() => !disabled && setRecipients(value)}
+      onClick={() => {
+        if (disabled) return
+        setRecipients(value)
+        setConfirming(false)
+      }}
       disabled={disabled}
       className={cn(
         'flex-1 flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors',
@@ -190,8 +206,8 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
             Send push notification
           </DialogTitle>
           <DialogDescription>
-            Goes to the TreeMapper mobile app and to each recipient&apos;s in-app
-            notification list. Arrival depends on the device being reachable.
+            Everyone you send this to finds it in their notification list, in the
+            app and here. People with notifications on also get it on their phone.
           </DialogDescription>
         </DialogHeader>
 
@@ -200,8 +216,8 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
           <div className="space-y-1.5">
             <Label className="text-xs text-gray-500">Recipients</Label>
             <div className="flex gap-2">
-              <RecipientButton value="fleet" icon={Users} label="Whole fleet"
-                sub={`${fleetCount} reachable`} />
+              <RecipientButton value="fleet" icon={Users} label="Whole team"
+                sub={`${people}, ${phones} with push`} />
               <RecipientButton value="selected" icon={Smartphone}
                 label={hasSelection ? targetLabel : 'Selected devices'}
                 sub={hasSelection
@@ -275,17 +291,34 @@ const SendNotificationDialog = ({ open, onOpenChange, prefill, fleetCount, onSen
           )}
         </div>
 
+        {confirming && (
+          <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+            This goes to all {people} of this project and to {phones} right away.
+            It cannot be taken back.
+          </p>
+        )}
+
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>
-            Cancel
+          <Button
+            variant="outline"
+            onClick={() => (confirming ? setConfirming(false) : onOpenChange(false))}
+            disabled={sending}
+          >
+            {confirming ? 'Back' : 'Cancel'}
           </Button>
-          <Button onClick={handleSend} disabled={!canSend} className="bg-[#007A49] hover:bg-green-700 text-white">
+          <Button
+            onClick={() => (recipients === 'fleet' && !confirming ? setConfirming(true) : handleSend())}
+            disabled={!canSend} className="bg-[#007A49] hover:bg-green-700 text-white">
             {sending
               ? <Loader2 size={15} className="mr-1.5 animate-spin" />
               : <Send size={15} className="mr-1.5" />}
             {sending
               ? 'Sending...'
-              : `Send to ${recipientCount} ${recipientCount === 1 ? 'device' : 'devices'}`}
+              : confirming
+                ? 'Yes, send to everyone'
+                : recipients === 'fleet'
+                  ? `Send to ${people}`
+                  : `Send to ${recipientCount} ${recipientCount === 1 ? 'device' : 'devices'}`}
           </Button>
         </DialogFooter>
       </DialogContent>

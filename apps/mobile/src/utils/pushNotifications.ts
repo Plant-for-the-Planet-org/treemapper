@@ -2,6 +2,7 @@ import { Platform } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import notifee, { AndroidImportance, AuthorizationStatus } from '@notifee/react-native'
 import {
+  deleteToken,
   getMessaging,
   getToken,
   onMessage,
@@ -68,6 +69,24 @@ export const getPushToken = async (): Promise<string | null> => {
   }
 }
 
+const RELEASE_TIMEOUT_MS = 5000
+
+/**
+ * On logout. Gives the token back to Firebase, so nothing meant for the person
+ * who left can reach this phone, whatever the server still has stored. The
+ * next sign-in gets a new one. Never throws and never holds up the logout.
+ */
+export const releasePushToken = async (): Promise<void> => {
+  try {
+    await Promise.race([
+      deleteToken(getMessaging()),
+      new Promise(resolve => setTimeout(resolve, RELEASE_TIMEOUT_MS)),
+    ])
+  } catch {
+    // No signal or no Play services.
+  }
+}
+
 // FCM rotates tokens on its own schedule. Returns the unsubscribe function.
 export const subscribeToPushTokenRefresh = (listener: (token: string) => void): (() => void) =>
   onTokenRefresh(getMessaging(), listener)
@@ -96,7 +115,10 @@ export const initializePushNotifications = async (): Promise<void> => {
           // Data-only message: nothing to show.
           return
         }
+        const uid = message.data?.notificationUid
         await notifee.displayNotification({
+          // The same reminder sent twice replaces itself.
+          ...(typeof uid === 'string' && uid ? { id: uid } : {}),
           title: notification.title,
           body: notification.body,
           data: message.data,

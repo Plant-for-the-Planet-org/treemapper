@@ -95,6 +95,8 @@ export interface Device {
 }
 
 export interface FleetStats {
+  // Active members of the project, with or without a phone.
+  members: number
   total: number
   online: number
   notificationsEnabled: number
@@ -123,6 +125,8 @@ export interface NotifyResult {
   batchId: string | null
   devicesTargeted: number
   usersNotified: number
+  // Of those, the people who got no push and see it in the app only.
+  usersInAppOnly: number
   devicesWithoutPushId: number
   pushAccepted: number
   pushConfigured: boolean

@@ -625,7 +625,6 @@ const DeviceDetail = ({
       <div className="space-y-2">
         <Button
           onClick={onNotify}
-          disabled={!reachable}
           className="w-full bg-[#007A49] hover:bg-green-700 text-white"
         >
           <Send size={15} className="mr-1.5" />
@@ -633,7 +632,7 @@ const DeviceDetail = ({
         </Button>
         {!reachable && (
           <p className="text-[11px] text-gray-400 text-center">
-            This device cannot receive notifications right now.
+            This device gets no push right now. The message waits in the app.
           </p>
         )}
 
