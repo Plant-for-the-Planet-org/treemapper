@@ -99,7 +99,11 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
 
   // Initialize app data when token is available
   useEffect(() => {
-    if (accessToken && !User && appState === 'idle') {
+    // The user alone is not enough outside the standalone pages: coming from
+    // one that loads no projects (an invite on an old /dashboard link), the
+    // page here would wait for a project list nobody asked for.
+    const projectsMissing = variant !== 'standalone' && projects.length === 0;
+    if (accessToken && appState === 'idle' && (!User || projectsMissing)) {
       initializeApp();
     } else if (User && appState === 'idle') {
       // Layout remounted (e.g. crossing route-group subtrees) with data
@@ -147,7 +151,14 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
   const fetchWorkspaceAndProjects = async () => {
     const response = await getMyWorkspaceProjects(accessToken);
     if (response?.statusCode !== 200) {
-      throw new Error('Failed to fetch workspace and projects');
+      // Keep the status, so a rejected token stops at "Sign in again" instead
+      // of being retried.
+      const failure = new Error(
+        response?.message || 'Failed to fetch workspace and projects'
+      ) as Error & { statusCode?: number; code?: string };
+      failure.statusCode = response?.statusCode;
+      failure.code = response?.code;
+      throw failure;
     }
 
     addProjects(response.data.projects);
@@ -174,6 +185,11 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
       const projectLinkInviteId = searchParams.get('project-link');
       noteProfileLoaded(userData.createdAt, projectInviteId || projectLinkInviteId ? 'invite' : 'direct');
       if (projectInviteId || projectLinkInviteId) {
+        // No onboarding and no personal project before the invite is answered.
+        // A project or workspace page behind the modal still needs its data.
+        if (variant !== 'standalone' && userData.primaryWorkspaceUid) {
+          await fetchWorkspaceAndProjects();
+        }
         setAppState('success');
         return;
       }
@@ -235,6 +251,9 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
   const handleError = () => {
     if (retryCount > 0) {
       setRetryCount(prev => prev - 1);
+      // The user is stored before the projects load. Left there, the retry
+      // would take it for a finished load and never ask for them again.
+      useUserStore.getState().clearUser();
       setTimeout(() => {
         setAppState('idle'); // This will trigger initializeApp again
       }, 5000);

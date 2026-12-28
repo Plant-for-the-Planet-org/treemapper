@@ -26,14 +26,17 @@ export default function LoginContent() {
   const [loading, setLoading] = useState<string | false>(false);
   const router = useRouter();
   const pathname = usePathname();
-  const { user, tokenError, tokenLoading, accessToken } = useAccessToken()
+  const { tokenLoading, accessToken } = useAccessToken()
+  // Auth0 refused an unverified email: the modal below must stay on screen.
+  const verificationRequired = searchParams.get('verification') === 'required';
 
+  // Go by the token, not the profile: nothing on this page loads the profile.
+  // `replace`, so Back does not return here and bounce forward again.
   useEffect(() => {
-    if (!tokenLoading && user) {
-      router.push(getSafeRedirectPath(returnTo));
-      return
+    if (!tokenLoading && accessToken && !verificationRequired) {
+      router.replace(getSafeRedirectPath(returnTo));
     }
-  }, [user, tokenLoading, router, returnTo]);
+  }, [accessToken, tokenLoading, verificationRequired, router, returnTo]);
 
   // When the user starts a login redirect and then comes back (browser back),
   // the page is restored from the bfcache with `loading` still set, leaving
