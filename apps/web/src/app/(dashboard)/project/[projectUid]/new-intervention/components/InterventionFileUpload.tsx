@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils";
 
 // Dedicated GeoJSON/KML upload for the new-intervention page.
 // Kept separate from the shared component so its geometry rules are explicit
-// and local to this flow: multi-tree accepts polygons only, single-tree
-// accepts points only, and the allowed types are always driven by the prop
+// and local to this flow: single-tree accepts points only, every other type
+// (multi-tree included) a point or an area, and the allowed types are always driven by the prop
 // (no silent "Point only" default).
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB

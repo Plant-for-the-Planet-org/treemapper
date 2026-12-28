@@ -1153,6 +1153,7 @@ export class ProjectsService {
         statusCode: 201,
         error: null,
         data: {
+          uid: result[0].uid,
           link: result[0].token
         },
         code: 'invitation_link_created',

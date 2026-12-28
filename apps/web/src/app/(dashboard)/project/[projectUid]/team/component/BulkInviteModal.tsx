@@ -92,7 +92,8 @@ const BulkInvitationModal = ({ isOpen, onClose }) => {
             if (response && (response.statusCode == 200 || response.statusCode == 201)) {
                 track('invite_link_created', { domain_restricted: uniqueDomains.length > 0 })
                 const generatedLink = {
-                    id: Date.now().toString(),
+                    // Deleting a link needs the server's uid, not a made-up id.
+                    id: response.data.uid,
                     invitationlink: response.data.link,
                     restriction: uniqueDomains,
                     created_at: new Date().toISOString(),
