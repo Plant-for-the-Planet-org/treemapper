@@ -97,6 +97,17 @@ export const postDataConvertor = (d: InterventionData[]) => {
                     p2Id: el.sample_trees[0].tree_id,
                 })
             }
+            // Nothing to upload, but without it the record never reaches SYNCED. Not
+            // before the tree itself is uploaded: it marks the whole record as sent.
+            if (el.hid !== '' && el.sample_trees[0].status === 'SKIP_REMEASUREMENT') {
+                quae.push({
+                    type: 'skipRemeasurement',
+                    priority: 1,
+                    nextStatus: 'SYNCED',
+                    p1Id: el.intervention_id,
+                    p2Id: el.sample_trees[0].tree_id,
+                })
+            }
         } else {
             if (el.hid === '') {
                 quae.push({

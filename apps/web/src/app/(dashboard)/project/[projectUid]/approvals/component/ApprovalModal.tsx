@@ -25,8 +25,6 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
 import { formatDistanceToNow } from 'date-fns';
 import {
   Check,
@@ -48,12 +46,8 @@ interface ApprovalModalProps {
   /** May decide, and writes comments as a reviewer. */
   isAdmin: boolean;
   onClose: () => void;
-  onStatusChange: (
-    newStatus: ApprovalStatus,
-    comment: string,
-    isInternal: boolean
-  ) => Promise<boolean> | void;
-  onCommentAdd: (comment: string, isInternal: boolean) => Promise<boolean> | void;
+  onStatusChange: (newStatus: ApprovalStatus, comment: string) => Promise<boolean> | void;
+  onCommentAdd: (comment: string) => Promise<boolean> | void;
 }
 
 export const ApprovalModal: React.FC<ApprovalModalProps> = ({
@@ -66,7 +60,6 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
 }) => {
   const { accessToken } = useToken();
   const [comment, setComment] = useState('');
-  const [isInternal, setIsInternal] = useState(false);
   const [showCommentForm, setShowCommentForm] = useState(false);
   const [targetStatus, setTargetStatus] = useState<ApprovalStatus | null>(null);
   const [currentThread, setCurrentThread] = useState<ReviewThread | null>(null);
@@ -91,7 +84,6 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
     : null;
   useEffect(() => {
     setComment('');
-    setIsInternal(false);
     setShowCommentForm(false);
     setTargetStatus(null);
     setCurrentThread(null);
@@ -218,7 +210,7 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
         return;
       }
       setSubmitting(true);
-      const ok = await onStatusChange(targetStatus, comment.trim(), isInternal);
+      const ok = await onStatusChange(targetStatus, comment.trim());
       setSubmitting(false);
       // Status change moves the card and the parent closes the modal.
       // Keep the form on failure so the user can retry.
@@ -226,7 +218,7 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
     } else {
       if (!comment.trim()) return;
       setSubmitting(true);
-      const ok = await onCommentAdd(comment.trim(), isInternal);
+      const ok = await onCommentAdd(comment.trim());
       if (ok !== false) {
         // Refresh the thread inline so the new comment shows without
         // closing the modal or reloading the board.
@@ -241,7 +233,6 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
     }
 
     setComment('');
-    setIsInternal(false);
     setShowCommentForm(false);
     setTargetStatus(null);
   };
@@ -250,7 +241,7 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
   const handleApprove = async () => {
     if (submitting) return;
     setSubmitting(true);
-    const ok = await onStatusChange('approved', '', isInternal);
+    const ok = await onStatusChange('approved', '');
     setSubmitting(false);
     if (ok === false) return;
   };
@@ -259,7 +250,7 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
   const handleStartReview = async () => {
     if (submitting) return;
     setSubmitting(true);
-    const ok = await onStatusChange('in_review', '', isInternal);
+    const ok = await onStatusChange('in_review', '');
     setSubmitting(false);
     if (ok === false) return;
   };
@@ -274,7 +265,6 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
     setShowCommentForm(false);
     setTargetStatus(null);
     setComment('');
-    setIsInternal(false);
   };
 
   const relativeTime = (date?: string | Date | null) => {
@@ -548,7 +538,7 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-medium text-foreground">{author}</span>
                             <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-medium', isReviewer ? 'bg-amber-50 text-amber-700' : 'bg-muted text-muted-foreground')}>
-                              {c.authorRole === 'contributor' ? 'Field collector' : isReviewer && c.type !== 'general' ? 'Internal note' : titleCase(c.authorRole)}
+                              {c.authorRole === 'contributor' ? 'Field collector' : titleCase(c.authorRole)}
                             </span>
                             <span className="text-xs text-muted-foreground">{relativeTime(c.createdAt)}</span>
                           </div>
@@ -579,10 +569,7 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
                     className="resize-none"
                   />
                   {isAdmin && (
-                    <div className="mt-2 flex items-center gap-2">
-                      <Checkbox id="internal-note" checked={isInternal} onCheckedChange={(v) => setIsInternal(v as boolean)} />
-                      <Label htmlFor="internal-note" className="text-xs text-muted-foreground">Internal note (visible to reviewers only)</Label>
-                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">Project members can read this comment.</p>
                   )}
                   <div className="mt-2 flex justify-end">
                     <Button size="sm" disabled={submitting || !comment.trim()} onClick={handleSubmit}>
@@ -626,10 +613,7 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
                     className="resize-none bg-background"
                   />
                   {isAdmin && (
-                    <div className="flex items-center gap-2">
-                      <Checkbox id="decision-internal" checked={isInternal} onCheckedChange={(v) => setIsInternal(v as boolean)} />
-                      <Label htmlFor="decision-internal" className="text-xs text-muted-foreground">Internal note</Label>
-                    </div>
+                    <p className="text-xs text-muted-foreground">Project members can read this reason.</p>
                   )}
                   <div className="flex gap-2">
                     <Button variant="outline" size="sm" className="flex-1" disabled={submitting} onClick={cancelDecisionForm}>

@@ -378,8 +378,7 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
 
   const handleStatusChange = async (
     newStatus: ApprovalStatus,
-    comment: string,
-    _isInternal: boolean
+    comment: string
   ): Promise<boolean> => {
     if (!selectedApproval || !isInterventionApproval(selectedApproval)) return false;
 
@@ -426,7 +425,7 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
     }
   };
 
-  const handleCommentAdd = async (comment: string, _isInternal: boolean): Promise<boolean> => {
+  const handleCommentAdd = async (comment: string): Promise<boolean> => {
     if (!selectedApproval || !isInterventionApproval(selectedApproval)) return false;
 
     const projectUid = resolveProjectUid(selectedApproval);
@@ -478,8 +477,7 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
 
   const handleSiteStatusChange = async (
     newStatus: ApprovalStatus,
-    comment: string,
-    _isInternal: boolean
+    comment: string
   ): Promise<boolean> => {
     if (!selectedApproval || !isSiteApproval(selectedApproval)) return false;
 
@@ -516,8 +514,7 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
   };
 
   const handleSiteCommentAdd = async (
-    comment: string,
-    _isInternal: boolean
+    comment: string
   ): Promise<boolean> => {
     if (!selectedApproval || !isSiteApproval(selectedApproval)) return false;
 

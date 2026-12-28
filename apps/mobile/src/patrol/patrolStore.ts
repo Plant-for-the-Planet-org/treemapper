@@ -184,8 +184,9 @@ export const addPatrolPhoto = async (patrolId: string, cameraUri: string, note: 
       lon: where.lon,
       taken_at: Date.now(),
     })
-    // A photo added after a failed sync makes the patrol worth sending again.
-    if (row.sync_status === 'FAILED') row.sync_status = 'NOT_SYNCED'
+    // Saving takes a few seconds, so the patrol can be uploaded by now. The new
+    // photo makes it worth sending again; the server keeps what it already has.
+    if (row.sync_status !== 'NOT_SYNCED') row.sync_status = 'NOT_SYNCED'
   })
 }
 

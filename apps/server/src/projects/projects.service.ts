@@ -8,7 +8,7 @@ import { PatchProjectDto } from './dto/patch-project.dto';
 import { AddProjectMemberDto } from './dto/add-project-member.dto';
 import { UpdateProjectRoleDto } from './dto/update-project-role.dto';
 import { UpdateExtraPermissionsDto } from './dto/update-extra-permissions.dto';
-import { eq, and, desc, ne, asc, isNull, inArray } from 'drizzle-orm';
+import { eq, and, or, desc, ne, asc, isNull, inArray } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { EmailService } from '../email/email.service';
 import { publicPageCacheKeys } from '../public-page/public-page.types';
@@ -2362,6 +2362,7 @@ export class ProjectsService {
           target: project.target,
           website: project.website,
           description: project.description,
+          purpose: project.purpose,
           classification: project.classification,
           image: project.image,
           videoUrl: project.videoUrl,
@@ -2527,11 +2528,15 @@ export class ProjectsService {
       website: (value: any) => this.cleanUrlValue(value),
       videoUrl: (value: any) => this.cleanUrlValue(value),
       image: (value: any) => this.cleanStringValue(value),
-      intensity: (value: any) => this.cleanStringValue(value),
       revisionPeriodicity: (value: any) => this.cleanStringValue(value),
 
       // Integer fields
       target: (value: any) => this.cleanIntegerValue(value),
+      // Percentage of the sample trees to measure again.
+      intensity: (value: any) => {
+        const percent = value === '' ? null : this.cleanIntegerValue(value);
+        return percent !== null && percent <= 100 ? percent : null;
+      },
 
       // Country code (3 character string)
       country: (value: any) => this.cleanCountryCode(value),
@@ -2795,7 +2800,8 @@ export class ProjectsService {
 
   async remove(membership: ProjectGuardResponse, userData: User) {
     try {
-      return await this.drizzleService.db.transaction(async (tx) => {
+      const moved: { auth0Id: string }[] = [userData];
+      const result = await this.drizzleService.db.transaction(async (tx) => {
         const [deleted] = await tx
           .update(project)
           .set({
@@ -2810,22 +2816,34 @@ export class ProjectsService {
         // deletedAt on use.
         if (deleted) await this.projectCacheService.invalidateProjectState(deleted.uid);
 
-        // Find other active projects where user is a member
-        const otherProjects = await tx
+        // Everyone whose home project this was needs a new one, not only the
+        // person deleting it. A home project someone cannot open leaves them on
+        // a dashboard with nothing in it.
+        const people = await tx
+          .select({ id: user.id, auth0Id: user.auth0Id })
+          .from(user)
+          .where(or(
+            eq(user.id, membership.userId),
+            deleted ? eq(user.primaryProjectUid, deleted.uid) : undefined,
+          ));
+
+        const otherProjects = people.length === 0 ? [] : await tx
           .select({
+            userId: projectMember.userId,
             projectUid: project.uid,
             workspaceUid: workspace.uid,
-            isPrimary: project.isPrimary,
-            isPersonal: project.isPersonal,
-            updatedAt: project.updatedAt
           })
           .from(project)
           .innerJoin(projectMember, eq(projectMember.projectId, project.id))
           .innerJoin(workspace, eq(workspace.id, project.workspaceId))
           .where(
             and(
-              eq(projectMember.userId, membership.userId),
+              inArray(projectMember.userId, people.map(p => p.id)),
+              // A removed member keeps their row, so it has to be left out here.
+              isNull(projectMember.deletedAt),
+              eq(projectMember.status, 'active'),
               eq(project.isActive, true),
+              isNull(project.deletedAt),
               ne(project.id, membership.projectId) // Exclude the deleted project
             )
           )
@@ -2836,29 +2854,18 @@ export class ProjectsService {
             desc(project.updatedAt)
           );
 
-        if (!otherProjects || otherProjects.length === 0) {
-          // No other projects, clear primary references
+        for (const person of people) {
+          const next = otherProjects.find(p => p.userId === person.id);
+          // With no other project both are cleared, which leads to onboarding.
           await tx
             .update(user)
             .set({
-              primaryProjectUid: null,
-              primaryWorkspaceUid: null
+              primaryProjectUid: next?.projectUid ?? null,
+              primaryWorkspaceUid: next?.workspaceUid ?? null
             })
-            .where(eq(user.id, membership.userId));
-        } else {
-          // Set the highest priority project as primary
-          const newPrimaryProject = otherProjects[0];
-          await tx
-            .update(user)
-            .set({
-              primaryWorkspaceUid: newPrimaryProject.workspaceUid,
-              primaryProjectUid: newPrimaryProject.projectUid
-            })
-            .where(eq(user.id, membership.userId));
+            .where(eq(user.id, person.id));
         }
-
-        // Always invalidate cache after transaction
-        await this.userCacheService.invalidateUser(userData);
+        moved.push(...people);
 
         this.auditLogsService.log('project', {
           action: 'soft_delete',
@@ -2877,6 +2884,10 @@ export class ProjectsService {
           code: 'project_deleted',
         };
       });
+
+      // After the commit: a request in between would cache the old home project.
+      for (const person of moved) await this.userCacheService.invalidateUser(person);
+      return result;
 
     } catch (error) {
       console.error('Error deleting project:', error);

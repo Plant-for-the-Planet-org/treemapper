@@ -14,15 +14,21 @@ export default function Landing() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const selectedProject = useProjectStore(state => state.selectedProject)
+  const projects = useProjectStore(state => state.projects)
   const primaryProjectUid = useUserStore(state => state.user?.primaryProjectUid)
 
   const hasInvite = !!(searchParams.get('project-invite') || searchParams.get('project-link'))
 
   useEffect(() => {
     if (hasInvite) return
-    const uid = selectedProject?.uid ?? primaryProjectUid
+    // The home project can be one the user is no longer in. Once the list is
+    // here, open one of theirs instead.
+    const home = projects.length > 0 && !projects.some(p => p.uid === primaryProjectUid)
+      ? projects[0].uid
+      : primaryProjectUid
+    const uid = selectedProject?.uid ?? home
     if (uid) router.replace(`/project/${uid}/overview`)
-  }, [hasInvite, selectedProject, primaryProjectUid, router])
+  }, [hasInvite, selectedProject, projects, primaryProjectUid, router])
 
   return (
     <div className="h-full w-full flex items-center justify-center">

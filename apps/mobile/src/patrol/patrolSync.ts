@@ -159,6 +159,12 @@ const runSync = async (patrolId: string): Promise<PatrolSyncResult> => {
 
   const { success, status, response } = await uploadPatrol(p.project_id, buildPayload(p))
   if (success && response?.data?.uid) {
+    // A photo or a note saved while this ran was not in it. Send those too,
+    // rather than calling the patrol uploaded.
+    const now = getPatrolData(patrolId)
+    if (now && (now.notes !== p.notes || now.photos.some((ph) => !p.photos.some((sent) => sent.photo_id === ph.photo_id)))) {
+      return runSync(patrolId)
+    }
     setStatus(patrolId, { sync_status: 'SYNCED', sync_error: '', server_uid: response.data.uid })
     return { ok: true }
   }

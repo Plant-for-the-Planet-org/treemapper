@@ -1386,6 +1386,7 @@ export class InterventionsService {
         captureStatus: CaptureStatus.COMPLETE,
         metadata: createInterventionDto.metadata || null,
         image: createInterventionDto.image || null,
+        description: createInterventionDto.description?.trim() || null,
         totalTreeCount: treeCount,
         source: 'web',
         ...(interventionRequiresApproval(projectData, 'web') && {

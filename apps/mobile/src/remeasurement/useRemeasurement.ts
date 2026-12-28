@@ -79,9 +79,11 @@ const useRemeasurement = () => {
       })
       markNotificationAsRead(notificationUid).catch(() => undefined)
     }
+    // popTo, not navigate: from another screen, navigate puts a second Home on
+    // top, and closing that one later stops reminder taps from being heard.
     // The simple view has no Plots tab.
     if (target === 'plots' && !isSimple) {
-      navigation.navigate('Home', { screen: 'Plots' })
+      navigation.popTo('Home', { screen: 'Plots' })
       void refreshDue()
       return
     }
@@ -89,7 +91,7 @@ const useRemeasurement = () => {
     dispatch(updateInterventionFilter('always'))
     dispatch(updateSelectedFilters([...AllInterventionType]))
     dispatch(updateRemeasurementFilter(true))
-    navigation.navigate('Home', { screen: 'Map' })
+    navigation.popTo('Home', { screen: 'Map' })
     const zoom = () => {
       const bounds = boundsOfDue(projectUid)
       if (bounds) dispatch(updateMapBounds({ bounds: bounds as any, key: 'DISPLAY_MAP' }))

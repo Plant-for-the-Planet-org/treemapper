@@ -14,6 +14,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   const { accessToken } = useToken();
 
   const projects = useProjectStore(state => state.projects);
+  const projectsLoaded = useProjectStore(state => state.projectsLoaded);
   const selectedProject = useProjectStore(state => state.selectedProject);
   const selectProject = useProjectStore(state => state.selectProject);
   const workspace = useProjectStore(state => state.workspace);
@@ -34,7 +35,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
     { uid: string; state: 'loading' } | { uid: string; state: 'denied' } | { uid: string; state: 'ok'; project: ProjectWithUserRoleI }
   >();
   useEffect(() => {
-    if (project || projects.length === 0 || !accessToken || !projectUid) return;
+    if (project || !projectsLoaded || !accessToken || !projectUid) return;
     if (access?.uid === projectUid) {
       if (access.state === 'ok') {
         const current = useProjectStore.getState().projects;
@@ -55,7 +56,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
         if (!current.some(p => p.uid === projectUid)) addProjects([...current, found]);
       })
       .catch(() => setAccess({ uid: projectUid, state: 'denied' }));
-  }, [project, projects, accessToken, projectUid, access, addProjects]);
+  }, [project, projectsLoaded, projects, accessToken, projectUid, access, addProjects]);
 
   // URL is the source of truth: hydrate the store from the path param.
   useEffect(() => {
@@ -75,7 +76,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   }, [project, selectedProject, selectProject, workspace, selectedWorkspce, setDefaultWorkspce, accessToken]);
 
   // Projects not loaded yet.
-  if (projects.length === 0) {
+  if (!projectsLoaded) {
     return (
       <div className="h-full w-full flex items-center justify-center">
         <Spinner />
@@ -94,17 +95,20 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
 
   // Project id in the URL is not one this user can access.
   if (!project) {
+    // Someone in no project at all has no dashboard to go back to.
+    const inNoProject = projects.length === 0;
     return (
       <div className="h-full w-full flex flex-col items-center justify-center gap-4 p-8 text-center">
         <h2 className="text-lg font-semibold">Project not found</h2>
         <p className="text-sm text-muted-foreground max-w-md">
           This project does not exist or you do not have access to it.
+          {inNoProject && ' You are not in any other project yet.'}
         </p>
         <button
-          onClick={() => router.push('/')}
+          onClick={() => router.push(inNoProject ? '/onboard' : '/')}
           className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 transition hover:bg-gray-100"
         >
-          Go to dashboard
+          {inNoProject ? 'Create or join a project' : 'Go to dashboard'}
         </button>
       </div>
     );

@@ -299,7 +299,7 @@ const GeneralSettings = ({ projectData, handleInputChange, handleSubmit, loading
             { value: 'small', label: 'Small (< 10 hectares)' }, { value: 'medium', label: 'Medium (10-100 hectares)' }, { value: 'large', label: 'Large (100-1000 hectares)' }, { value: 'enterprise', label: 'Enterprise (> 1000 hectares)' },
           ]} />
           <SelectField label="Intensity" name="intensity" value={projectData.intensity} onChange={handleInputChange} disabled={!canEdit} options={[
-            { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' },
+            { value: '25', label: '25%' }, { value: '50', label: '50%' }, { value: '75', label: '75%' }, { value: '100', label: '100%' },
           ]} />
         </div>
       </CollapsibleSection>
@@ -808,7 +808,7 @@ const ProjectSettings = () => {
           description: result.data.description || '',
           purpose: result.data.purpose || '',
           classification: result.data.classification || '',
-          intensity: result.data.intensity || '',
+          intensity: result.data.intensity ? String(result.data.intensity) : '',
           country: result.data.country || '',
           image: result.data.image ?? null,
           location: result.data.location ?? null,

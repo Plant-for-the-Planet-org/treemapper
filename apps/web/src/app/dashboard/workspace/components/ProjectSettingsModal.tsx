@@ -62,10 +62,10 @@ const SELECT_OPTIONS = {
   classification: ['environmental', 'social', 'economic', 'research', 'educational'],
   ecosystem: ['tropical_rainforest', 'temperate_forest', 'boreal_forest', 'grassland', 'wetland', 'desert', 'coastal', 'mountain'],
   scale: ['small', 'medium', 'large', 'enterprise'],
-  intensity: ['low', 'medium', 'high'],
+  intensity: ['25', '50', '75', '100'],
 } as const;
 
-const label = (v: string) => v.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+const label = (v: string) => /^\d+$/.test(v) ? `${v}%` : v.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 /* ─── reusable fields ──────────────────────────────────────────────────────── */
 
@@ -274,7 +274,7 @@ export default function ProjectSettingsModal({
             classification: d.classification || '',
             ecosystem: d.ecosystem || '',
             scale: d.scale || '',
-            intensity: d.intensity || '',
+            intensity: d.intensity ? String(d.intensity) : '',
             country: d.country || '',
             website: d.website || '',
             videoUrl: d.videoUrl || '',
