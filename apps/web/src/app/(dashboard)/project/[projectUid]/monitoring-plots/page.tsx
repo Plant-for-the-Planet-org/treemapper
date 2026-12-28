@@ -261,7 +261,9 @@ const MonitoringPlotsPage = () => {
               onBack={handleBack}
               onEdit={() => setShowEdit(true)}
               onDelete={() => setShowDelete(true)}
-              canManage={canManage}
+              // The server says who may change this plot: an admin, or the
+              // person who recorded it.
+              canManage={canManage || !!detail?.canChange}
               canCreate={canCreate}
               onAddPlant={() => { setNewTree(blankTree()); setShowAddPlant(true); }}
               onAddObservation={() => { setNewObservation(blankObservation()); setShowAddObservation(true); }}

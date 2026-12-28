@@ -24,6 +24,7 @@ import { ProjectCacheService } from 'src/cache/project-cache.service';
 import { UserCacheService } from 'src/cache/user-cache.service';
 import { AuditService, AuditLogQueryDto } from 'src/audit/audit.service';
 import { effectiveExtraPermissions } from './extra-permissions.util';
+import { isPlatformWorkspace } from './platform-project.util';
 
 // `viaWorkspaceAdmin` marks a membership the guard synthesized from a workspace
 // owner/admin role rather than read from `project_member`. Routes that are happy
@@ -389,7 +390,9 @@ export class ProjectsService {
       data: {
         ...row.project,
         workspace: row.workspace,
+        isPlatform: isPlatformWorkspace(row.workspace),
         userRole: membership.role,
+        extraPermissions: effectiveExtraPermissions(membership.role, membership.extraPermissions),
         viaWorkspaceAdmin: membership.viaWorkspaceAdmin === true,
       },
       code: 'project_access_fetched',
@@ -413,6 +416,7 @@ export class ProjectsService {
             deletedAt: project.deletedAt
           },
           projectRole: projectMember.projectRole,
+          extraPermissions: projectMember.extraPermissions,
           workspace: {
             uid: workspace.uid,
             name: workspace.name,
@@ -455,9 +459,12 @@ export class ProjectsService {
         statusCode: 200,
         error: null,
         data: {
-          projects: projectsResult.filter(el => el.project.deletedAt === null).map(({ project, projectRole, workspace }) => ({
+          projects: projectsResult.filter(el => el.project.deletedAt === null).map(({ project, projectRole, extraPermissions, workspace }) => ({
             ...project,
+            isPlatform: isPlatformWorkspace(workspace),
             userRole: projectRole,
+            // What the member may do beyond the role, so the web can show it.
+            extraPermissions: effectiveExtraPermissions(projectRole, extraPermissions),
             workspace: workspace
           })),
           workspaces: workspacesResult.map(({ workspace, workspaceRole, memberStatus }) => ({
@@ -584,8 +591,7 @@ export class ProjectsService {
         .innerJoin(workspace, eq(project.workspaceId, workspace.id))
         .where(eq(project.id, projectId))
         .limit(1);
-      if (!row) return false;
-      return row.slug === 'platform-projects' || row.type === 'platform';
+      return isPlatformWorkspace(row);
     } catch {
       return false;
     }

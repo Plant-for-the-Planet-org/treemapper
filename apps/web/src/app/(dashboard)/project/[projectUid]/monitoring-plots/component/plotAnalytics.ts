@@ -71,6 +71,8 @@ export type PlotObservation = {
 };
 
 export type PlotDetail = {
+  /** Whether this person may edit or delete the plot. Decided by the server. */
+  canChange?: boolean;
   uid: string;
   hid: string;
   name: string | null;

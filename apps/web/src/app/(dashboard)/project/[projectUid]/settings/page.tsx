@@ -14,6 +14,7 @@ import GeoJSONUpload from '@/component/GeoJSONfileupload'
 import { deleteProject, getSingleProjectDetails, updateProjectSettings, getProjectImages, addProjectImage, deleteProjectImage, generatePreSignUrl, getProjectApiKey, generateProjectApiKey, revokeProjectApiKey } from '@shared-core/fetchApi/api.fetch'
 import { useToken } from '@/context/useTokenContext'
 import useProjectStore from '@shared-core/store/useProjectStore'
+import { ProjectRoleGate } from '@/component/ProjectRoleGate'
 import { useUserStore } from '@shared-core/store/useUserStore'
 import { toast } from 'react-toastify'
 
@@ -741,7 +742,7 @@ const ProjectSettings = () => {
   const currentUser = useUserStore(state => state.user)
   const userRole = selectedProject?.userRole
 
-  const isPlatformWorkspace = selectedWorkspce?.slug === 'platform-projects'
+  const isPlatformWorkspace = !!selectedProject?.isPlatform
   const isImpersonatingSuperAdmin = currentUser?.impersonated === true && currentUser?.type === 'superadmin'
   // Only the platform workspace OWNER (not workspace admins) may edit platform-linked projects.
   const isWorkspaceOwner = selectedWorkspce?.userRole === 'owner'
@@ -1167,4 +1168,10 @@ const ProjectSettings = () => {
   )
 }
 
-export default ProjectSettings
+export default function ProjectSettingsPage() {
+  return (
+    <ProjectRoleGate label="Project settings" allow={access => access.openSettings}>
+      <ProjectSettings />
+    </ProjectRoleGate>
+  )
+}

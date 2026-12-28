@@ -795,6 +795,15 @@ the migration has landed. Shape of `apps/web/src/app`:
   `src/lib/projectAccess.ts` -- those constants are the client half of the
   server's `@ProjectRoles(...)` and must be kept in step. They are UX gates
   only.
+- **What a person may open or do in a project comes from `useProjectAccess()`**
+  (rules in `getProjectAccess`, same file). The menu, `ProjectRoleGate` and the
+  buttons read it. It counts `extraPermissions` too, so a contributor with
+  `approve_site` or `manage_form` gets that page. On a platform project the
+  project role alone does not allow a review decision, as in
+  `ApprovalDecisionGuard`.
+- **Do not check the workspace slug on the web.** The project routes send
+  `isPlatform`; the rule is `isPlatformWorkspace` in
+  `apps/server/src/projects/platform-project.util.ts`.
 
 Two checklist items in the migration doc are still open, both needing a browser
 with real auth: confirming the 34 store readers against URL hydration, and the
@@ -1716,8 +1725,7 @@ no TanStack Query on this screen.
 > `const showTreeMatch = false`, so the whole "Matching" group is gone from the
 > sidebar. Everything below still works and a direct URL still reaches the
 > page; flip that one line to bring the entry back. The other gate on the
-> entry, `isPlatformProjectWorkspace` (workspace slug `platform-projects`), is
-> unreachable while the flag is false.
+> entry, `selectedProject.isPlatform`, is unreachable while the flag is false.
 
 **Split into hooks and panes on 2026-08-03** (`page.tsx` was 1553 lines and 32
 `useState` calls). `page.tsx` is now the role gate plus a composition root:

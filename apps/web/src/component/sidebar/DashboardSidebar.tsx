@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/sidebar'
 import { subpageFromPath, projectHref } from '@/lib/projectRoutes'
 import { logout } from '@/lib/logout'
-import { canWriteToProject, isProjectAdmin } from '@/lib/projectAccess'
+import { useProjectAccess } from '@/hooks/useProjectAccess'
 import { track } from '@/lib/analytics/client'
 
 // The same documentation site the login and product pages link to.
@@ -81,10 +81,10 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
   } = useProjectStore(state => state)
 
   const projectRole = selectedProject?.userRole
-  const isContributor = projectRole === 'contributor'
-  // Same helper the pages use, so a nav item can never appear for someone the
+  // Same rules the pages use, so a nav item can never appear for someone the
   // page (and the API behind it) will refuse.
-  const isAdminOrOwner = isProjectAdmin(projectRole)
+  const access = useProjectAccess()
+  const isAdminOrOwner = access.isAdmin
 
   // The Workspace settings area is for people who own or admin at least one
   // workspace -- regardless of which project is currently selected. We resolve
@@ -164,7 +164,6 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
 
   const canImpersonate = User?.type === 'superadmin'
   const isImpersonating = !!(User as { impersonated?: boolean } | null)?.impersonated
-  const isPlatformProjectWorkspace = selectedProject?.workspace?.slug?.toLowerCase() === 'platform-projects'
   // TreeMatch is hidden from the sidebar for now. The page and its API are still
   // there and a direct URL still works, so this only takes the entry out of the
   // nav. Flip to true to bring the "Matching" group back.
@@ -219,24 +218,22 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
         { icon: LayoutDashboard, label: 'Overview', id: '' },
         { icon: MapPin, label: 'Sites', id: 'sites' },
         { icon: Leaf, label: 'Species', id: 'species' },
-        ...(!isContributor ? [{ icon: Users, label: 'Team', id: 'team' }] : []),
+        ...(access.openTeam ? [{ icon: Users, label: 'Team', id: 'team' }] : []),
       ],
     },
     {
       label: 'Field Data',
       items: [
         { icon: Activity, label: 'Interventions', id: 'intervention' },
-        // Owner and admin only for now. Plots are a monitoring tool rather than
-        // a capture flow, and who should see them beyond the people running the
-        // project is still an open question. The page and its API stay open to
-        // contributors and observers, so this is a nav decision, not a guard.
-        ...(isAdminOrOwner ? [{ icon: Grid2x2, label: 'Plots', id: 'monitoring-plots' }] : []),
+        // Contributors record plots on the phone and may create them here.
+        // Observers can still open the page by URL and read.
+        ...(access.showPlots ? [{ icon: Grid2x2, label: 'Plots', id: 'monitoring-plots' }] : []),
         // Recorded on the mobile app. Owners and admins see every patrol,
         // contributors only their own; observers have no route at all.
-        ...(canWriteToProject(projectRole) ? [{ icon: Route, label: 'Patrols', id: 'patrols' }] : []),
+        ...(access.canWrite ? [{ icon: Route, label: 'Patrols', id: 'patrols' }] : []),
         ...(isAdminOrOwner ? [{ icon: Upload, label: 'Bulk Upload', id: 'bulkupload' }] : []),
-        ...(!isContributor ? [{ icon: CheckSquare, label: 'Approvals', id: 'approvals' }] : []),
-        ...(!isContributor ? [{ icon: FileText, label: 'Forms', id: 'forms' }] : []),
+        ...(access.openApprovals ? [{ icon: CheckSquare, label: 'Approvals', id: 'approvals' }] : []),
+        ...(access.openForms ? [{ icon: FileText, label: 'Forms', id: 'forms' }] : []),
         // Owner and admin only: the fleet shows every member's device name,
         // locale, timezone, storage and unsynced work, and there is still no
         // way for a member to see or remove their own devices.
@@ -247,7 +244,7 @@ export default function DashboardSidebar({ createNewProject, openProfileSetting,
         ...(isAdminOrOwner ? [{ icon: Smartphone, label: 'Devices', id: 'device-management' }] : []),
       ],
     },
-    ...((showTreeMatch && isPlatformProjectWorkspace && isAdminOrOwner) ? [{
+    ...((showTreeMatch && selectedProject?.isPlatform && isAdminOrOwner) ? [{
       label: 'Matching',
       items: [
         // Owner or admin. The page repeats the check, so a direct URL does not

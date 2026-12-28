@@ -7,6 +7,8 @@ import { Card, CardContent, Badge, Button } from './ui';
 import { FileUploadDialog } from './FileUploadDialog';
 import EditTreeModal from './EditTreeModal';
 import TreeRecordsModal from './TreeRecordsModal';
+import { useCanEditProjectData } from '@/hooks/useCanEditProjectData';
+import { useProjectAccess } from '@/hooks/useProjectAccess';
 
 interface TreeRecord {
   recordedAt: string;
@@ -71,6 +73,9 @@ export const TreeCard = ({
   const [showEditModal, setShowEditModal] = useState(false);
   const [showRecordsModal, setShowRecordsModal] = useState(false);
   const [localTree, setLocalTree] = useState<Tree>(tree);
+  // Observers only look. The hook adds workspace admins with a lower role here.
+  const isDataAdmin = useCanEditProjectData();
+  const canEditTree = useProjectAccess().canWrite || isDataAdmin;
 
   useEffect(() => {
     setLocalTree(tree);
@@ -127,15 +132,17 @@ export const TreeCard = ({
                 >
                   {localTree.status}
                 </Badge>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setShowEditModal(true)}
-                  className="p-1"
-                  title="Edit tree"
-                >
-                  <Pen className="h-3 w-3 text-gray-500" />
-                </Button>
+                {canEditTree && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setShowEditModal(true)}
+                    className="p-1"
+                    title="Edit tree"
+                  >
+                    <Pen className="h-3 w-3 text-gray-500" />
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -183,7 +190,7 @@ export const TreeCard = ({
               )}
             </div>
 
-            {!localTree.image && (
+            {canEditTree && !localTree.image && (
               <Button
                 size="sm"
                 variant="outline"

@@ -19,6 +19,7 @@ import {
 import ProjectMap from '@/component/MapSelect';
 import GeoJSONFileUpload, { calculateFarmArea, getLatLonFromGeoJSON } from '@/component/GeoJSONfileupload';
 import useProjectStore from '@shared-core/store/useProjectStore';
+import { ProjectRoleGate } from '@/component/ProjectRoleGate';
 import { toast } from 'react-toastify';
 import { createNewDashboardSite } from '@shared-core/fetchApi/api.fetch';
 import { useToken } from '@/context/useTokenContext';
@@ -493,4 +494,14 @@ export function CreateProjectUI() {
     );
 }
 
-export default CreateProjectUI;
+export default function NewSitePage() {
+    return (
+        <ProjectRoleGate
+            label="Adding a site"
+            audience="project owners, admins and members who may add sites"
+            allow={access => access.addSite}
+        >
+            <CreateProjectUI />
+        </ProjectRoleGate>
+    );
+}

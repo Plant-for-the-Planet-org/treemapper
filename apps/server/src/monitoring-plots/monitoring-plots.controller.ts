@@ -195,7 +195,7 @@ export class MonitoringPlotsController {
     @Membership() membership: ProjectGuardResponse,
   ) {
     await this.assertPlotAccess(membership, plotUid, 'read');
-    return this.monitoringPlotsService.getPlotDetail(membership.projectId, plotUid);
+    return this.monitoringPlotsService.getPlotDetail(membership.projectId, plotUid, membership);
   }
 
   @Patch('projects/:projectId/plots/:plotUid')

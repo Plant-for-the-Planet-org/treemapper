@@ -54,7 +54,8 @@ interface Props {
   hasMore: boolean
   observerRef: React.RefObject<HTMLDivElement>
   fetchInterventionData: () => void
-  onCreate: () => void
+  /** Left out for someone who may not create one. */
+  onCreate?: () => void
   // bulk
   isBulkMode: boolean
   selectedUids: Set<string>
@@ -344,9 +345,9 @@ export const InterventionsPanel = ({
               <Button size="sm" onClick={fetchInterventionData}>Retry</Button>
             ) : activeFilterCount > 0 ? (
               <Button size="sm" variant="outline" onClick={clearAllFilters}>Clear Filters</Button>
-            ) : (
+            ) : onCreate ? (
               <Button size="sm" onClick={onCreate}>Create Intervention</Button>
-            )}
+            ) : null}
           </div>
         ) : (
           <div ref={listRef} className="p-3 space-y-2">

@@ -45,6 +45,7 @@ import { STATUS_STYLES, avatarColor, initials, titleCase, formatInterventionDate
 interface ApprovalModalProps {
   intervention: ApprovalData | null;
   isOpen: boolean;
+  /** May decide, and writes comments as a reviewer. */
   isAdmin: boolean;
   onClose: () => void;
   onStatusChange: (
@@ -646,6 +647,11 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
                     </Button>
                   </div>
                 </div>
+              ) : !isAdmin ? (
+                <p className="text-sm text-muted-foreground">
+                  You can follow this review and comment. Only the workspace owner, or
+                  someone with the approval permission, can decide.
+                </p>
               ) : (
                 <div className="space-y-2">
                   <Button className="w-full justify-center bg-emerald-600 text-white hover:bg-emerald-700" disabled={submitting} onClick={handleApprove}>

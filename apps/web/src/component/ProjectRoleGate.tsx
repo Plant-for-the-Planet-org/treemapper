@@ -5,8 +5,8 @@ import { useParams, useRouter } from 'next/navigation'
 import { ShieldAlert } from 'lucide-react'
 import useProjectStore from '@shared-core/store/useProjectStore'
 import { Button } from '@/components/ui/button'
-import { isProjectAdmin } from '@/lib/projectAccess'
-import type { ProjectRole } from '@/lib/projectAccess'
+import { useProjectAccess } from '@/hooks/useProjectAccess'
+import type { ProjectAccess } from '@/lib/projectAccess'
 
 /**
  * Hides a page from project members whose role is not allowed to see it.
@@ -21,21 +21,25 @@ import type { ProjectRole } from '@/lib/projectAccess'
  * there is no window where a permitted user is briefly refused.
  */
 export function ProjectRoleGate({
-  allow = isProjectAdmin,
+  allow = access => access.isAdmin,
   label = 'This page',
+  audience = 'project owners and admins',
   children,
 }: {
-  /** Predicate over the current project role. Defaults to owner or admin. */
-  allow?: (role: ProjectRole) => boolean
+  /** Which right opens the page. Defaults to owner or admin. */
+  allow?: (access: ProjectAccess) => boolean
   /** Named in the refusal message, e.g. "The Data Explorer". */
   label?: string
+  /** Who can open it, for the refusal message. */
+  audience?: string
   children: ReactNode
 }) {
   const router = useRouter()
   const { projectUid } = useParams<{ projectUid: string }>()
   const role = useProjectStore((state) => state.selectedProject?.userRole)
+  const access = useProjectAccess()
 
-  if (allow(role)) return <>{children}</>
+  if (allow(access)) return <>{children}</>
 
   return (
     // Same flex-child rules as a page: h-full does not resolve inside the
@@ -45,7 +49,7 @@ export function ProjectRoleGate({
       <div className="space-y-1">
         <h2 className="text-lg font-semibold">You do not have access</h2>
         <p className="max-w-md text-sm text-muted-foreground">
-          {label} is available to project owners and admins. Your role on this project is{' '}
+          {label} is available to {audience}. Your role on this project is{' '}
           <span className="font-medium text-foreground">{role || 'unknown'}</span>. Ask an owner or
           admin if you need access.
         </p>

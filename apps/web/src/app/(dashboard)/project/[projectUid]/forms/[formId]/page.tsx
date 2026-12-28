@@ -6,9 +6,10 @@ import { FormBuilderProvider } from '@/forms/FormBuilderContext'
 import FormBuilder from '@/component/forms/builder/FormBuilder'
 import { useForm } from '@/forms/useFormsData'
 import useProjectStore from '@shared-core/store/useProjectStore'
+import { ProjectRoleGate } from '@/component/ProjectRoleGate'
 import Spinner from '@/component/Spinner'
 
-export default function FormBuilderPage() {
+function FormBuilderScreen() {
   const params = useParams()
   const router = useRouter()
   const formId = params.formId as string
@@ -36,5 +37,14 @@ export default function FormBuilderPage() {
     <FormBuilderProvider form={form}>
       <FormBuilder />
     </FormBuilderProvider>
+  )
+}
+
+
+export default function FormBuilderPage() {
+  return (
+    <ProjectRoleGate label="The form builder" audience="project owners, admins and members who may manage forms" allow={access => access.openForms}>
+      <FormBuilderScreen />
+    </ProjectRoleGate>
   )
 }

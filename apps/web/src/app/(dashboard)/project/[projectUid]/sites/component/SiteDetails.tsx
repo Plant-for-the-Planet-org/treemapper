@@ -45,7 +45,7 @@ const InfoRow = ({ icon: Icon, label, value, sub }: any) => (
 export const SiteDetails = ({
   site, isEditing, editedSite, setEditedSite, onEdit, onSave, onCancel, setSiteAccessModal, onBack,
   onSyncToTtc, isSyncingTtc, canSyncTtc, canManageSites, onSetGrid, savingGrid,
-  projectUid, token, canViewFullMap,
+  projectUid, token,
 }: any) => {
   const [fullMap, setFullMap] = useState(false)
   const grid = site.grid
@@ -146,7 +146,7 @@ export const SiteDetails = ({
             geoJsonData={isEditing && editedSite?.geometry ? editedSite.geometry : site.geometry}
             gridSites={gridSites}
           />
-          {canViewFullMap && !isEditing && projectUid && token && (
+          {!isEditing && projectUid && token && (
             <Button
               size="sm"
               variant="outline"

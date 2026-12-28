@@ -3,15 +3,18 @@
 import React, { useEffect } from 'react';
 import { ApprovalBoard } from './component/ApprovalBoard';
 import useProjectStore from '@shared-core/store/useProjectStore';
+import { ProjectRoleGate } from '@/component/ProjectRoleGate';
+import { useProjectAccess } from '@/hooks/useProjectAccess';
 import { checkProjectRequiresApproval } from '@shared-core/fetchApi/api.fetch';
 import { useToken } from '@/context/useTokenContext';
 import useApprovalStore from '@shared-core/store/useApprovalStore';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Info } from 'lucide-react';
 
-export default function ApprovalsPage() {
+function ApprovalsScreen() {
   const { accessToken } = useToken();
   const selectedProject = useProjectStore((state) => state.selectedProject);
+  const access = useProjectAccess();
   const { requiresApproval, setRequiresApproval } = useApprovalStore();
 
   useEffect(() => {
@@ -88,11 +91,24 @@ export default function ApprovalsPage() {
         scope={{
           kind: 'project',
           projectUid: selectedProject.uid,
-          userRole: selectedProject.userRole || 'contributor',
+          view: { intervention: access.viewInterventionReviews, site: access.viewSiteReviews },
+          decide: { intervention: access.decideInterventions, site: access.decideSites },
         }}
         title="Approval board"
         subtitle="Review and triage intervention submissions. Drag cards between columns or open one for full detail."
       />
     </div>
+  );
+}
+
+export default function ApprovalsPage() {
+  return (
+    <ProjectRoleGate
+      label="The approval board"
+      audience="project owners, admins and members who may approve"
+      allow={access => access.openApprovals}
+    >
+      <ApprovalsScreen />
+    </ProjectRoleGate>
   );
 }

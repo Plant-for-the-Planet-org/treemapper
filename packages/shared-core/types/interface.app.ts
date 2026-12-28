@@ -140,5 +140,9 @@ export interface ProjectWithUserRoleI {
   updatedAt: Date;
   deletedAt: Date | null;
   workspace: any,
+  /** In the platform workspace. The server decides; do not check the slug. */
+  isPlatform?: boolean,
+  /** Rights granted beyond the role, e.g. `add_site`. */
+  extraPermissions?: string[],
   "userRole": string
 }

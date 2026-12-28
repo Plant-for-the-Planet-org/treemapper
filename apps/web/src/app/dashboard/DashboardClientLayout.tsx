@@ -15,7 +15,7 @@ import useHomeStore from '@shared-core/store/useHomeStore';
 import Spinner from '../../component/Spinner';
 import { useEffect, useState, useCallback } from 'react';
 import { useUserStore } from '@shared-core/store/useUserStore';
-import { getMyWorkspaceProjects, createNewPersonalProject, getMyDetails, updateUserAvatar } from '@shared-core/fetchApi/api.fetch';
+import { getMyWorkspaceProjects, createNewPersonalProject, getMyDetails } from '@shared-core/fetchApi/api.fetch';
 import { motion } from 'framer-motion';
 import { MailWarning, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -45,7 +45,7 @@ const STANDALONE_PROJECT_SUBPAGES = ['newsite', 'new-intervention'];
 type LoadingState = 'loading' | 'success' | 'error' | 'idle';
 
 export default function DashboardClientLayout({ children, variant = 'project' }: { children: React.ReactNode; variant?: 'project' | 'workspace' | 'standalone' }) {
-  const { user, tokenError, tokenLoading, accessToken } = useAccessToken();
+  const { tokenError, tokenLoading, accessToken } = useAccessToken();
   const { addProjects, selectProject, setDefaultWorkspce, addWorkspace, workspace, projects, selectedWorkspce, selectedProject } = useProjectStore(state => state);
   const orgType = useHomeStore(state => state.orgType);
   const router = useRouter();
@@ -92,8 +92,6 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
   useEffect(() => {
     if (User && projects.length > 0 && workspace.length > 0) {
       setDefaultProjectAndWorkspace();
-      updateAvater()
-      return
     }
   }, [User, projects, workspace]);
 
@@ -112,12 +110,6 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
     }
   }, [accessToken, User, appState]);
 
-
-  const updateAvater = async () => {
-    if (User && !User.impersonated && !User.image && user.picture) {
-      await updateUserAvatar(accessToken, { avatarUrl: user.picture, firstName: user.name || '' })
-    }
-  }
 
   const setDefaultProjectAndWorkspace = useCallback(() => {
     if (!User?.primaryProjectUid) return;

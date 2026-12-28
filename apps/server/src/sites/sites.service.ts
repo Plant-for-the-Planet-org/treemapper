@@ -62,7 +62,7 @@ export class SiteService {
 
   /**
    * TTC sync is only allowed for projects in the Plant-for-the-Planet platform
-   * workspace (slug "platform-projects"). This enforces server-side the same
+   * workspace (see isPlatformWorkspace). This enforces server-side the same
    * restriction the web dashboard applies in the UI, so the rule holds for any
    * caller (direct API, future clients) and not just the dashboard.
    */
@@ -295,7 +295,8 @@ export class SiteService {
       return sitesWithMembers;
     }
 
-    // Handle site access restrictions for non-admin users
+    // Handle site access restrictions for non-admin users. Emails are for owners
+    // and admins only, as in the intervention list and the Team page.
     switch (membership.siteAccess) {
       case 'deny_all':
         return [];
@@ -317,7 +318,6 @@ export class SiteService {
             createdBy: {
               uid: user.uid,
               name: user.displayName,
-              email: user.email,
             }
           })
           .from(site)
@@ -348,7 +348,6 @@ export class SiteService {
             createdBy: {
               uid: user.uid,
               name: user.displayName,
-              email: user.email,
             }
           })
           .from(site)

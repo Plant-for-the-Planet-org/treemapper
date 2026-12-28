@@ -13,6 +13,7 @@ import {
 import { CacheService } from 'src/cache/cache.service';
 import { countedInterventionFilter } from '../approval-board/approval.util';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
+import { isPlatformWorkspace } from '../projects/platform-project.util';
 
 const MULTI_TREE_TYPES = ['multi-tree-registration', 'enrichment-planting'];
 
@@ -70,8 +71,7 @@ export class ExternalService {
 
   private async buildProjectInterventions(projectUid: string, cacheKey: string): Promise<any[]> {
     // Only projects that are meant to be seen: public, not suspended or
-    // disabled, and in the platform workspace (the same rule as
-    // ProjectsService.isPlatformProject). Anything else answers exactly like a
+    // disabled, and in the platform workspace. Anything else answers exactly like a
     // missing project, so the endpoint cannot be used to tell a private project
     // from one that does not exist.
     const projectRow = await this.drizzleService.db
@@ -89,7 +89,7 @@ export class ExternalService {
       .limit(1);
 
     const isPlatform =
-      projectRow.length > 0 && (projectRow[0].slug === 'platform-projects' || projectRow[0].type === 'platform');
+      isPlatformWorkspace(projectRow[0]);
     if (!isPlatform) {
       throw new NotFoundException('Project not found');
     }

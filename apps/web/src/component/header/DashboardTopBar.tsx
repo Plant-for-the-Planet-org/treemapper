@@ -11,6 +11,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useRegisteredTopBarActions } from './TopBarActions'
 import { cn } from '@/lib/utils'
 import { subpageFromPath, projectHref } from '@/lib/projectRoutes'
+import { useProjectAccess } from '@/hooks/useProjectAccess'
 
 const ROUTE_LABELS: Record<string, string> = {
   overview: 'Overview',
@@ -32,8 +33,8 @@ export default function DashboardTopBar() {
   const router = useRouter()
   const isMobile = useIsMobile()
   const selectedProject = useProjectStore(state => state.selectedProject)
-  const projectRole = useProjectStore(state => state.selectedProject?.userRole)
-  const isAdminOrOwner = projectRole === 'admin' || projectRole === 'owner'
+  const access = useProjectAccess()
+  const isAdminOrOwner = access.isAdmin
   const subpage = subpageFromPath(pathname)
   const isOverview = !subpage || subpage === 'overview'
   const isSites = subpage === 'sites'
@@ -63,7 +64,7 @@ export default function DashboardTopBar() {
           </div>
         )}
       </div>
-      {isSites && isAdminOrOwner && (
+      {isSites && access.addSite && (
         <Button
           size="sm"
           onClick={() => router.push(selectedProject ? `/project/${selectedProject.uid}/newsite` : '/')}
@@ -77,7 +78,7 @@ export default function DashboardTopBar() {
         isMobile ? (
           <div className="flex items-center gap-2">
             <InterventionDateRangePicker />
-            <DropdownMenu>
+            {access.canWrite && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-8 w-8">
                   <MoreVertical size={16} />
@@ -95,7 +96,7 @@ export default function DashboardTopBar() {
                   New Intervention
                 </DropdownMenuItem>
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu>}
           </div>
         ) : (
           <div className="flex items-center gap-2">
@@ -111,14 +112,16 @@ export default function DashboardTopBar() {
                 Bulk Upload
               </Button>
             )}
-            <Button
-              size="sm"
-              onClick={goNewIntervention}
-              className="h-8 gap-1.5 text-xs bg-primary hover:bg-primary/90"
-            >
-              <Plus size={14} />
-              New Intervention
-            </Button>
+            {access.canWrite && (
+              <Button
+                size="sm"
+                onClick={goNewIntervention}
+                className="h-8 gap-1.5 text-xs bg-primary hover:bg-primary/90"
+              >
+                <Plus size={14} />
+                New Intervention
+              </Button>
+            )}
           </div>
         )
       )}

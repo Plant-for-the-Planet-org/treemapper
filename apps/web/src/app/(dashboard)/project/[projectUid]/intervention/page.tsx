@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { Plus } from 'lucide-react';
 import { getProjectIntervention, getProjectRecorders, getUserProjectSites } from '@shared-core/fetchApi/api.fetch';
 import { findCell, geometryAnchor, sitesWithGrid } from '@/lib/siteGrid';
-import { isProjectAdmin } from '@/lib/projectAccess';
+import { canWriteToProject, isProjectAdmin } from '@/lib/projectAccess';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import { useInterventionFilterStore } from '@shared-core/store/useInterventionFilterStore';
 import { useToken } from '@/context/useTokenContext';
@@ -81,7 +81,7 @@ const DEFAULT_FILTERS: Filters = {
   sortOrder: 'desc',
 };
 
-const EmptyDetail = ({ hasInterventions, onCreate, onClear, filtered }: { hasInterventions: boolean; onCreate: () => void; onClear: () => void; filtered: boolean }) => (
+const EmptyDetail = ({ hasInterventions, onCreate, onClear, filtered }: { hasInterventions: boolean; onCreate?: () => void; onClear: () => void; filtered: boolean }) => (
   <div className="h-full flex items-center justify-center p-6">
     <div className="text-center max-w-md">
       <h3 className="text-lg font-semibold text-foreground mb-2">
@@ -96,10 +96,12 @@ const EmptyDetail = ({ hasInterventions, onCreate, onClear, filtered }: { hasInt
         {!hasInterventions && filtered && (
           <Button variant="outline" onClick={onClear}>Clear All Filters</Button>
         )}
-        <Button onClick={onCreate}>
-          <Plus size={14} />
-          New Intervention
-        </Button>
+        {onCreate && (
+          <Button onClick={onCreate}>
+            <Plus size={14} />
+            New Intervention
+          </Button>
+        )}
       </div>
     </div>
   </div>
@@ -466,7 +468,7 @@ const TreeMapperUI = () => {
           hasMore={hasMore}
           observerRef={observerRef as React.RefObject<HTMLDivElement>}
           fetchInterventionData={() => fetchInterventionData()}
-          onCreate={goNewIntervention}
+          onCreate={canWriteToProject(selectedProject?.userRole) ? goNewIntervention : undefined}
           isBulkMode={isBulkMode}
           selectedUids={selectedUids}
           onToggleSelect={handleToggleSelect}
@@ -501,7 +503,7 @@ const TreeMapperUI = () => {
           <EmptyDetail
             hasInterventions={interventions.length > 0}
             filtered={activeFilterCount > 0}
-            onCreate={goNewIntervention}
+            onCreate={canWriteToProject(selectedProject?.userRole) ? goNewIntervention : undefined}
             onClear={clearAllFilters}
           />
         )}

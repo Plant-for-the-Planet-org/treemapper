@@ -27,3 +27,54 @@ export function isProjectAdmin(role: ProjectRole): boolean {
 export function canWriteToProject(role: ProjectRole): boolean {
   return PROJECT_WRITE_ROLES.includes(role as (typeof PROJECT_WRITE_ROLES)[number])
 }
+
+/** The project fields the rules below read, as the server sends them. */
+export interface AccessProject {
+  userRole?: string | null
+  extraPermissions?: string[] | null
+  isPlatform?: boolean
+  workspace?: { uid?: string } | null
+}
+
+/**
+ * What the signed-in person may open and do in a project. The menu, the page
+ * gates and the buttons all read this, so they cannot disagree.
+ *
+ * `extraPermissions` are rights an admin granted on the Team page, the client
+ * half of `@ProjectPermissions(...)`. The server never sends any for an
+ * observer.
+ */
+export function getProjectAccess(
+  project: AccessProject | null | undefined,
+  { isWorkspaceOwner = false, isSuperAdmin = false, isActingSuperAdmin = false } = {},
+) {
+  const role = project?.userRole
+  const isAdmin = isProjectAdmin(role)
+  const canWrite = canWriteToProject(role)
+  const has = (permission: string) => !!project?.extraPermissions?.includes(permission)
+  // On a platform project the role is not enough to decide on a review: it
+  // takes the workspace owner or the permission. A superadmin may always decide
+  // (ApprovalDecisionGuard).
+  const decidesByRole = isSuperAdmin || (isAdmin && (!project?.isPlatform || isWorkspaceOwner))
+
+  const viewInterventionReviews = isAdmin || has('approve_intervention')
+  const viewSiteReviews = isAdmin || has('approve_site')
+
+  return {
+    isAdmin,
+    canWrite,
+    openTeam: isAdmin,
+    // Wider than the role: the settings page lets these two edit as well.
+    openSettings: isAdmin || isWorkspaceOwner || isActingSuperAdmin,
+    openForms: isAdmin || has('manage_form'),
+    openApprovals: viewInterventionReviews || viewSiteReviews,
+    viewInterventionReviews,
+    viewSiteReviews,
+    decideInterventions: decidesByRole || has('approve_intervention'),
+    decideSites: decidesByRole || has('approve_site'),
+    addSite: isAdmin || has('add_site'),
+    showPlots: canWrite,
+  }
+}
+
+export type ProjectAccess = ReturnType<typeof getProjectAccess>

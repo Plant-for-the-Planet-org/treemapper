@@ -97,7 +97,7 @@ export class InterventionsController {
   }
 
   @Get('/projects/:id')
-  @ProjectRoles('owner', 'admin', 'contributor')
+  @ProjectRoles('owner', 'admin', 'contributor', 'observer')
   @UseGuards(ProjectPermissionsGuard)
   async findAllintervention(
     @Membership() membership: ProjectGuardResponse,
@@ -402,7 +402,7 @@ export class InterventionsController {
   }
 
   @Get(':id/map/all')
-  @ProjectRoles('owner', 'admin', 'contributor')
+  @ProjectRoles('owner', 'admin', 'contributor', 'observer')
   @UseGuards(ProjectPermissionsGuard)
   async getProjectMap(req: any, res: any, @Membership() membership: ProjectGuardResponse,) {
     const data = await this.interventionsService.getProjectMapInterventions(membership.projectId, membership);
@@ -410,7 +410,7 @@ export class InterventionsController {
   }
 
   @Get(':id/sites/:siteUid/map')
-  @ProjectRoles('owner', 'admin', 'contributor')
+  @ProjectRoles('owner', 'admin', 'contributor', 'observer')
   @UseGuards(ProjectPermissionsGuard)
   async getSiteMap(
     @Param('siteUid') siteUid: string,
@@ -421,7 +421,7 @@ export class InterventionsController {
   }
 
   @Get(':id/map/tree')
-  @ProjectRoles('owner', 'admin', 'contributor')
+  @ProjectRoles('owner', 'admin', 'contributor', 'observer')
   @UseGuards(ProjectPermissionsGuard)
   async getInterventionTrees(
     @Query('interventionId', ParseIntPipe) interventionId: number,
@@ -438,7 +438,7 @@ export class InterventionsController {
   }
 
   @Get(':id/intervention/:interventionId/detail')
-  @ProjectRoles('owner', 'admin', 'contributor')
+  @ProjectRoles('owner', 'admin', 'contributor', 'observer')
   @UseGuards(ProjectPermissionsGuard)
   async getInterventionDetail(
     @Param('interventionId', ParseIntPipe) interventionId: number,

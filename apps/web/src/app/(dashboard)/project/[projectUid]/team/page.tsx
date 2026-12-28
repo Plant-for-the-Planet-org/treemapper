@@ -18,6 +18,7 @@ import {
     expireInvite,
 } from '@shared-core/fetchApi/api.fetch'
 import useProjectStore from '@shared-core/store/useProjectStore'
+import { ProjectRoleGate } from '@/component/ProjectRoleGate'
 import { useUserStore } from '@shared-core/store/useUserStore'
 import avatar from 'animal-avatar-generator'
 import BulkInvitationModal from './component/BulkInviteModal'
@@ -634,4 +635,10 @@ const TeamsDashboard = () => {
     )
 }
 
-export default TeamsDashboard
+export default function TeamPage() {
+    return (
+        <ProjectRoleGate label="The Team page" allow={access => access.openTeam}>
+            <TeamsDashboard />
+        </ProjectRoleGate>
+    )
+}

@@ -6,7 +6,6 @@ import useProjectStore from '@shared-core/store/useProjectStore';
 import { useToken } from '@/context/useTokenContext';
 import { getUserProjectSites, updateDashboardSite, syncSiteToTtc, setSiteGrid } from '@shared-core/fetchApi/api.fetch';
 import { parseSiteGrid } from '@/lib/siteGrid';
-import { canWriteToProject } from '@/lib/projectAccess';
 import { isApiOk } from '@/lib/apiResult';
 import { toast } from 'react-toastify';
 import { findAreaInHa } from '@/utils/geoJSON.helper';
@@ -34,8 +33,7 @@ const SiteManagementPage = () => {
   const userRole = selectedProject?.userRole;
   const canManageSites = ['owner', 'admin'].includes(userRole || '');
   // TTC sync only applies to projects in the Plant-for-the-Planet platform workspace.
-  const isPlatformWorkspace = selectedProject?.workspace?.slug === 'platform-projects';
-  const canSyncTtc = canManageSites && isPlatformWorkspace;
+  const canSyncTtc = canManageSites && !!selectedProject?.isPlatform;
   const [siteAccessModal, setSiteAccessModal] = useState(false)
   const [mobileView, setMobileView] = useState<'list' | 'detail'>('list')
   const [syncingTtc, setSyncingTtc] = useState(false)
@@ -312,7 +310,6 @@ const SiteManagementPage = () => {
             savingGrid={savingGrid}
             projectUid={selectedProject?.uid}
             token={accessToken}
-            canViewFullMap={canWriteToProject(userRole)}
             setSiteAccessModal={setSiteAccessModal}
             siteAccessModal={siteAccessModal}
             onDelete={() => setShowDeleteModal(true)}

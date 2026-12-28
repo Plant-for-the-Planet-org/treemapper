@@ -50,11 +50,17 @@ import { SiteApprovalCard } from './SiteApprovalCard';
 
 // Scope tells the board where to load its queue from and how to resolve the
 // project for each mutation:
-// - project:   one project, queue scoped to it, role-based admin/field-worker.
+// - project:   one project, queue scoped to it. `view` and `decide` say, per
+//              kind of record, what this person may see and decide on.
 // - workspace: every project in the workspace, project resolved per item,
 //              always acting as an admin.
 export type ApprovalBoardScope =
-  | { kind: 'project'; projectUid: string; userRole: string }
+  | {
+      kind: 'project';
+      projectUid: string;
+      view: Record<ApprovalEntityType, boolean>;
+      decide: Record<ApprovalEntityType, boolean>;
+    }
   | { kind: 'workspace'; workspaceUid: string };
 
 interface ApprovalBoardProps {
@@ -200,7 +206,11 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
     InterventionApprovalData | SiteApprovalData | null
   >(null);
   const [loading, setLoading] = useState(false);
-  const [entityType, setEntityType] = useState<ApprovalEntityType>('intervention');
+  // Someone who may only approve sites starts on, and stays on, the site queue.
+  const canView = scope.kind === 'workspace' ? { intervention: true, site: true } : scope.view;
+  const [entityType, setEntityType] = useState<ApprovalEntityType>(
+    canView.intervention ? 'intervention' : 'site'
+  );
   const [columns, setColumns] = useState<ApprovalBoardColumn[]>([]);
   const [activeIntervention, setActiveIntervention] =
     useState<InterventionApprovalData | null>(null);
@@ -209,11 +219,9 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
   // Store the original column when drag starts, so we can compare on drop
   const dragOriginalColumnRef = useRef<ApprovalStatus | null>(null);
 
-  // Workspace acts as admin across all projects. Project scope is role-based.
-  const isAdmin =
-    scope.kind === 'workspace'
-      ? true
-      : scope.userRole === 'owner' || scope.userRole === 'admin';
+  // Workspace acts as admin across all projects. In a project the right to
+  // decide is separate for interventions and sites.
+  const isAdmin = scope.kind === 'workspace' ? true : scope.decide[entityType];
 
   // The project to target for a mutation. Constant in project scope; carried on
   // the item in workspace scope (queue spans many projects).
@@ -222,21 +230,21 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
 
   const scopeReady = scope.kind === 'project' ? !!scope.projectUid : !!scope.workspaceUid;
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    })
-  );
+  const pointerSensor = useSensor(PointerSensor, {
+    activationConstraint: {
+      distance: 8,
+    },
+  });
+  // No sensor, no dragging: moving a card is a decision.
+  const sensors = useSensors(isAdmin ? pointerSensor : null);
 
   useEffect(() => {
     if (scopeReady && accessToken) {
-      loadApprovals();
-      loadSites();
+      if (canView.intervention) loadApprovals();
+      if (canView.site) loadSites();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope.kind, scopeReady, accessToken]);
+  }, [scope.kind, scopeReady, accessToken, canView.intervention, canView.site]);
 
   // "Mine" filter: best-effort client-side match on creator name, since the
   // queue rows do not carry a stable user id for the signed-in reviewer.
@@ -709,14 +717,14 @@ export const ApprovalBoard: React.FC<ApprovalBoardProps> = ({ scope, title, subt
         </div>
 
         {/* Entity toggle */}
-        <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5">
+        {canView.intervention && canView.site && <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5">
           <button type="button" className={segBtn(entityType === 'intervention')} onClick={() => setEntityType('intervention')}>
             Interventions
           </button>
           <button type="button" className={segBtn(entityType === 'site')} onClick={() => setEntityType('site')}>
             Sites
           </button>
-        </div>
+        </div>}
 
         {/* Scope filter */}
         <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5">

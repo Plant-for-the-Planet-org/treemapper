@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { SiteAccessMembership, hasFullSiteAccess, interventionSiteReadFilter } from '../common/site-access';
+import { SiteAccessMembership, canAccessSite, hasFullSiteAccess, interventionSiteReadFilter } from '../common/site-access';
 import { getType } from '@turf/invariant';
 import { DrizzleService } from '../database/drizzle.service';
 import { AuditService } from '../audit/audit.service';
@@ -1246,10 +1246,11 @@ export class MonitoringPlotsService {
    * boundary geometry, center, site, group, species, plants (each with its
    * measurement timeline), and plot-level observations.
    */
-  async getPlotDetail(projectId: number, plotUid: string): Promise<any> {
+  async getPlotDetail(projectId: number, plotUid: string, membership: ProjectGuardResponse): Promise<any> {
     const [plot] = await this.drizzleService.db
       .select({
         interventionId: intervention.id,
+        recordedById: intervention.userId,
         uid: intervention.uid,
         hid: intervention.hid,
         name: intervention.description,
@@ -1457,10 +1458,16 @@ export class MonitoringPlotsService {
       }
     }
 
-    const { interventionId, center: _c, siteUid, siteName, ...plotFields } = plot;
+    const { interventionId, recordedById, center: _c, siteUid, siteName, ...plotFields } = plot;
 
     return {
       ...plotFields,
+      // Whether this person may edit or delete the plot: the same two checks
+      // the edit and delete routes make.
+      canChange:
+        ['owner', 'admin', 'contributor'].includes(membership.role) &&
+        canAccessSite(membership, siteUid, 'write') &&
+        (hasFullSiteAccess(membership) || recordedById === membership.userId),
       center,
       site: siteUid ? { uid: siteUid, name: siteName } : null,
       group: grp ? { uid: grp.uid, name: grp.name } : null,
@@ -1874,7 +1881,7 @@ export class MonitoringPlotsService {
       source: 'web',
     });
 
-    return this.getPlotDetail(projectId, plotUid);
+    return this.getPlotDetail(projectId, plotUid, membership);
   }
 
   /**

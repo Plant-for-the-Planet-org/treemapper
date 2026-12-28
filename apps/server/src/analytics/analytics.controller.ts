@@ -50,7 +50,7 @@ export class AnalyticsController {
   }
 
   @Get('project-kpis/:id')
-  @ProjectRoles('owner', 'admin', 'contributor')
+  @ProjectRoles('owner', 'admin', 'contributor', 'observer')
   @UseGuards(ProjectPermissionsGuard)
   async getProjectKPIs(@Membership() membership: any): Promise<ProjectKPIsResponse> {
     return this.analyticsService.getProjectKPIs(membership.projectId);
@@ -83,7 +83,7 @@ export class AnalyticsController {
 
 
   @Get('/:id/leaderboard')
-  @ProjectRoles('owner', 'admin', 'contributor')
+  @ProjectRoles('owner', 'admin', 'contributor', 'observer')
   @UseGuards(ProjectPermissionsGuard)
   async getProjectLeaderboard(
     @Membership() membership: ProjectGuardResponse,

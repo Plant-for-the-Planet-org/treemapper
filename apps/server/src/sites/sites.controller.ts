@@ -59,7 +59,7 @@ async createSite(
 }
 
 @Get()
-@ProjectRoles('owner', 'admin', 'contributor')
+@ProjectRoles('owner', 'admin', 'contributor', 'observer')
 @UseGuards(ProjectPermissionsGuard)
 async getAllSites(
   @Membership() membership: ProjectGuardResponse,
@@ -72,7 +72,7 @@ async getAllSites(
 
 // Site boundaries as GeoJSON for the project map (overview page).
 @Get('map')
-@ProjectRoles('owner', 'admin', 'contributor')
+@ProjectRoles('owner', 'admin', 'contributor', 'observer')
 @UseGuards(ProjectPermissionsGuard)
 async getProjectSitesMap(
   @Membership() membership: ProjectGuardResponse,
