@@ -70,7 +70,7 @@ const SelectProjectSite = ({ onBack, accessToken, handleFinalSelection }) => {
             onClick={() =>
               handleFinalSelection(
                 {
-                  projectName: selectedProject.projectName,
+                  projectName: selectedProject.name,
                   siteName: selectedSite ? selectedSite.name : 'No site selected',
                   projectId: selectedProject.uid,
                   siteId: selectedSite ? selectedSite.uid : null,

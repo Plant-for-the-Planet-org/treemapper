@@ -113,9 +113,16 @@ function ApiKeyManager({ projectUid, accessToken, enabled }: { projectUid: strin
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  // null status means "not known yet", never "no key": generating replaces a
+  // live key, so it is offered only once the server said there is none.
   const loadStatus = useCallback(async () => {
+    setStatus(null);
+    setLoadFailed(false);
     const result = await getProjectApiKey(accessToken, projectUid);
     if (result?.data) setStatus(result.data);
+    else setLoadFailed(true);
   }, [accessToken, projectUid]);
 
   useEffect(() => { if (enabled) loadStatus(); }, [enabled, loadStatus]);
@@ -188,6 +195,17 @@ function ApiKeyManager({ projectUid, accessToken, enabled }: { projectUid: strin
               <Trash2 size={14} className="mr-1.5" />Revoke
             </Button>
           </div>
+        </div>
+      ) : loadFailed ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-destructive">Could not load the API key status.</p>
+          <Button type="button" variant="outline" size="sm" onClick={loadStatus}>
+            <RefreshCw size={14} className="mr-1.5" />Try again
+          </Button>
+        </div>
+      ) : !status ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 size={14} className="animate-spin" />Loading API key status...
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -310,6 +328,10 @@ export default function ProjectSettingsModal({
     if (!data.name || !data.name.trim()) { toast.error('Project name is required'); return; }
     if (data.website && !/^https?:\/\/.+/.test(data.website)) { toast.error('Website must start with http:// or https://'); return; }
     if (data.videoUrl && !/^https?:\/\/.+/.test(data.videoUrl)) { toast.error('Video URL must start with http:// or https://'); return; }
+    if (data.target !== '' && data.target != null && !(Number.isInteger(Number(data.target)) && Number(data.target) > 0)) {
+      toast.error('Target must be a whole number greater than 0, like 1000');
+      return;
+    }
     setSaving(true);
     try {
       const result = await updateProjectSettings(accessToken, buildPayload(), projectUid);

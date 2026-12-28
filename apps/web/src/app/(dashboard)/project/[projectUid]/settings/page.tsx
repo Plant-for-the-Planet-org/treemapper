@@ -97,17 +97,24 @@ const InputField = ({ label, name, value, onChange, type = 'text', placeholder =
 
 const SelectField = ({ label, name, value, onChange, options, validation = {} as { error?: string }, required = false, disabled = false }) => {
   const hasError = validation?.error
+  const choices = options.filter((o: any) => o.value !== '')
+  // Mobile, migrated projects and the API can store a value this list does not
+  // have. Show it as it is, or the field looks empty.
+  if (value && !choices.some((o: any) => o.value === value)) choices.unshift({ value, label: value })
   return (
     <div className="space-y-1.5">
       <Label htmlFor={name} className="text-sm font-medium">
         {label} {required && <span className="text-destructive">*</span>}
       </Label>
-      <Select value={value || ''} onValueChange={(v) => onChange({ target: { name, value: v } })} disabled={disabled}>
+      {/* Radix reports '' by itself when the value matches no option. No option
+          is empty, so that is never the user's choice, and passing it on made
+          the next save clear the field. */}
+      <Select value={value || ''} onValueChange={(v) => { if (v) onChange({ target: { name, value: v } }) }} disabled={disabled}>
         <SelectTrigger id={name} aria-invalid={!!hasError} className={cn('w-full', disabled && 'bg-muted/40 text-muted-foreground cursor-not-allowed')}>
           <SelectValue placeholder="Select..." />
         </SelectTrigger>
         <SelectContent className="w-[var(--radix-select-trigger-width)]">
-          {options.filter((o: any) => o.value !== '').map((option: any) => (
+          {choices.map((option: any) => (
             <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
           ))}
         </SelectContent>
@@ -307,7 +314,7 @@ const GeneralSettings = ({ projectData, handleInputChange, handleSubmit, loading
       <CollapsibleSection title="Targets & resources" icon={Users}>
         <div className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <InputField label="Target" name="target" type="number" value={projectData.target} onChange={handleInputChange} min="1" placeholder="Enter target number" icon={Users} validation={{ error: validationErrors.target, hint: 'Target must be a positive number greater than 0' }} disabled={!canEdit} />
+            <InputField label="Target" name="target" type="number" value={projectData.target} onChange={handleInputChange} min="1" placeholder="Enter target number" icon={Users} validation={{ error: validationErrors.target, hint: 'Target must be a whole number greater than 0' }} disabled={!canEdit} />
             <InputField label="Project website" name="website" type="url" value={projectData.website} onChange={handleInputChange} icon={Globe} placeholder="https://yourproject.com" validation={{ error: validationErrors.website, hint: 'Must start with http:// or https://' }} disabled={!canEdit} />
           </div>
 
@@ -384,10 +391,17 @@ const ApiSettings = ({ projectUid, accessToken, canEdit, apiEnabled, onApiToggle
   const [busy, setBusy] = useState(false)
   const [confirmRegenerate, setConfirmRegenerate] = useState(false)
 
+  const [loadFailed, setLoadFailed] = useState(false)
+
+  // null status means "not known yet", never "no key": generating replaces a
+  // live key, so it is offered only once the server said there is none.
   const loadStatus = useCallback(async () => {
     if (!projectUid) return
+    setStatus(null)
+    setLoadFailed(false)
     const result = await getProjectApiKey(accessToken, projectUid)
     if (result?.data) setStatus(result.data)
+    else setLoadFailed(true)
   }, [projectUid, accessToken])
 
   useEffect(() => { loadStatus() }, [loadStatus])
@@ -489,6 +503,17 @@ const ApiSettings = ({ projectUid, accessToken, canEdit, apiEnabled, onApiToggle
                 </div>
               </div>
             )}
+          </div>
+        ) : loadFailed ? (
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <p className="text-sm text-destructive">Could not load the API key status.</p>
+            <Button type="button" variant="outline" size="sm" onClick={loadStatus}>
+              <RefreshCw size={14} className="mr-1.5" />Try again
+            </Button>
+          </div>
+        ) : !status ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 size={14} className="animate-spin" />Loading API key status...
           </div>
         ) : (
           <div className="flex items-center justify-between flex-wrap gap-3">
@@ -889,7 +914,7 @@ const ProjectSettings = () => {
     const targetValue = data.target
     if (targetValue !== '' && targetValue !== null && targetValue !== undefined) {
       const numTarget = typeof targetValue === 'string' ? Number(targetValue) : targetValue
-      if (Number.isNaN(numTarget) || numTarget <= 0) errors.target = 'Target must be a positive number greater than 0'
+      if (!Number.isInteger(numTarget) || numTarget <= 0) errors.target = 'Target must be a whole number greater than 0, like 1000'
     }
     setValidationErrors(errors)
     return Object.keys(errors).length === 0
