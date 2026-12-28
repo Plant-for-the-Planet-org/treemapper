@@ -28,6 +28,7 @@ import Patrol from './user/patrol.json'
 import SiteGrid from './user/siteGrid.json'
 import Notifications from './user/notifications.json'
 import Remeasurement from './user/remeasurement.json'
+import OfflineSites from './user/offlineSites.json'
 import OfflineMaps from './user/offlineMaps.json'
 export default {
   ...WelcomeScreen,
@@ -60,5 +61,6 @@ export default {
   ...SiteGrid,
   ...Notifications,
   ...Remeasurement,
+  ...OfflineSites,
   ...OfflineMaps,
 };

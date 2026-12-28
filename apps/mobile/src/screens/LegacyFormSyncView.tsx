@@ -98,7 +98,8 @@ const LegacyFormSyncView = () => {
   )
 
   const sites = useMemo(
-    () => (selectedProject ? [...selectedProject.sites] : []),
+    // The server cannot tie a form to a site it does not have yet.
+    () => (selectedProject ? [...selectedProject.sites].filter((s) => !s.not_uploaded) : []),
     [selectedProject],
   )
 

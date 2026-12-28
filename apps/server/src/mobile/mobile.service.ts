@@ -1171,6 +1171,29 @@ export class MobileService {
     }
   }
 
+  /**
+   * Must follow the same rule as getProjectIntervention, which decides what the
+   * phone downloads. A project that is listed there but not here would be removed
+   * and downloaded again on every visit to the home screen. That is why observers
+   * count here, although getProjectsAndSitesForUser leaves them out.
+   */
+  async getActiveProjectUids(userId: number): Promise<string[]> {
+    const rows = await this.drizzleService.db
+      .select({ uid: project.uid })
+      .from(project)
+      .innerJoin(projectMember, eq(projectMember.projectId, project.id))
+      .where(
+        and(
+          eq(projectMember.userId, userId),
+          eq(projectMember.status, 'active'),
+          isNull(projectMember.deletedAt),
+          eq(project.isActive, true),
+          isNull(project.deletedAt),
+        ),
+      );
+    return rows.map((row) => row.uid);
+  }
+
   async getPersonalProject(userId: number): Promise<any> {
     try {
       const [personalProject] = await this.drizzleService.db

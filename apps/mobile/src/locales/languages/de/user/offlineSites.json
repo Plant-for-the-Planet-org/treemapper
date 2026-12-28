@@ -1,0 +1,12 @@
+{
+  "site_saved_offline": "Fläche auf diesem Handy gespeichert. Sie wird bei der nächsten Synchronisierung hochgeladen.",
+  "site_no_permission": "Du kannst diesem Projekt keine Flächen hinzufügen. Bitte frage einen Projekt-Admin.",
+  "site_waiting": "Noch nicht hochgeladen",
+  "site_waiting_title": "Flächen zum Hochladen",
+  "site_waiting_note": "Einträge in diesen Flächen warten, bis die Fläche hochgeladen ist.",
+  "site_waiting_failed": "Einige Flächen konnten nicht hochgeladen werden. Tippe auf das Info-Symbol, um den Grund zu sehen.",
+  "site_delete": "Löschen",
+  "site_delete_title": "{{name}} löschen?",
+  "site_delete_note": "Diese Fläche ist nur auf diesem Handy und kann nicht wiederhergestellt werden.",
+  "site_delete_records": "Einträge und Patrouillen in dieser Fläche: {{number}}. Sie bleiben erhalten, ohne Fläche."
+}

@@ -1,0 +1,12 @@
+{
+  "site_saved_offline": "Site saved on this phone. It is uploaded with your next sync.",
+  "site_no_permission": "You cannot add sites to this project. Please ask a project admin.",
+  "site_waiting": "Not uploaded yet",
+  "site_waiting_title": "Sites to upload",
+  "site_waiting_note": "Records in these sites wait until the site is uploaded.",
+  "site_waiting_failed": "Some sites could not be uploaded. Tap the info icon to see why.",
+  "site_delete": "Delete",
+  "site_delete_title": "Delete {{name}}?",
+  "site_delete_note": "This site is only on this phone and cannot be restored.",
+  "site_delete_records": "Records and patrols in this site: {{number}}. They are kept, without a site."
+}

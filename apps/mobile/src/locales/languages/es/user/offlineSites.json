@@ -1,0 +1,12 @@
+{
+  "site_saved_offline": "Sitio guardado en este teléfono. Se subirá en la próxima sincronización.",
+  "site_no_permission": "No puedes añadir sitios a este proyecto. Pregunta a un administrador del proyecto.",
+  "site_waiting": "Aún no subido",
+  "site_waiting_title": "Sitios por subir",
+  "site_waiting_note": "Los registros de estos sitios esperan hasta que se suba el sitio.",
+  "site_waiting_failed": "Algunos sitios no se pudieron subir. Toca el icono de información para ver el motivo.",
+  "site_delete": "Eliminar",
+  "site_delete_title": "¿Eliminar {{name}}?",
+  "site_delete_note": "Este sitio solo está en este teléfono y no se puede recuperar.",
+  "site_delete_records": "Registros y patrullas en este sitio: {{number}}. Se conservan, sin sitio."
+}

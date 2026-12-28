@@ -1,0 +1,12 @@
+{
+  "site_saved_offline": "Área salva neste celular. Ela será enviada na próxima sincronização.",
+  "site_no_permission": "Você não pode adicionar áreas a este projeto. Fale com um administrador do projeto.",
+  "site_waiting": "Ainda não enviada",
+  "site_waiting_title": "Áreas para enviar",
+  "site_waiting_note": "Os registros nessas áreas esperam até que a área seja enviada.",
+  "site_waiting_failed": "Algumas áreas não puderam ser enviadas. Toque no ícone de informação para ver o motivo.",
+  "site_delete": "Excluir",
+  "site_delete_title": "Excluir {{name}}?",
+  "site_delete_note": "Esta área está apenas neste celular e não pode ser recuperada.",
+  "site_delete_records": "Registros e patrulhas nesta área: {{number}}. Eles são mantidos, sem área."
+}

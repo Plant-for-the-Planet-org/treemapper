@@ -9,6 +9,8 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { uploadPlotImageDetailed } from 'src/utils/helpers/monitoringPlotHelper/monitoringPlotSyncHelper'
 import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import { getPatrolData, ownPatrols, PatrolData } from './patrolStore'
+import { getWaitingSite } from 'src/sites/waitingSites'
+import { uploadSite } from 'src/sites/siteUpload'
 
 export type PatrolSyncResult = { ok: true } | { ok: false; reason: string }
 
@@ -128,6 +130,16 @@ const runSync = async (patrolId: string): Promise<PatrolSyncResult> => {
   if (p.status !== 'COMPLETED') return { ok: false, reason: 'End the patrol before uploading it.' }
   if (p.sync_status === 'SYNCED') return { ok: true }
   if (!p.project_id) return { ok: false, reason: 'This patrol has no project.' }
+
+  // The server refuses a patrol in a site it does not know.
+  if (getWaitingSite(appRealm, p.site_id)) {
+    const site = await uploadSite(p.site_id)
+    if (site.ok === false) {
+      const reason = `Its site is not uploaded yet: ${site.reason}`
+      setStatus(patrolId, { sync_status: 'FAILED', sync_error: reason })
+      return { ok: false, reason }
+    }
+  }
 
   // Photos first. Each one that reaches storage is stamped straight away, so a
   // sync that fails halfway does not upload it again next time.

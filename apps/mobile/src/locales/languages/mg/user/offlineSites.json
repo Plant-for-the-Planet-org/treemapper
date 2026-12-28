@@ -1,0 +1,12 @@
+{
+  "site_saved_offline": "Voatahiry ato amin'ity finday ity ny toerana. Halefa amin'ny fampifanarahana manaraka izy.",
+  "site_no_permission": "Tsy afaka manampy toerana amin'ity tetikasa ity ianao. Manontania amin'ny mpitantana ny tetikasa.",
+  "site_waiting": "Mbola tsy lasa",
+  "site_waiting_title": "Toerana halefa",
+  "site_waiting_note": "Miandry ny fandefasana ny toerana ny angona ao anatin'ireo toerana ireo.",
+  "site_waiting_failed": "Nisy toerana tsy lasa. Tsindrio ny kisary fampahalalana hahitana ny antony.",
+  "site_delete": "Fafana",
+  "site_delete_title": "Hofafana ve i {{name}}?",
+  "site_delete_note": "Ato amin'ity finday ity ihany ity toerana ity ary tsy azo averina.",
+  "site_delete_records": "Angona sy fisafoana ao amin'ity toerana ity: {{number}}. Tazonina ireo, tsy misy toerana."
+}

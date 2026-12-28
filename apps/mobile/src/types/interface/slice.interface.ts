@@ -20,6 +20,8 @@ export interface AppInitialState {
   dataMigrated: boolean
   updateAppCount: number,
   refetchProject: string,
+  // The projects of the last check (hooks/useGoneProjects). Missing until the first.
+  knownProjectIds?: string[]
   imageSize: number,
   userProjectSpecies: IScientificSpecies[]
   seenTours: Record<string, boolean>

@@ -20,7 +20,7 @@ import { RootState } from 'src/store';
 import { updateSyncDetails } from 'src/store/slice/syncStateSlice';
 import { getPostBody, getRemeasurementBody, NEEDS_FIX_FILTER, postDataConvertor, SENDABLE_FILTER } from 'src/utils/helpers/syncHelper';
 import { getMobileHealth, getPersonalProject, mobileInterventionImageUplaod, presingedUrl, recordPlannedIntervention, remeasuremenMobile, uploadAllIntervention } from 'src/api/api.fetch';
-import { updateLastSyncData, updateNewIntervention } from 'src/store/slice/appStateSlice';
+import { updateLastSyncData, updateNewIntervention, updateRefetchProject } from 'src/store/slice/appStateSlice';
 import { useNetInfo } from "@react-native-community/netinfo";
 import { File } from 'expo-file-system';
 import { FIX_REQUIRED } from 'src/types/type/app.type';
@@ -31,6 +31,8 @@ import { usePostHog } from 'posthog-react-native';
 import { captureAnalyticsEvent, AnalyticsEvents } from 'src/utils/analytics';
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_TARGETS } from 'src/guide/guides'
+import { countRecordsInSite, deleteWaitingSite, ownWaitingSites, StoredSite } from 'src/sites/waitingSites'
+import { uploadWaitingSites } from 'src/sites/siteUpload'
 
 interface Props {
     isLoggedIn: boolean
@@ -113,6 +115,14 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
         RealmSchema.Intervention,
         data => data.filtered(NEEDS_FIX_FILTER)
     )
+    // Sites drawn offline. They go up first, the records in them after that.
+    const userId = useSelector((state: RootState) => state.userState.id) || ''
+    const waitingSites = useQuery<StoredSite>(
+        RealmSchema.ProjectSite,
+        rows => ownWaitingSites(rows, userId),
+        [userId]
+    )
+    const leftCount = interventionData.length + waitingSites.length
     const preSyncSummary = useMemo(() => {
         const qData = postDataConvertor(JSON.parse(JSON.stringify(interventionData)))
         const counts: Record<string, number> = {}
@@ -228,8 +238,13 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
                 return
             }
             captureAnalyticsEvent(posthog, AnalyticsEvents.SYNC_STARTED, {
-                pending_count: interventionData.length,
+                pending_count: leftCount,
             })
+
+            const sites = await uploadWaitingSites()
+            // The server's version of the list, for example without a site that
+            // waits for approval there.
+            if (sites.uploaded > 0) dispatch(updateRefetchProject())
 
             const projectPass = await checkForProjectId();
             if (!projectPass) return;
@@ -265,9 +280,11 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
                 quarantined: totalQuarantined,
                 remaining,
                 needs_fix: needsFix,
-                all_clear: remaining === 0 && needsFix === 0,
+                all_clear: remaining === 0 && needsFix === 0 && sites.failed === 0,
             })
-            if (remaining === 0 && needsFix === 0) {
+            if (sites.failed > 0) {
+                toast.show(i18next.t('label.site_waiting_failed'))
+            } else if (remaining === 0 && needsFix === 0) {
                 setShowFullSync(true)
                 dispatch(updateNewIntervention())
                 toast.show("All data is synced")
@@ -598,7 +615,48 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
         }
     };
 
-    const totalSyncItems = Object.values(preSyncSummary).reduce((a, b) => a + b, 0)
+    const totalSyncItems = Object.values(preSyncSummary).reduce((a, b) => a + b, 0) + waitingSites.length
+
+    const confirmDeleteSite = (site: StoredSite) => {
+        const { id, name } = site
+        const count = countRecordsInSite(realm, id)
+        const note = i18next.t('label.site_delete_note')
+        Alert.alert(
+            i18next.t('label.site_delete_title', { name }),
+            count > 0 ? `${note}\n\n${i18next.t('label.site_delete_records', { number: count })}` : note,
+            [
+                { text: i18next.t('label.cancel'), style: 'cancel' },
+                {
+                    text: i18next.t('label.site_delete'),
+                    style: 'destructive',
+                    onPress: () => {
+                        // Not under an upload that runs: its answer would find no site.
+                        if (isStartingRef.current) return
+                        deleteWaitingSite(realm, id)
+                        dispatch(updateNewIntervention())
+                    },
+                },
+            ]
+        )
+    }
+
+    const renderWaitingSites = () => waitingSites.length > 0 && (
+        <View style={styles.siteBox}>
+            <Text style={styles.siteTitle}>{i18next.t('label.site_waiting_title')}</Text>
+            {waitingSites.map(site => (
+                <View key={site.id} style={styles.statusRow}>
+                    <View style={styles.siteText}>
+                        <Text style={styles.siteName}>{site.name}</Text>
+                        {site.sync_error ? <Text style={styles.needsFixTag}>{site.sync_error}</Text> : null}
+                    </View>
+                    <TouchableOpacity onPress={() => confirmDeleteSite(site)} hitSlop={8} accessibilityRole="button">
+                        <Text style={styles.siteDelete}>{i18next.t('label.site_delete')}</Text>
+                    </TouchableOpacity>
+                </View>
+            ))}
+            <Text style={styles.siteNote}>{i18next.t('label.site_waiting_note')}</Text>
+        </View>
+    )
     const doneCount = syncStatuses.filter(s => s.status === 'done' || s.status === 'error' || s.status === 'quarantined').length
     const errorCount = syncStatuses.filter(s => s.status === 'error').length
     const quarantinedCount = syncStatuses.filter(s => s.status === 'quarantined').length
@@ -671,6 +729,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
                                         : 'Nothing to upload'}
                                 </Text>
                                 <ScrollView style={styles.statusList} showsVerticalScrollIndicator={false}>
+                                    {renderWaitingSites()}
                                     {Object.entries(preSyncSummary).map(([type, count]) => (
                                         <View key={type} style={styles.statusRow}>
                                             <Text style={styles.countBadge}>{count}</Text>
@@ -704,7 +763,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             <RotatingView isClockwise={true}>
                 <RefreshIcon />
             </RotatingView>
-            <Text style={styles.label}>{i18next.t("label.syncing")} • {interventionData.length} left</Text>
+            <Text style={styles.label}>{i18next.t("label.syncing")} • {leftCount} left</Text>
             <TouchableOpacity style={styles.infoIconWrapper} onPress={() => setShowSyncModal(true)}>
                 <InfoIcon width={18} height={18} />
             </TouchableOpacity>
@@ -715,7 +774,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
         <View style={styles.container}>
             <Pressable style={styles.syncPressable} onPress={showLogin}>
                 <UnSyncIcon width={20} height={20} />
-                <Text style={styles.label}>{lastSyncDate ? formatRelativeTimeCustom(lastSyncDate) : i18next.t("label.sync_data")}{interventionData.length ? ` • ${interventionData.length} left` : ""}</Text>
+                <Text style={styles.label}>{lastSyncDate ? formatRelativeTimeCustom(lastSyncDate) : i18next.t("label.sync_data")}{leftCount ? ` • ${leftCount} left` : ""}</Text>
             </Pressable>
             {/* Only this state carries the walkthrough's target for the info
                 icon. The tour is blocked unless something is waiting to upload,
@@ -741,7 +800,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
         // Quarantined records don't count as pending ("N left" only counts
         // syncable items), but keep the tile so the info icon still opens the
         // upload details modal where they are explained.
-        if (!isSyncing && (interventionData.length > 0 || quarantinedData.length > 0)) return renderUnSyncView()
+        if (!isSyncing && (leftCount > 0 || quarantinedData.length > 0)) return renderUnSyncView()
         if (showFullSync) return renderFullySyncView()
         return null
     }
@@ -873,6 +932,32 @@ const styles = StyleSheet.create({
     uploadingTag: {
         fontSize: Typography.FONT_SIZE_12,
         color: Colors.PRIMARY,
+    },
+    siteBox: {
+        marginBottom: 12,
+    },
+    siteTitle: {
+        fontSize: Typography.FONT_SIZE_13,
+        fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+        color: Colors.TEXT_COLOR,
+    },
+    siteText: {
+        flex: 1,
+        marginRight: 10,
+    },
+    siteName: {
+        fontSize: Typography.FONT_SIZE_14,
+        color: Colors.TEXT_COLOR,
+    },
+    siteDelete: {
+        fontSize: Typography.FONT_SIZE_13,
+        fontFamily: Typography.FONT_FAMILY_SEMI_BOLD,
+        color: Colors.ALERT,
+    },
+    siteNote: {
+        fontSize: Typography.FONT_SIZE_12,
+        color: Colors.GRAY_LIGHTEST,
+        marginTop: 6,
     },
     needsFixTag: {
         fontSize: Typography.FONT_SIZE_12,

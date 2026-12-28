@@ -32,6 +32,7 @@ import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { useGuideSignal } from 'src/guide/guideStore'
 import useAppMode from 'src/hooks/useAppMode'
+import useGoneProjects from 'src/hooks/useGoneProjects'
 
 interface Props {
   toggleFilterModal: () => void
@@ -115,6 +116,9 @@ const HomeHeader = (props: Props) => {
   )
 
 
+
+  // Not before the first download is complete: until then there is nothing to compare.
+  useGoneProjects(tokenValid && isLoggedIn && serverInterventionAdded && !isSyncing)
 
   const syncUserDetails = async () => {
     try {

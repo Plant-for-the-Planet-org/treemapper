@@ -24,8 +24,9 @@ import { Map, Camera, CameraRef, GeoJSONSource, Layer, LineLayerStyle } from '@m
 import PenIcon from 'assets/images/svg/EditPenIcon.svg'
 import bbox from '@turf/bbox'
 import { makeInterventionGeoJson } from 'src/utils/helpers/interventionFormHelper'
-import { createNewSite } from 'src/api/api.fetch'
-import useProjectManagement from 'src/hooks/realm/useProjectManagement'
+import NetInfo from '@react-native-community/netinfo'
+import { canAddSite, deleteWaitingSite, saveWaitingSite } from 'src/sites/waitingSites'
+import { SiteUploadResult, uploadSite } from 'src/sites/siteUpload'
 import { updateLastProject } from 'src/store/slice/displayMapSlice'
 import useMapDraft from 'src/hooks/realm/useMapDraft'
 import GuideTarget from 'src/components/guide/GuideTarget'
@@ -34,6 +35,20 @@ import { guideEvent, useGuideSignal } from 'src/guide/guideStore'
 import { LocationProvenance } from 'src/gps/provenance'
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const MapStyle = require('assets/mapStyle/mapStyleOutput.json')
+
+// With weak signal a request can hang for minutes. The site is stored by then and
+// the upload goes on, so the person does not have to wait for it.
+const UPLOAD_WAIT_MS = 15_000
+
+const tryUpload = async (siteId: string): Promise<SiteUploadResult> => {
+  const later: SiteUploadResult = { ok: false, refused: false, reason: '' }
+  const net = await NetInfo.fetch()
+  if (!net.isConnected) return later
+  return Promise.race([
+    uploadSite(siteId),
+    new Promise<SiteUploadResult>((resolve) => setTimeout(() => resolve(later), UPLOAD_WAIT_MS)),
+  ])
+}
 
 const ProjectSitesView = () => {
 
@@ -48,7 +63,6 @@ const ProjectSitesView = () => {
   const [locationRecord, setLocationRecord] = useState<LocationProvenance | null>(null)
   const [loading, setLoading] = useState(false)
   const [projectBounds, setProjectBounds] = useState([])
-  const { addNewSite } = useProjectManagement()
   const { clearDraft } = useMapDraft()
   // The walkthrough tells the form apart from the map drawn over it, and
   // knows when there is a shape to save.
@@ -72,6 +86,7 @@ const ProjectSitesView = () => {
   const { currentProject } = useSelector(
     (state: RootState) => state.projectState,
   )
+  const userId = useSelector((state: RootState) => state.userState.id) || ''
 
   const statusData: DropdownData[] = [
     {
@@ -214,7 +229,16 @@ const ProjectSitesView = () => {
     setShowMap(prev => !prev)
   }
 
+  // Said before drawing: offline, the server's "no" would only come days later.
+  const mayAddSite = () => {
+    const project = realm.objectForPrimaryKey<ProjectInterface>(RealmSchema.Projects, selectedProject.value)
+    if (canAddSite(project)) return true
+    toast.show(i18next.t('label.site_no_permission'))
+    return false
+  }
+
   const openSiteMap = () => {
+    if (!mayAddSite()) return
     toggleSiteCreation()
   }
 
@@ -239,44 +263,45 @@ const ProjectSitesView = () => {
       return
     }
 
-    // Same payload shape as the web sites API (CreateSiteDto):
-    // projectId travels in the URL, status replaces siteType, and the
-    // GeoJSON goes in `location`. geometry state is a Feature; send the
-    // inner Polygon geometry.
-    const finalData: Record<string, unknown> = {
-      "name": siteName,
-      "status": selectedStatus.value,
-      "location": (geometry as any).geometry,
-    }
-    // How the boundary was measured (src/gps/provenance.ts), in the same
-    // metadata.app.location place interventions and plots use. CreateSiteDto
-    // has always accepted a metadata object, so no server is surprised by it.
-    if (locationRecord) {
-      finalData.metadata = { app: { location: locationRecord } }
+    if (!mayAddSite()) {
+      setLoading(false)
+      return
     }
 
-    const { response, success } = await createNewSite(selectedProject.value, finalData)
-    // The sites service reports failures (e.g. invalid GeoJSON) in the body
-    // with HTTP 200, so a created site is confirmed by `data.uid`.
-    const createdSite = response?.data
-    if (success && createdSite?.uid) {
-      // The site exists on the server now, so the drawn points have an owner
-      // and the recovery copy is no longer needed.
-      clearDraft('SITE', selectedProject.value)
-      await addNewSite(selectedProject.value, {
-        id: createdSite.uid,
-        name: createdSite.name,
-        status: createdSite.status,
-        geometry: JSON.stringify(createdSite.originalGeometry),
+    // Saved on the phone first, then sent. geometry is a Feature; the server takes
+    // the Polygon inside it. How the corners were measured (src/gps/provenance.ts)
+    // goes where interventions and plots keep it.
+    let siteId = ''
+    try {
+      siteId = saveWaitingSite(realm, {
+        projectId: selectedProject.value,
+        userId,
+        name: siteName,
+        status: selectedStatus.value,
+        location: (geometry as any).geometry,
+        metadata: locationRecord ? { app: { location: locationRecord } } : undefined,
       })
-      toast.show("Successfully created new site.")
-      guideEvent(GUIDE_FACTS.SITE_CREATED)
-      navigation.goBack()
-      dispatch(updateLastProject(Date.now()))
-    } else {
+    } catch (error) {
       setLoading(false)
-      toast.show(response?.message || "Error occurred while creating site")
+      toast.show("Error occurred while creating site")
+      return
     }
+
+    const result = await tryUpload(siteId)
+    if (result.ok === false && result.refused) {
+      // The person is still here to correct it, so nothing is kept for later.
+      deleteWaitingSite(realm, siteId)
+      setLoading(false)
+      toast.show(result.reason)
+      return
+    }
+    // The site has an owner now, so the recovery copy of the corners can go.
+    // Left behind, it would be the start of the next site.
+    clearDraft('SITE', selectedProject.value)
+    toast.show(result.ok ? "Successfully created new site." : i18next.t('label.site_saved_offline'))
+    guideEvent(GUIDE_FACTS.SITE_CREATED)
+    navigation.goBack()
+    dispatch(updateLastProject(Date.now()))
   }
 
 

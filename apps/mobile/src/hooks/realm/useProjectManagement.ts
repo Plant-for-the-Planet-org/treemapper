@@ -2,9 +2,13 @@ import { useCallback } from 'react'
 import { useRealm, Realm } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { ProjectInterface } from 'src/types/interface/app.interface'
+import { useSelector } from 'react-redux'
+import { RootState } from 'src/store'
+import { waitingSitesOfProject } from 'src/sites/waitingSites'
 
 const useProjectManagement = () => {
   const realm = useRealm()
+  const userId = useSelector((state: RootState) => state.userState.id) || ''
 
   // Reconciles local Realm projects with the latest API response.
   // - Projects in the response are created (new) or updated in place. We use
@@ -15,6 +19,8 @@ const useProjectManagement = () => {
   // - Projects present in Realm but absent from the response were removed on
   //   the server (project deleted, or the user lost access) and are deleted.
   // - Site rows no longer linked to any project are cleaned up to avoid orphans.
+  // - A site drawn on this phone stays until it is uploaded. The server cannot
+  //   list it yet, so its absence from the response means nothing.
   // NOTE: only call this with an authoritative response. An empty array means
   // "the account has zero projects" and will clear all local projects. A failed
   // or offline fetch must be handled by the caller and must not reach here.
@@ -28,7 +34,7 @@ const useProjectManagement = () => {
           const { properties } = project
           responseProjectIds.add(properties.id)
 
-          const sites = []
+          const sites: any[] = []
           // Grids arrive beside the sites, keyed by site uid, not inside each
           // site: see siteGrids in the server's mobile.service.ts.
           const siteGrids = properties.siteGrids || {}
@@ -39,8 +45,11 @@ const useProjectManagement = () => {
               ...site,
               geometry: JSON.stringify(site.geometry),
               grid: grid ? JSON.stringify(grid) : null,
+              not_uploaded: null,
+              sync_error: null,
             })
           }
+          sites.push(...waitingSitesOfProject(realm, properties.id, userId, responseSiteIds))
 
           const mappedProject: any = {
             allowDonations: properties.allowDonations,
@@ -83,14 +92,14 @@ const useProjectManagement = () => {
         // sites that belonged to deleted projects).
         const staleSites = realm
           .objects(RealmSchema.ProjectSite)
-          .filtered('NOT id IN $0', Array.from(responseSiteIds))
+          .filtered('NOT id IN $0 AND not_uploaded != true', Array.from(responseSiteIds))
         realm.delete(staleSites)
       })
       return true
     } catch (error) {
       return false
     }
-  }, [realm])
+  }, [realm, userId])
 
 
   const deleteAllProjects = useCallback(async (): Promise<boolean> => {
@@ -119,21 +128,7 @@ const useProjectManagement = () => {
     }
   }, [realm]);
 
-  const addNewSite = useCallback(async (projectID: string, siteData: any): Promise<boolean> => {
-    try {
-      realm.write(() => {
-        const projectData = realm.objectForPrimaryKey<ProjectInterface>(RealmSchema.Projects, projectID)
-        const existingSites = [...projectData.sites]
-        existingSites.push(siteData)
-        projectData.sites = existingSites
-      })
-      return true
-    } catch (error) {
-      return false
-    }
-  }, [realm])
-
-  return { addAllProjects, deleteAllProjects, updateProjectInF, addNewSite }
+  return { addAllProjects, deleteAllProjects, updateProjectInF }
 }
 
 export default useProjectManagement

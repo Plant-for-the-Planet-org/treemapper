@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
+import { Injectable, HttpException, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import { eq, and, desc, count, sql, inArray, isNull } from 'drizzle-orm';
 import { site, project, user, projectMember } from '../database/schema'; // Adjust import path as needed
 import { CreateSiteDto, UpdateSiteDto, UpdateSiteImagesDto } from './dto/site.dto';
@@ -8,7 +8,7 @@ import { ProjectGuardResponse, ProjectsService } from 'src/projects/projects.ser
 import { AuditService } from '../audit/audit.service';
 import { siteRequiresApproval, publishedSiteFilter } from '../approval-board/approval.util';
 import { ProjectCacheService } from '../cache/project-cache.service';
-import { SiteAccessMembership, siteReadFilter } from '../common/site-access';
+import { SiteAccessMembership, hasFullSiteAccess, siteReadFilter } from '../common/site-access';
 import { TtcSyncService } from './ttc-sync.service';
 import {
   SITE_GRID_DEFAULT_CELL_SIZE,
@@ -194,27 +194,56 @@ export class SiteService {
         .where(eq(project.id, membership.projectId))
         .limit(1);
 
-      const [newSite] = await this.drizzleService.db
-        .insert(site)
-        .values({
-          uid: generateUid('site'),
-          projectId: membership.projectId,
-          createdById: membership.userId,
-          name: createSiteDto.name,
-          description: createSiteDto.description,
-          location: locationValue,
-          originalGeometry: createSiteDto.location,
-          status: createSiteDto.status || 'barren',
-          metadata: createSiteDto.metadata,
-          ...(siteRequiresApproval(projectData) && {
-            reviewStatus: 'pending',
-          }),
-        })
-        .returning();
+      const uid = createSiteDto.clientId ?? generateUid('site');
+      // A member limited to chosen sites also gets the one they made. Otherwise
+      // it vanishes from their phone, and what they recorded in it is refused.
+      const joinsOwnSite = membership.siteAccess === 'limited_access' && !hasFullSiteAccess(membership);
+      const newSite = await this.drizzleService.db.transaction(async (tx) => {
+        const [created] = await tx
+          .insert(site)
+          .values({
+            uid,
+            projectId: membership.projectId,
+            createdById: membership.userId,
+            name: createSiteDto.name,
+            description: createSiteDto.description,
+            location: locationValue,
+            originalGeometry: createSiteDto.location,
+            status: createSiteDto.status || 'barren',
+            metadata: createSiteDto.metadata,
+            ...(siteRequiresApproval(projectData) && {
+              reviewStatus: 'pending' as const,
+            }),
+          })
+          .onConflictDoNothing({ target: site.uid })
+          .returning();
+        if (created && joinsOwnSite) {
+          await tx
+            .update(projectMember)
+            .set({ restrictedSites: sql`array_append(coalesce(${projectMember.restrictedSites}, '{}'), ${uid})` })
+            .where(
+              and(
+                eq(projectMember.projectId, membership.projectId),
+                eq(projectMember.userId, membership.userId),
+                eq(projectMember.siteAccess, 'limited_access'),
+                isNull(projectMember.deletedAt),
+              ),
+            );
+        }
+        return created;
+      });
 
       if (!newSite) {
-        throw new Error('No site created')
+        // The phone sent this site before and never got the answer.
+        const [saved] = await this.drizzleService.db
+          .select()
+          .from(site)
+          .where(and(eq(site.uid, uid), eq(site.projectId, membership.projectId)))
+          .limit(1);
+        if (saved) return saved;
+        throw new ConflictException({ message: 'This site id is already in use.', code: 'site_id_taken' });
       }
+      if (joinsOwnSite) await this.invalidateMemberSiteCache(membership.projectId, membership.userId);
 
       this.auditService.log('site', {
         action: 'create',
@@ -253,6 +282,7 @@ export class SiteService {
 
       return { ...newSite, ...ttcResult }
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       console.error('createSite error:', error);
       return {
         message: 'Failed to create site',

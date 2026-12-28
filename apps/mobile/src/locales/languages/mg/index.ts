@@ -23,6 +23,7 @@ import Plots from './monitoringPlots/plots.json'
 import Other from './user/other.json'
 import Notifications from './user/notifications.json'
 import Remeasurement from './user/remeasurement.json'
+import OfflineSites from './user/offlineSites.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -49,4 +50,5 @@ export default {
   ...Other,
   ...Notifications,
   ...Remeasurement,
+  ...OfflineSites,
 };

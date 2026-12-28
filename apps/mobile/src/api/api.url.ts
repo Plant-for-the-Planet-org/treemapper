@@ -49,6 +49,7 @@ export const getUrlMobileApi = {
   getMobileHealth: `${mobileBaseUrl}/health`,
   getUserDetails: `${mobileBaseUrl}/mobile/user/profile`,
   getAllMobileProjects: `${mobileBaseUrl}/mobile/user/projects`,
+  getMyProjectIds: `${mobileBaseUrl}/mobile/user/project-ids`,
   getPersonalProject: `${mobileBaseUrl}/mobile/user/personal-project`,
   getProjectSpecies: `${mobileBaseUrl}/mobile/species`,
   getMobileInterventions: `${mobileBaseUrl}/mobile/project/interventions`,

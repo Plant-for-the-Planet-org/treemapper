@@ -85,6 +85,9 @@ const appStateSlice = createSlice({
     updateRefetchProject(state) {
       state.refetchProject = String(new Date())
     },
+    updateKnownProjectIds(state, action: PayloadAction<string[]>) {
+      state.knownProjectIds = action.payload
+    },
     setUpdateAppCount(state) {
       if (state.updateAppCount > 0) {
         state.updateAppCount -= 1
@@ -148,6 +151,6 @@ const appStateSlice = createSlice({
   },
 })
 
-export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride, setShowSiteGrid } = appStateSlice.actions
+export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateKnownProjectIds, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride, setShowSiteGrid } = appStateSlice.actions
 
 export default appStateSlice.reducer

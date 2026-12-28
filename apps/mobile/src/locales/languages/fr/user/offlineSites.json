@@ -1,0 +1,12 @@
+{
+  "site_saved_offline": "Site enregistré sur ce téléphone. Il sera envoyé à la prochaine synchronisation.",
+  "site_no_permission": "Vous ne pouvez pas ajouter de sites à ce projet. Demandez à un administrateur du projet.",
+  "site_waiting": "Pas encore envoyé",
+  "site_waiting_title": "Sites à envoyer",
+  "site_waiting_note": "Les données de ces sites attendent que le site soit envoyé.",
+  "site_waiting_failed": "Certains sites n'ont pas pu être envoyés. Touchez l'icône d'information pour voir pourquoi.",
+  "site_delete": "Supprimer",
+  "site_delete_title": "Supprimer {{name}} ?",
+  "site_delete_note": "Ce site est uniquement sur ce téléphone et ne peut pas être récupéré.",
+  "site_delete_records": "Données et patrouilles dans ce site : {{number}}. Elles sont conservées, sans site."
+}

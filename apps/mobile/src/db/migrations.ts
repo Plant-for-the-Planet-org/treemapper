@@ -104,6 +104,9 @@ export const runRealmMigrations = ({
 
     // v35: Patrol / PatrolPoint / PatrolPhoto and ProjectSite.grid. New
     // collections and an optional field, nothing to backfill.
+
+    // v36: ProjectSite.not_uploaded and the fields beside it. All optional, and
+    // empty means "the server has it", which is true for every stored site.
   } catch (error) {
     Bugsnag.notify(error as Error)
   }

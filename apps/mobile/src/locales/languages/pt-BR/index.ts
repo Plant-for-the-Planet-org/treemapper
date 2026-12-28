@@ -26,6 +26,7 @@ import SiteGrid from './user/siteGrid.json'
 import OfflineMaps from './user/offlineMaps.json'
 import Notifications from './user/notifications.json'
 import Remeasurement from './user/remeasurement.json'
+import OfflineSites from './user/offlineSites.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -55,4 +56,5 @@ export default {
   ...OfflineMaps,
   ...Notifications,
   ...Remeasurement,
+  ...OfflineSites,
 };

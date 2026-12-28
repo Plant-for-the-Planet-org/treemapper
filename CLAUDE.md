@@ -695,7 +695,7 @@ it is genuinely closed.
   response with `console.log` on every sync. Noisy, and response bodies are
   exactly the kind of thing that quietly grows to hold something you did not
   mean to publish. Prefer the injected `Logger` at debug level.
-- **No tests outside `apps/server`** (41 suites, 350 tests on 2026-12-28).
+- **No tests outside `apps/server`** (42 suites, 359 tests on 2026-12-28).
   `apps/web` and `apps/mobile` have none.
 
 **Dead code, ask before deleting**
@@ -1151,7 +1151,7 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
 `ios/`), app version in `app.json` (3.0.6), bundle id `org.pftp.treemapper`.
 
 - **Realm is the primary store, not a cache.** `src/db/schema/` (~40 object
-  schemas) is the local model; `schemaVersion` is **35** in
+  schemas) is the local model; `schemaVersion` is **36** in
   `src/db/RealmProvider.tsx`, and `src/db/migrations.ts` holds the hand-written
   migrations (v24, v27 both backfill a new `sync_status`). Bumping a schema
   means bumping that version. `appRealm` is a module-level singleton so
@@ -1207,6 +1207,19 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   leaves the photo, the visits, the form answers and the own ids alone. A
   record that is not fully synced is skipped. `interventionExists` answers
   false for own records on purpose, see the comment there.
+- **A site drawn on the phone is saved there first** (`src/sites/`). The phone
+  picks its uid and the server saves it under that (`clientId` in
+  `CreateSiteDto`), so the id never changes and records can use it at once. Until
+  it is uploaded the row has `not_uploaded`, and every project refresh must keep
+  it. Sites go up before records: the server answers 404 for an unknown site, and
+  the app would quarantine the record. So records in a waiting site wait too.
+- **Data of a project the person no longer has is removed from the phone**
+  (`hooks/useGoneProjects.ts`, `db/goneProjects.ts`), but only what the server has
+  as well. It asks `GET /mobile/user/project-ids`, not the project list, which
+  leaves out observers. That route must follow the same rule as the record
+  download, or records are removed and downloaded again for ever. A project that
+  is new on the phone starts the full download again, because the check for new
+  records never reaches old ones.
 - **Sizes are stored in metres and centimetres.** Some people see feet and
   inches (`nonISUCountries`). Save a size field through `sizeToStore`
   (`utils/constants/measurements.ts`): it converts only what the person typed

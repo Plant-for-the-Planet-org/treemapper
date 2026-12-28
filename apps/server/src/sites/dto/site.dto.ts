@@ -8,7 +8,8 @@ import {
   IsNumber,
   Min,
   Max,
-  IsBoolean
+  IsBoolean,
+  Matches
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsGeoJSON } from 'src/common/decorator/validation.decorators';
@@ -20,6 +21,14 @@ export class CreateSiteDto {
   @IsNotEmpty()
   @MaxLength(255)
   name: string;
+
+  @ApiPropertyOptional({
+    description: 'The uid the site gets, chosen by the phone. Sending the same site again saves it once.',
+    pattern: '^site_[0-9a-f]{24}$',
+  })
+  @IsOptional()
+  @Matches(/^site_[0-9a-f]{24}$/)
+  clientId?: string;
 
   @ApiPropertyOptional({ description: 'Site description' })
   @IsOptional()

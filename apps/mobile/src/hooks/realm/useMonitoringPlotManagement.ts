@@ -12,8 +12,8 @@ import {
   deletePlotGroupOnServer,
   fetchProjectPlots,
 } from 'src/api/api.fetch'
+import { hasUnsentPlotWork } from 'src/utils/helpers/monitoringPlotHelper/plotUnsentWork'
 import {
-  hasUnsentMeasurement,
   mergePlants,
   ServerPlot,
   toImageRecord,
@@ -927,7 +927,7 @@ const useMonitoringPlotManagement = () => {
 
       for (const plotId of strandedIds) {
         const plot = realm.objectForPrimaryKey<MonitoringPlot>(RealmSchema.MonitoringPlot, plotId)
-        if (!plot || hasUnsentWork(plot)) continue
+        if (!plot || hasUnsentPlotWork(realm, plot)) continue
         const photos = realm
           .objects(RealmSchema.ImageData)
           .filtered('parent_id == $0', plotId)
@@ -939,14 +939,6 @@ const useMonitoringPlotManagement = () => {
 
     return { added, updated, removed }
   }
-
-  /** Whether a synced plot holds anything the server does not have yet. */
-  const hasUnsentWork = (plot: MonitoringPlot): boolean =>
-    [...plot.plot_plants].some(p => !p.server_tree_id || hasUnsentMeasurement(p))
-    || [...plot.observations].some(o => o.sync_status !== 'SYNCED')
-    || realm
-      .objects(RealmSchema.ImageData)
-      .filtered('parent_id == $0 AND status != "SYNCED"', plot.plot_id).length > 0
 
   /** Fold one server plot into the local copy, keeping anything not yet pushed. */
   const mergeServerPlot = (

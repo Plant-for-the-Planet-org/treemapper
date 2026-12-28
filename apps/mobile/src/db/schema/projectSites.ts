@@ -13,5 +13,11 @@ export const ProjectSite: ObjectSchema = {
   // The site grid as JSON (see utils/helpers/siteGrid.ts), or null when the
   // site has no grid or it is off. Comes from the project payload's siteGrids.
   grid: 'string?',
+  // Set on a site drawn on this phone. See src/sites/waitingSites.ts.
+  not_uploaded: 'bool?',
+  sync_error: 'string?',
+  project_id: 'string?',
+  user_id: 'string?',
+  metadata: 'string?',
   },
 };

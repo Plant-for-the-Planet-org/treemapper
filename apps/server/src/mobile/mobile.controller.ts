@@ -69,6 +69,13 @@ export class MobileController {
     return await this.appservice.getProjectsAndSitesForUser(req.user.id);
   }
 
+  // Which projects this person still belongs to. The phone removes its sent
+  // records of every other project.
+  @Get('user/project-ids')
+  async getMyProjectIds(@Req() req: any): Promise<string[]> {
+    return this.appservice.getActiveProjectUids(req.user.id);
+  }
+
   @Get('user/personal-project')
   @ApiOperation({ summary: 'Get the personal project of the current user' })
   @ApiResponse({ status: 200, description: 'Returns the personal project with its sites' })

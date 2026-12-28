@@ -31,6 +31,7 @@ import { updateLastProject, updateProjectModal } from 'src/store/slice/displayMa
 import { updateDomainJoinVisible, updateNoTeamProjects } from 'src/store/slice/tempStateSlice'
 import { hasTeamProject } from 'src/utils/helpers/domainJoinStorage'
 import { ProjectInterface } from 'src/types/interface/app.interface'
+import { getWaitingSite } from 'src/sites/waitingSites'
 import { getRandomPointInPolygon } from 'src/utils/helpers/generatePointInPolygon'
 import { makeInterventionGeoJson } from 'src/utils/helpers/interventionFormHelper'
 import AddIcon from 'assets/images/svg/AddIcon.svg'
@@ -194,7 +195,8 @@ const ProjectModal = (props: Props) => {
         projectSite.siteId !== 'other' &&
         !(selectedProjectResp.properties?.sites || []).some(
           (s: any) => s.id === projectSite.siteId
-        )
+        ) &&
+        !getWaitingSite(realm, projectSite.siteId)
       ) {
         // Project kept, but the selected site lost access. Clear the site.
         dispatch(updateProjectSite({ name: '', id: '' }))
@@ -217,7 +219,7 @@ const ProjectModal = (props: Props) => {
     }
 
     loadProjects()
-  }, [isLoggedIn, currentProject.projectId, projectSite.siteId, addAllProjects, addNewLog, dispatch, loadProjects])
+  }, [isLoggedIn, currentProject.projectId, projectSite.siteId, addAllProjects, addNewLog, dispatch, loadProjects, realm])
 
   // Manual refresh: pull the latest projects from the API on user tap.
   // Shows a spinner while the fetch + Realm sync runs.
@@ -429,6 +431,7 @@ const ProjectModal = (props: Props) => {
     >
       <Text style={styles.siteCardLabel}>{item.name}</Text>
       <View style={styles.divider} />
+      {item.not_uploaded && <Text style={styles.siteWaiting}>{i18next.t('label.site_waiting')}</Text>}
       {projectSite.siteId === item.id && (
         <Entypo size={16} name="check" color={Colors.NEW_PRIMARY} />
       )}
@@ -581,6 +584,12 @@ const styles = StyleSheet.create({
     marginHorizontal: 20,
     color: Colors.DARK_TEXT,
     marginVertical: 10,
+  },
+  siteWaiting: {
+    fontFamily: Typography.FONT_FAMILY_REGULAR,
+    fontSize: Typography.FONT_SIZE_12,
+    color: Colors.TEXT_LIGHT,
+    marginRight: 10,
   },
   addNewSite: {
     fontFamily: Typography.FONT_FAMILY_BOLD,

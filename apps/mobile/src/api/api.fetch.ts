@@ -365,6 +365,11 @@ export const getAllMobileProjects = async () => {
   return result;
 };
 
+// Which projects the user still belongs to, observer roles included.
+export const getMyProjectIds = async () => {
+  return fetchGetCall(getUrlMobileApi.getMyProjectIds, true);
+};
+
 export const getPersonalProject = async () => {
   const uri = `${getUrlMobileApi.getPersonalProject}`;
   const result = await fetchGetCall(uri, true);

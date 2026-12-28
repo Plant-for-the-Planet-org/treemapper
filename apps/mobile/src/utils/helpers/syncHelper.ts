@@ -7,6 +7,7 @@ import { FormElement } from "src/types/interface/form.interface";
 import { updateFilePath } from "./fileSystemHelper";
 import { parseAccuracy } from "src/gps/provenance";
 import { plannedTreePlantingDate } from "./interventionHelper/plannedTreeDate";
+import { getWaitingSite } from "src/sites/waitingSites";
 
 
 const postTimeConvertor = (t: number) => {
@@ -38,6 +39,14 @@ const treeNotUploaded = (d: SampleTree | null): BodyPayload | null => {
 const UNSENT = 'status != "SYNCED" AND is_complete == true'
 export const SENDABLE_FILTER = `${UNSENT} AND (fix_required == "NO" OR fix_required == "INCOMPLETE_DATA")`
 export const NEEDS_FIX_FILTER = `${UNSENT} AND fix_required != "NO" AND fix_required != "INCOMPLETE_DATA"`
+
+// A site drawn offline goes up before the records in it. If it could not, they wait:
+// the server refuses a record in a site it does not know, and a refused record needs
+// a person to fix it.
+const siteNotUploaded = (i: InterventionData | null): BodyPayload | null =>
+    getWaitingSite(appRealm, i?.site_id)
+        ? { pData: null, message: 'Site not uploaded yet', fixRequired: 'NO', error: '' }
+        : null
 
 export const postDataConvertor = (d: InterventionData[]) => {
     const quae: QuaeBody[] = []
@@ -177,10 +186,14 @@ export const postDataConvertor = (d: InterventionData[]) => {
 export const getPostBody = async (r: QuaeBody): Promise<BodyPayload> => {
     if (r.type === 'intervention') {
         const InterventionD = appRealm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, r.p1Id);
+        const waiting = siteNotUploaded(InterventionD)
+        if (waiting) return waiting
         return convertInterventionBody(JSON.parse(JSON.stringify(InterventionD)))
     }
     if (r.type === 'singleTree') {
         const SingleTree = appRealm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, r.p1Id);
+        const waiting = siteNotUploaded(SingleTree)
+        if (waiting) return waiting
         return convertTreeToBody(JSON.parse(JSON.stringify(SingleTree)), JSON.parse(JSON.stringify(SingleTree.sample_trees[0])))
     }
     if (r.type === 'plannedTree') {
