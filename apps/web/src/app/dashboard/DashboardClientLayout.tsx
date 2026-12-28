@@ -21,8 +21,6 @@ import { MailWarning, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ToastContainer } from 'react-toastify';
 import ProjectInviteModal from '@/component/ProjectInviteModal';
-// Migration off the old Planet platform is done, so this stays unmounted.
-// import MigrationModal from '@/component/MigrationModal';
 import { projectHref, subpageFromPath } from '@/lib/projectRoutes';
 import { logout } from '@/lib/logout';
 import { getAccessTokenSilently } from '@/lib/auth/auth0-config';
@@ -464,12 +462,6 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
               closeButton={true}
             />
             {inviteFound && <ProjectInviteModal />}
-            {/* Mounting this fired GET /migration/check against the old Planet
-                backend on every dashboard load, for every user whose
-                `migratedAt` was still null. The migration is finished, so it is
-                off. The component and the /migration/* endpoints are kept for a
-                manual re-run. */}
-            {/* <MigrationModal/> */}
             <SidebarProvider
               defaultOpen={typeof window !== 'undefined' ? window.innerWidth >= 1280 : true}
               className="!min-h-0 h-full overflow-hidden"

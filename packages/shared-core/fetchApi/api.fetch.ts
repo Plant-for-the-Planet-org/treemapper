@@ -75,28 +75,6 @@ export const setPrimaryWorkspace = async (token: string, params: { workspaceUid:
   return result;
 };
 
-//migrate
-
-export const checkForMigration = async (token: string) => {
-  const uri = `${getUrlApi.checkMigration}`
-  const result = await fetchGetCall(uri, token)
-  return result
-}
-
-export const checkMigrationStatusBackend = async (token: string) => {
-  const uri = `${getUrlApi.migrationStatus}`
-  const result = await fetchGetCall(uri, token)
-  return result
-}
-
-export const startMigrationBackend = async (token: string, params: any) => {
-  const uri = `${postUrlApi.startMigration}`;
-  const result = await fetchPostCall(uri, params, token);
-  return result;
-}
-
-
-
 //Project
 export const createNewProject = async (token: string, params: any) => {
   const uri = `${postUrlApi.createProject}`;
@@ -653,13 +631,6 @@ export const createProjectInviteLink = async (token: string, project_id: string,
   return result;
 };
 
-
-
-export const updateUserMigrate = async (token: string, params: any) => {
-  const uri = `${patchUrlApi.userMigrated}`;
-  const result = await fetchPutCall(uri, params, token);
-  return result;
-};
 
 
 export const removeProjectMember = async (token: string, projectGuiD: string, memberGuid: string) => {

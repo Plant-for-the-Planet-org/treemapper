@@ -30,7 +30,6 @@ export const postUrlApi = {
   requestNewSpecies: `${baseUrl}/species-requests`,
   reviewSpeciesRequest: `${baseUrl}/species-requests/projects`,
   createPersonalProject: `${baseUrl}/projects/personal`,
-  startMigration: `${baseUrl}/migration/start`,
   createNewDashboardSite: `${baseUrl}/projects`,
   createNewIntervention: `${baseUrl}/interventions/projects`,
   createInvtiationLink: `${baseUrl}/projects`,
@@ -81,7 +80,6 @@ export const getUrlApi = {
   projectAccess: `${baseUrl}/projects`,
   getProjectImages: `${baseUrl}/projects`,
   me: `${baseUrl}/users/me`,
-  checkMigration: `${baseUrl}/migration/check`,
   projects: `${baseUrl}/projects/workspace`,
   singleproject: `${baseUrl}/projects`,
   workspce: `${baseUrl}/projects`,
@@ -90,7 +88,6 @@ export const getUrlApi = {
   teamMembers: `${baseUrl}/projects`,
   searchSpeciesSci: `${baseUrl}/scientific-species/search`,
   projectSpecies: `${baseUrl}/project-species`,
-  migrationStatus: `${baseUrl}/migration/status`,
   getProjectSites: `${baseUrl}/projects`,
   getProjectIntervnetion: `${baseUrl}/interventions/projects`,
   getMyNotification: `${baseUrl}/notifications`,
@@ -154,7 +151,6 @@ export const getUrlApi = {
 
 export const patchUrlApi = {
   reviewJoinDomain: `${baseUrl}/admin/join-domains`,
-  userMigrated: `${baseUrl}/users/migrated`,
   updateWorkspace: `${baseUrl}/workspace`,
   updateWorkspaceSettings: `${baseUrl}/workspace`,
   updateProjectStatus: `${baseUrl}/workspace`,

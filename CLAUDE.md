@@ -53,12 +53,8 @@ packages/
   shared-core/  Shared utilities consumed by web only
 ```
 
-Inside `shared-core`, only `fetchApi/`, `store/`, `types/` and two files in
-`utils/` are live. The parallel `api/` layer (`client.ts`, `queries.ts`,
-`mutations.ts`, `endpoints.ts`) has **zero importers** and is dead; so are
-`utils/error-handler.ts`, `reportHelper.ts`, `sortProjects.ts` and `auth.ts`.
-`index.ts` is `export {}` -- everything is imported by subpath through the
-`@shared-core/*` alias.
+In `shared-core`, `index.ts` is `export {}` -- everything is imported by
+subpath through the `@shared-core/*` alias.
 
 ## Stack per app
 
@@ -418,8 +414,8 @@ auto-upgrades anything.
   and unanswered, and the library's own devDependencies still target React 17 /
   RN 0.65. Do not add a `<Popover>`. Anchor menus by hand in a plain `<Modal>`
   instead -- `PlotView.tsx` does this for the plot tab's three-dot menu. The
-  package is still in `package.json` and still imported by the unrouted
-  `PlotViewArchieve.tsx`.
+  package is still in `package.json`, and `SidebarHeader.tsx` still imports it
+  without drawing one.
 
 - **Firebase push: config that is not in the code, and one reused column.**
   `google-services.json` and `GoogleService-Info.plist` are gitignored and
@@ -660,23 +656,12 @@ it is genuinely closed.
 
 **Dead code, ask before deleting**
 
-- `src/organization/` is unreferenced: `OrganizationModule` is imported
-  nowhere and its controller is fully commented out. `WorkspaceModule`
-  replaced it, and `src/workspace/` still carries near-identical copies of its
-  DTOs.
-- `ProjectRoles` exists in **six** copies (`projects/`, `workspace/`,
-  `organization/`, `mobile/`, `species/`, `sites/`). All set the same
-  `'projectRoles'` metadata key so they are interchangeable; four are typed
-  `ProjectRole`, three take bare `string[]`. New code should use the
-  `projects/` one.
+- `ProjectRoles` exists in several copies (`projects/`, `mobile/`, `sites/`).
+  All set the same `'projectRoles'` metadata key so they are interchangeable.
+  New code should use the `projects/` one.
 - `src/migrate/migrate.module.ts.ts` has a real double extension, and
   `app.module.ts` imports `'./migrate/migrate.module.ts'` to match. Renaming
   the file means fixing that import.
-- `src/database/schema/userSchema.ts` is 0 bytes; `src/bulk-migrate.js` is a
-  253-line loose script inside `src/` that nothing imports.
-- In `packages/shared-core`: the whole `api/` layer plus
-  `utils/error-handler.ts`, `reportHelper.ts`, `sortProjects.ts` and `auth.ts`
-  (see Structure).
 
 Already written up elsewhere in this file, listed here so the set is in one
 place: `yarn type-check` runs nothing, the prettier `semi: false` mismatch,
@@ -1204,9 +1189,9 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   form from `setUpIntervention` in `utils/helpers/formHelper/selectIntervention`,
   which was never part of Additional Data).
   Extra fields come from `ProjectForm`, defined on the web dashboard.
-  The screen and component files still sit on disk unreferenced, and the route
-  names stay in `RootStackParamList` so they compile -- navigating to one now
-  fails at runtime. Answers already captured on an intervention
+  The screen and component files are deleted, but the route names are still in
+  `RootStackParamList`, so navigating to one compiles and fails at runtime.
+  Answers already captured on an intervention
   (`Intervention.form_data`) are left alone and still upload.
 - **The definitions an older build created are kept, and offered for sync.** A
   device that used the builder still holds its forms in
@@ -1740,7 +1725,7 @@ no TanStack Query on this screen.
 of data each, `useMatchSelection` reads both and hands each pane back what is
 ticked and what may not be ticked, `useAutomatchRun` holds the rules and the run,
 and `useFeedback` holds the two page-level message lines. `StatsRibbon`,
-`LocationsPane`, `MatchConnector` and `DonationsPane` are the markup.
+`LocationsPane` and `DonationsPane` are the markup.
 
 **Owner or admin since 2026-09-07**, matching the server. Three places carry the
 gate and all three use `isProjectAdmin` from `@/lib/projectAccess`: the sidebar
