@@ -701,24 +701,31 @@ is a server redirect that does not need the stores.
 
 ### 5. Onboarding a new user creates a project and lands on it
 
+Written as F10 in `apps/web/e2e/mocked/specs/onboarding.spec.ts`
+(2026-12-22). The flow changed since this test was planned: onboarding now
+creates the project itself and never visits `/create-project`, and there is no
+terms box. See [F10 in the flow plan](./e2e-user-flows.md#f10-a-new-user-onboards-and-creates-a-project)
+for the full list.
+
 - **Preconditions:**
   - `users/me` returns no main workspace until `POST /users/onboarding` is
-    called, then returns one. This needs a mock that changes state after a call.
-  - `POST /projects` returns a new uid.
+    called, then returns one. The mock is a function that checks for that
+    call (`mockNewUserSession` in `mocks/onboarding.ts`).
+  - `GET domain-join/match` returns no match.
 - **Steps:**
   1. Open `/`; expect to land on `/onboard`.
-  2. Fill `#projectName` with a name that contains a space.
-  3. Choose "Personal/Organization Use", then click Continue and Skip.
-  4. On `/create-project`, check the name is filled in, pick a project type,
-     set a target, and tick the terms box.
-  5. Click "Update and Continue".
+  2. Fill "Project Name", choose "Personal/Organization Use", click Continue.
+  3. Fill or skip "Tell us about yourself", then Submit or Skip.
 - **Assert:**
   - The `POST /users/onboarding` body has the expected fields.
-  - The URL becomes `/create-project?name=...&type=private`.
-  - `POST /projects` uses the private workspace's uid.
   - The test ends on `/project/<new>/overview`.
+  - No `POST /projects` and no `POST /projects/personal`.
+- **The `/create-project` part** is now the add-project path (switcher,
+  "Create New Project"): it checks the URL, the prefilled name, and that
+  `POST /projects` uses the workspace whose type matches `?type=`.
 - **Reliability:**
-  - The flow has two full page reloads, one of them after a 500ms timer.
+  - The standalone layout remounts the page once the bootstrap answers, so
+    the test waits for that response before typing.
   - The map point is optional, so no map clicks are needed.
 
 ---
@@ -766,11 +773,11 @@ All issues below are confirmed in the code. #1124 (the first) and #1137
   `DashboardClientLayout` fills, and that layout is not mounted under
   `/dashboard`. For the same reason, logged-out users are never sent to login
   on these pages.
-- **Onboarding likely creates two projects.** `POST /users/onboarding` inserts a
-  project (`apps/server/src/users/users.service.ts`). Then `/create-project`
-  sends `POST /projects` for a second one.
-- **Onboarding does not URL-encode the project name** when it redirects to
-  `/create-project?name=...` (`(standalone)/onboard/page.tsx`).
+- **Fixed: onboarding created two projects.** Onboarding no longer sends a
+  new user on to `/create-project`. Held by `onboarding.spec.ts`.
+- **The add-project path does not URL-encode the project name** when it
+  redirects to `/create-project?name=...` (`(standalone)/onboard/page.tsx`).
+  `test.fail()` in `onboarding.spec.ts`, issue #1234.
 - **The bulk upload success link goes to `/project/undefined/intervention`.**
   `UploadSuccess.tsx` reads `selectedProject.uid`, but that object only has
   `name` and `id`. The same issue leaves the Project row blank on every
