@@ -92,7 +92,6 @@ const SampleTreePreviewList = (props: Props) => {
       if (details.cdn_image_url === '' && details.image_url === '') {
         uri = ''
       }
-      console.log('uri', uri)
       // trees uploaded before the v3 migration are only on the old CDN
       const fallbackUri = details.cdn_image_url ? legacyCdnUrl('tree', details.cdn_image_url) : null
       return (

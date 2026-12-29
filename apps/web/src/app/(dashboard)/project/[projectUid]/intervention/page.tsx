@@ -170,7 +170,7 @@ const TreeMapperUI = () => {
   // Only the newest list load may replace the list and the selection.
   const listRequestRef = useRef(0);
 
-  const fetchInterventionData = async (page = 1, append = false, explicitTargetUid?: string) => {
+  const fetchInterventionData = async (page = 1, append = false, explicitTargetUid?: string, selectFirst = true) => {
     if (!selectedProject?.uid) return;
     const requestId = append ? listRequestRef.current : ++listRequestRef.current;
     const isStale = () => requestId !== listRequestRef.current;
@@ -246,7 +246,7 @@ const TreeMapperUI = () => {
                 if (updated) return updated;
                 return newInterventions.length === 0 ? null : prev;
               }
-              return newInterventions[0] ?? null;
+              return selectFirst ? newInterventions[0] ?? null : null;
             });
           }
         }
@@ -421,8 +421,11 @@ const TreeMapperUI = () => {
 
   const handleInterventionDelete = async () => {
     setSelectedIntervention(null);
+    setMobileView('list');
     router.replace('?', { scroll: false });
-    fetchInterventionData(pagination.page);
+    // Leave nothing selected: opening the first row here looked as if the
+    // delete had failed, and put another record under the same delete button.
+    fetchInterventionData(pagination.page, false, undefined, false);
   };
 
   // Grid cells. Sites here come from the full sites list, which carries

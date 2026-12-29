@@ -11,7 +11,7 @@ import InterventionArea from 'src/components/previewIntervention/InterventionAre
 import { useDispatch, useSelector } from 'react-redux'
 import SyncIcon from 'assets/images/svg/CloudSyncIcon.svg';
 import UnsyncIcon from 'assets/images/svg/UnSyncIcon.svg';
-import { RootState } from 'src/store'
+import store, { RootState } from 'src/store'
 import {
   makeInterventionGeoJson,
 } from 'src/utils/helpers/interventionFormHelper'
@@ -53,7 +53,6 @@ import { guideEvent } from 'src/guide/guideStore'
 const InterventionPreviewView = () => {
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
   const [loading, setLoading] = useState(true)
-  const DeviceLocation = useSelector((state: RootState) => state.gpsState.user_location)
   const UserType = useSelector((state: RootState) => state.userState.type)
 
   const toast = useToast()
@@ -208,7 +207,9 @@ const InterventionPreviewView = () => {
     updatedMetadata.app = {
       ...(updatedMetadata.app || {}),
       deviceLocation: {
-        "coordinates": DeviceLocation,
+        // Read once, not with useSelector: the GPS writes a new position every
+        // second, and the whole page would be drawn again each time.
+        "coordinates": store.getState().gpsState.user_location,
         "type": "Point"
       },
       ...appMeta
