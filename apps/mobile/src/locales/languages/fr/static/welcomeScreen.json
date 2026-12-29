@@ -1,17 +1,16 @@
 {
-  "login": "Log in / Sign Up",
-  "fetch_all_items": "Fetch all Items",
-  "fetch_necessary_items": "Fetch Necessary Items",
+  "login": "Se connecter / S'inscrire",
+  "fetch_all_items": "Récupérer tous les éléments",
+  "fetch_necessary_items": "Récupérer les éléments nécessaires",
   "tree_mapper": "TreeMapper",
-  "tree_inventory": "Tree Inventory",
-  "tree_inventory_sub_header": "of draft and pending registrations",
-  "download_maps": "Offline Maps",
-  "download_maps_sub_header": "for offline use",
-  "register_tree": "Register Trees",
-  "loading_content": "Loading content ...",
-  "add": "Add",
-  "plots": "Plots",
-  "map": "Map",
-  "interventions":"Interventions"
-
+  "tree_inventory": "Inventaire des arbres",
+  "tree_inventory_sub_header": "des brouillons et enregistrements en attente",
+  "download_maps": "Cartes hors ligne",
+  "download_maps_sub_header": "pour une utilisation hors ligne",
+  "register_tree": "Enregistrer des arbres",
+  "loading_content": "Chargement du contenu...",
+  "add": "Ajouter",
+  "plots": "Placettes",
+  "map": "Carte",
+  "interventions": "Interventions"
 }

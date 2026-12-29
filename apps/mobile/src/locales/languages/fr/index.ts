@@ -21,6 +21,10 @@ import Intervention from './user/intervention.json'
 import CommonStrings from './user/commonData.json'
 import Plots from './monitoringPlots/plots.json'
 import Other from './user/other.json'
+import Tour from './user/tour.json'
+import Analytics from './user/analytics.json'
+import SimpleMode from './user/simpleMode.json'
+import OfflineMaps from './user/offlineMaps.json'
 export default {
   ...WelcomeScreen,
   ...RegisterTree,
@@ -44,5 +48,9 @@ export default {
   ...Intervention,
   ...CommonStrings,
   ...Plots,
-  ...Other
+  ...Other,
+  ...Tour,
+  ...Analytics,
+  ...SimpleMode,
+  ...OfflineMaps,
 };

@@ -362,6 +362,16 @@ auto-upgrades anything.
   `messaging/invalid-argument`, which is not a dead-token code, so without the
   filter every send would report `push_rejected` and the old ids would never
   clear. Renaming the column now means writing a migration.
+- **Notifee's Android core is not on any Maven server.** `@notifee/react-native`
+  ships `app.notifee:core` as a local Maven repo inside its own
+  `android/libs`, and its build.gradle adds that folder through
+  `rootProject.allprojects { repositories { ... } }`. Under Gradle 9 with
+  `--configure-on-demand` (what `expo run:android` passes) that hook does not
+  reach `:app` in time, and the build fails with "Could not find any matches
+  for app.notifee:core:+", listing only Google, Maven Central and JitPack.
+  `plugins/withNotifeeRepo.js` adds the folder to the root build.gradle
+  instead, resolving the path through Node so hoisting does not matter. Keep
+  it registered in `app.json` for as long as Notifee is installed.
 - **Mobile sharing only works from the cache dir.** `react-native-share` 12.x
   dropped the catch-all `<root-path>` from its FileProvider config
   (`share_download_paths.xml`), leaving only `cache-path` as a usable root on
@@ -389,7 +399,7 @@ com.<something> does not exist` pointing at the generated
   `GenerateEntryPointTask` stamps `project.android.packageName` from that file
   into `{{packageName}}.BuildConfig`, and the file can capture a package name
   from mid-prebuild rather than the final `namespace` in
-  `android/app/build.gradle`. It then never refreshes:
+  `android/app/build.gradle`. By default
   `ReactSettingsExtension.autolinkLibrariesFromCommand` regenerates it only when
   `yarn.lock`, `package-lock.json`, `package.json`, or `react-native.config.js`
   change (their SHAs sit next to it), and the Android namespace is not an input.
@@ -516,7 +526,7 @@ android/app/build/generated/autolinking`, then rebuild.
 - **The web dashboard is effectively English-only.** `src/lib/i18n.ts` inlines
   a handful of login strings and nothing else, despite `i18next` /
   `react-i18next` being installed. Only `apps/mobile` has real translations
-  (`src/locales/languages`: de, en, es, fr, it, mg, pt-BR).
+  (`src/locales/index.ts`: de, en, es, fr, mg, pt-BR).
 
 ## Known issues, not yet fixed
 
@@ -1186,8 +1196,15 @@ legacyFormConverter.ts` does the mapping and is lossy on purpose: `HEADING`
   do nothing. Testing: an iOS dev build shows it every time, TestFlight
   never; Android shows it only in a build installed from Play (internal
   testing track or internal app sharing).
-- 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
-  unlike web, which is English-only.
+- 6 languages are live (de, en, es, fr, mg, pt-BR), unlike web, which is
+  English-only. **A folder under `src/locales/languages` is not a live
+  language**: it also needs an import, a `resources` entry and a
+  `SUPPORTED_LANGUAGES` row in `src/locales/index.ts`, plus a
+  `MOMENT_SUPPORTED_LOCALES` entry for dates. `it` has files but none of that.
+  Missing keys fall back to English silently, so compare key counts against
+  `en`, and check values too: until 2026-12-14 most of `fr` was untranslated
+  English copies. A key defined in two JSON files resolves to the file spread
+  last in that language's `index.ts`.
 - Crash reporting is Bugsnag; analytics is PostHog; push is Firebase Cloud
   Messaging (`@react-native-firebase/messaging`, with Notifee drawing
   foreground notifications on Android; `src/utils/pushNotifications.ts`).

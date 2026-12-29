@@ -438,7 +438,7 @@ const SiteCreationMap = (props: Props) => {
                 <CloseIcon fill={mainMapView === 'SATELLITE' ? Colors.WHITE : Colors.TEXT_COLOR} stroke={mainMapView === 'SATELLITE' ? Colors.WHITE : Colors.TEXT_COLOR} />
             </TouchableOpacity>
             {coordinates.length > 0 && <TouchableOpacity style={styles.undoButtonSite} onPress={handlePreviousPoint}>
-                <Text style={styles.undoLabelSite}>Previous Point</Text>
+                <Text style={styles.undoLabelSite}>{i18next.t('label.previous_point')}</Text>
                 <Icon
                     name="undo-alt"
                     size={16}

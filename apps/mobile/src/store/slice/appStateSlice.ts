@@ -99,8 +99,10 @@ const appStateSlice = createSlice({
     },
     // Tours are a device-level "has this hardware seen it" concept, not an
     // account one, so they survive logoutAppUser below like speciesSync does.
+    // `seenTours` may be missing on phones whose saved state predates it (see
+    // InterventionFormView), so build it rather than index into it.
     markTourSeen(state, action: PayloadAction<string>) {
-      state.seenTours[action.payload] = true
+      state.seenTours = { ...(state.seenTours ?? {}), [action.payload]: true }
     },
     // Consent is a device-level choice made before sign-in, so like seenTours
     // it survives logoutAppUser. The sidebar lets anyone change it.

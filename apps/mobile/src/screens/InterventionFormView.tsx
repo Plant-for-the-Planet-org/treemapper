@@ -91,8 +91,12 @@ const InterventionFormView = () => {
 
   // First-time hint under the intervention type picker, shown once per device.
   // Read once on mount, so dismissing it does not shift the form mid-edit.
+  // `seenTours` can be missing: redux-persist puts a saved appState back whole,
+  // so a phone whose state was saved before the key existed never gets it.
+  // Reading it bare closed the app on every Single/Multi tree tap for those
+  // long-time users in 3.0.8.
   const [showTypeHint, setShowTypeHint] = useState(
-    () => !seenTours['intervention-type-picker'],
+    () => !seenTours?.['intervention-type-picker'],
   )
   const dismissTypeHint = () => {
     setShowTypeHint(false)
