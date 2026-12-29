@@ -20,8 +20,8 @@ import {
   generatePreSignUrl,
 } from '@shared-core/fetchApi/api.fetch';
 import UnifiedMapComponent from '@/component/MapSelect';
-import useProjectStore from '@shared-core/store/useProjectStore';
-import { cdnUrl } from '@/lib/cdn';
+import { useCanEditProjectData } from '@/hooks/useCanEditProjectData';
+import { FallbackImage, interventionImageSources } from './InterventionImage';
 import { dateInputToISO, dateInputValue } from '@/lib/localDate';
 
 const TABS = [
@@ -32,6 +32,16 @@ const TABS = [
 ];
 
 const SINGLE_TREE_TYPE = 'single-tree-registration';
+
+/** 'area' for a polygon, 'point' for a point, whether bare or wrapped in a Feature. */
+type GeoLike = { type?: string; geometry?: { type?: string }; features?: { geometry?: { type?: string } }[] };
+function geometryKind(geo: GeoLike | null | undefined): 'area' | 'point' | null {
+  const g = geo?.type === 'Feature' ? geo.geometry
+    : geo?.type === 'FeatureCollection' ? geo.features?.[0]?.geometry
+    : geo;
+  if (!g?.type) return null;
+  return g.type === 'Polygon' || g.type === 'MultiPolygon' ? 'area' : 'point';
+}
 
 interface EditInterventionModalProps {
   isOpen: boolean;
@@ -58,8 +68,7 @@ export default function EditInterventionModal({
   sites,
   onSaveComplete,
 }: EditInterventionModalProps) {
-  const userRole = useProjectStore(state => state.selectedProject?.userRole);
-  const canEditIntervention = userRole === 'owner' || userRole === 'admin';
+  const canEditIntervention = useCanEditProjectData();
   const [activeTab, setActiveTab] = useState('basic');
   const [isSaving, setIsSaving] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
@@ -83,6 +92,13 @@ export default function EditInterventionModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isSingleTree = intervention?.type === SINGLE_TREE_TYPE;
+  // Fixed from the saved shape, not the form: clearing the map used to flip a
+  // polygon into point mode and save an area as a single point.
+  const locationMode = geometryKind(intervention?.originalGeometry) === 'area' ? 'polygon' : 'point';
+  // Trees registered with a location (the "Sample Trees" list), not the planted
+  // count: `treeCount` is the species total, which locked the location of
+  // every intervention that planted anything, even with no tree on the map.
+  const registeredTreeCount: number = intervention?.trees?.length ?? intervention?.sampleTreeCount ?? 0;
   // Use local date (not UTC) so users in UTC+ timezones can select today without a false error
   const today = (() => {
     const d = new Date();
@@ -132,7 +148,9 @@ export default function EditInterventionModal({
     if (startDate && startDate > today) {
       errors.start = 'Start date cannot be in the future';
     }
-    if (endDate && startDate && endDate < startDate) {
+    // A single tree has one date: its end date is hidden and the server moves
+    // it with the start, so it is never checked here.
+    if (!isSingleTree && endDate && startDate && endDate < startDate) {
       errors.end = 'End date cannot be before start date';
     }
     return errors;
@@ -148,7 +166,11 @@ export default function EditInterventionModal({
     setDateErrors(checkDates(formData.interventionStartDate, value));
   };
 
+  // The map reports null while the user clears or redraws. That is not a new
+  // location, so it never replaces the saved one: the last real shape stays
+  // in the form, and an untouched or cleared map sends no geometry at all.
   const handleGeometryChange = (geoJSON: any) => {
+    if (!geoJSON) return;
     handleFieldChange('geometry', geoJSON);
   };
 
@@ -214,10 +236,10 @@ export default function EditInterventionModal({
     try {
       const editData: any = {};
       if (changedFields.has('interventionStartDate')) editData.interventionStartDate = dateInputToISO(formData.interventionStartDate);
-      if (changedFields.has('interventionEndDate')) editData.interventionEndDate = dateInputToISO(formData.interventionEndDate);
+      if (changedFields.has('interventionEndDate') && !isSingleTree) editData.interventionEndDate = dateInputToISO(formData.interventionEndDate);
       if (changedFields.has('description')) editData.description = formData.description;
       if (changedFields.has('siteUid')) editData.siteUid = formData.siteUid;
-      if (changedFields.has('geometry')) editData.geometry = formData.geometry;
+      if (changedFields.has('geometry') && formData.geometry) editData.geometry = formData.geometry;
 
       // Skip server pre-validate if only image changed (image isn't validated server-side pre-save)
       if (Object.keys(editData).length === 0) return true;
@@ -272,10 +294,10 @@ export default function EditInterventionModal({
 
       const editData: any = {};
       if (changedFields.has('interventionStartDate')) editData.interventionStartDate = dateInputToISO(formData.interventionStartDate);
-      if (changedFields.has('interventionEndDate')) editData.interventionEndDate = dateInputToISO(formData.interventionEndDate);
+      if (changedFields.has('interventionEndDate') && !isSingleTree) editData.interventionEndDate = dateInputToISO(formData.interventionEndDate);
       if (changedFields.has('description')) editData.description = formData.description;
       if (changedFields.has('siteUid')) editData.siteUid = formData.siteUid;
-      if (changedFields.has('geometry')) editData.geometry = formData.geometry;
+      if (changedFields.has('geometry') && formData.geometry) editData.geometry = formData.geometry;
       if (imageFile || changedFields.has('image')) editData.image = imageFileName;
 
       const result = await editInterventionComprehensive(
@@ -452,15 +474,15 @@ export default function EditInterventionModal({
             {/* Location Tab */}
             {activeTab === 'location' && (
               <div className="space-y-4">
-                {(intervention.treeCount ?? 0) > 0 ? (
+                {registeredTreeCount > 0 ? (
                   <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg">
                     <div className="flex items-start gap-3">
                       <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" />
                       <div>
                         <p className="text-sm font-medium text-amber-900">Location cannot be edited</p>
                         <p className="mt-1 text-sm text-amber-700">
-                          This intervention has <strong>{intervention.treeCount}</strong> registered{' '}
-                          {intervention.treeCount === 1 ? 'tree' : 'trees'}. Delete all trees first before
+                          This intervention has <strong>{registeredTreeCount}</strong> registered{' '}
+                          {registeredTreeCount === 1 ? 'tree' : 'trees'}. Delete all trees first before
                           changing the intervention boundary.
                         </p>
                       </div>
@@ -477,7 +499,7 @@ export default function EditInterventionModal({
                       <UnifiedMapComponent
                         updateGeoJSON={handleGeometryChange}
                         uploadedGeoJSON={formData.geometry}
-                        mode={formData.geometry?.type === 'Polygon' || formData.geometry?.type === 'MultiPolygon' ? 'polygon' : 'point'}
+                        mode={locationMode}
                       />
                     </div>
                   </>
@@ -508,10 +530,11 @@ export default function EditInterventionModal({
                   {imagePreview || formData.image ? (
                     <div className="space-y-3">
                       <div className="relative w-full max-w-md">
-                        <img
-                          src={
-                            imagePreview ||
-                            (cdnUrl('intervention', formData.image) ?? '')
+                        <FallbackImage
+                          sources={
+                            imagePreview
+                              ? [imagePreview]
+                              : interventionImageSources(formData.image)
                           }
                           alt="Intervention"
                           className="w-full h-52 object-cover rounded-lg border border-gray-200"

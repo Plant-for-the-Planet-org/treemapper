@@ -34,7 +34,7 @@ export interface AnalyticsEventProps {
   /** D3: a Google Play or App Store badge was clicked. */
   get_app_clicked: { store: 'google_play' | 'app_store'; source: 'login' | 'product_page' }
   /** D4: a documentation link was clicked. */
-  docs_clicked: { source: 'login' | 'product_page' }
+  docs_clicked: { source: 'login' | 'product_page' | 'sidebar' }
 
   // ── Onboarding ────────────────────────────────────────────────────────────
   /**

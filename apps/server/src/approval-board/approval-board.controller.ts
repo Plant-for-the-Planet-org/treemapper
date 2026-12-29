@@ -75,7 +75,7 @@ export class ApprovalBoardController {
   }
 
   // ================== Unified Review Action ==================
-  // Single endpoint used by the web frontend: handles pending→in_review and in_review→approved|rejected
+  // Single endpoint used by the web frontend: handles pending→in_review and pending|in_review→approved|rejected
 
   @Post('projects/:id/interventions/:interventionUid/review')
   @ApiOperation({ summary: 'Unified review action: move to in_review, approve, or reject' })
