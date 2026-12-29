@@ -16,8 +16,9 @@ Layer 2 (`fullstack/specs/project-links.spec.ts`, 2026-11-12), F3 in Layer 1
 except invite links and its bugs (`mocked/specs/team.spec.ts`, 2026-12-09),
 F12 in Layer 1, with its open questions as `test.fixme`
 (`mocked/specs/roles/`, 2026-12-14), F11 in Layer 1
-(`mocked/specs/project-settings.spec.ts`, 2026-12-16), and F7 in Layer 1
-(`mocked/specs/bulk-upload.spec.ts`, 2026-12-18).
+(`mocked/specs/project-settings.spec.ts`, 2026-12-16), F7 in Layer 1
+(`mocked/specs/bulk-upload.spec.ts`, 2026-12-18), and F10 in Layer 1
+(`mocked/specs/onboarding.spec.ts`, 2026-12-22).
 
 **How this was made:** by reading the code, not by running the app. Labels,
 endpoints and bugs below come from the source and give a path where it
@@ -108,6 +109,11 @@ general settings, a failed save, adding an image, the location from a file,
 the approval board, the API key life cycle, and deleting the project. See
 [F11](#f11-project-settings-and-the-api-key).
 
+`apps/web/e2e/mocked/specs/onboarding.spec.ts` covers F10 in Layer 1: a new
+user onboarding with each plan, the survey, a failed onboarding, joining a
+project by email domain, and an existing user adding a project from the
+switcher. See [F10](#f10-a-new-user-onboards-and-creates-a-project).
+
 `apps/web/e2e/mocked/specs/roles/` covers F12 in Layer 1: the sidebar
 and top bar per role, the gated URLs, what a contributor gets when Settings,
 Approvals or Team is refused, and species and forms for an observer. The open
@@ -116,8 +122,8 @@ questions and one known bug are `test.fixme`. See
 
 Tests 2 to 5 in [e2e-testing-plan.md, "First five
 tests"](./e2e-testing-plan.md#first-five-tests) map to F1, F2, the legacy
-links part of F2, and F10 here. Tests 3 and 4 (F2) are written. Test 2 (F1) has
-only its Layer 2 version so far, and test 5 is not written. Their step
+links part of F2, and F10 here. Tests 3, 4 (F2) and 5 (F10) are written.
+Test 2 (F1) has only its Layer 2 version so far. Their step
 lists live in that file and are not copied here; this file adds what they
 need and where they sit in the order.
 
@@ -213,6 +219,7 @@ Build these once, in the order the flows need them.
 | Overview mocks: KPIs, recent additions, map data (**done**: `mockOverview(api)`, any project uid) | `e2e/mocked/mocks/overview.ts` | F1, F2 |
 | A pending, an expired and an accepted invite and their status mock (**done**: `PENDING_INVITE`, `EXPIRED_INVITE`, `ACCEPTED_INVITE`, `mockInviteStatus(api)`) | `e2e/mocked/mocks/invites.ts` | F2, F8 |
 | Typed builders for sites, interventions, species and members, made up and small (sites and species **done**: `SITES`, `SPECIES`, `mockNewInterventionPage`, and an empty `mockInterventionList`; full site rows, site members and the sites page **done**: `PROJECT_SITES`, `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, `mockSitesPage`, `square()`; interventions **done**: `interventionRow()`, `INTERVENTIONS`, `interventionListReply()`, `mockInterventionsPage()`; project members **done**: `memberRow()`, `OWNER_MEMBER`, `CONTRIBUTOR_MEMBER`, `invitationRow()`, `teamReply()`, `mockTeamPage()`; the species page **done**: `KNOWN_OAK`, `UNKNOWN_SHRUB`, `mockSpeciesPage()`) | `e2e/mocked/mocks/*.ts` (`interventions.ts`, `sites.ts`, `team.ts`, `species.ts`) | F4 to F9, F12 |
+| A `users/me` that answers as a new user until onboarding or a domain join is sent, workspaces of each type, and a domain match (**done**: `mockNewUserSession(api, { match })`, `mockAddProject(api)`, `NEW_USER`, `ONBOARDED_PROJECT`, `CREATED_PROJECT`, `PLATFORM_WORKSPACE`, `DEV_WORKSPACE`, `DOMAIN_MATCH`) | `e2e/mocked/mocks/onboarding.ts` | F10 |
 | A route for `PUT /api/upload-image` that returns `{ success: true }` and records calls, plus a presign mock (**done**: `mockImageUpload(page, baseURL, { status })`, `mockPresign(api)`, `mockPresignRefused(api)`) | `e2e/mocked/mocks/uploads.ts` | F4, F11 |
 | Small test files: a Polygon GeoJSON, a KML, a Point GeoJSON, a valid and an invalid CSV, a tiny PNG (PNG **done** as `TINY_PNG` in `uploads.ts`; GeoJSON and KML **done** as `geojsonFile()` and `kmlFile()` in the F4 and F6 specs; CSVs not yet) | A buffer passed to `setInputFiles`, built by a `<thing>File()` helper in the spec (made up, never real coordinates of a real project) | F4, F6, F7 |
 | API key status, none and exists, and a made-up key (**done**: `NO_API_KEY`, `EXISTING_API_KEY`, `NEW_API_KEY`, `GENERATED_API_KEY`) | `e2e/mocked/mocks/project-settings.ts` | F11 |
@@ -1103,33 +1110,132 @@ comments.
 
 ## F10. A new user onboards and creates a project
 
-**Purpose.** Every new user goes through this once. Test 5 in the strategy
-doc; its steps and asserts are there.
+**Purpose.** Every new user goes through this once, and a break here loses
+them on day one. Test 5 in the strategy doc. Existing users reuse half of it
+to add a project.
 
-**What you learn.** The standalone pages, a mock that changes state after a
-call, and full reloads in the middle of a flow.
+**What you learn.** The standalone pages, a mock that changes its answer after
+a call, and full reloads in the middle of a flow.
 
-**Extra detail found since the strategy doc was written**
+**What changed since this plan was first written** (all read in the code,
+2026-12-22):
 
-- Plan cards on `/onboard` are clickable cards, not radios: find them by text
-  ("Personal/Organization Use").
-- The "Private" plan goes to a second screen ("Tell us about yourself").
-  "Skip" and "Submit" run the same handler, so Skip still sends what was typed.
-- `?flow=add-project` (from "Create New Project" in the switcher) skips
-  `POST users/onboarding` and goes straight to `/create-project`.
-- `/create-project` with no `?name` sends you back to
-  `/onboard?flow=add-project`.
-- The create form is valid with no map point; the location is optional.
+- **First-time onboarding no longer visits `/create-project`.**
+  `POST users/onboarding` creates the project and makes it the user's main
+  one, then `window.location.replace('/')` lands on its overview. Sending the
+  user on to `/create-project` made a second project with the same name; that
+  is fixed.
+- **`/create-project` is only the add-project path**, reached from the
+  switcher's "Create New Project".
+- **There is no terms box.** "Update and Continue" is enabled when the form is
+  valid.
+- **A domain-join card comes first** when the user's email domain matches a
+  project (see "Join by email domain" in the root `CLAUDE.md`).
 
-**Scenarios to add to test 5**
+**User journey**
 
-1. The add-project path from the switcher: no onboarding call, and
-   `POST projects` uses the chosen workspace.
-2. A name with `&` or `#`: today it breaks the query string (see Bugs).
-3. Validation: "Project name is required", "Please enter a valid URL".
+1. A new user opens `/`. The bootstrap reads `users/me`, finds no main
+   workspace and goes to `/onboard` without loading projects.
+2. If `GET domain-join/match` offers a project, "Your team is already here"
+   shows: "Join <project>" joins as a contributor and lands on it; "Create my
+   own project instead" goes on to step 3.
+3. "Get started with TreeMapper": type a project name, pick a plan card.
+4. "Personal/Organization Use" leads to "Tell us about yourself" (Submit or
+   Skip). The other two plans onboard at once.
+5. The page reloads `/` and lands on the new project's overview.
 
-**Prerequisites:** a `users/me` mock that returns a workspace only after
-`POST users/onboarding` has been called.
+Adding a project: switcher, "Create New Project" → `/create-project` → no
+`?name`, so `/onboard?flow=add-project` ("Create Project", no survey, no
+domain check) → `/create-project?name=...&type=private|platform|development`
+→ "Update and Continue" → `/project/<new>/overview` after a 500ms timer.
+
+**Pages and components**
+
+- `(standalone)/onboard/page.tsx`, `components/screenOne.tsx`,
+  `screenTwo.tsx`, `joinProjectCard.tsx`
+- `(standalone)/create-project/page.tsx`
+- `app/dashboard/DashboardClientLayout.tsx` (the `/onboard` redirect, and the
+  spinner that remounts the page; see below)
+
+**API**
+
+| Call | Notes |
+|---|---|
+| `GET domain-join/match` | `data.match` or `null`. Not called on the add-project path. A failure counts as no match |
+| `POST domain-join/join` | `{ projectUid, source: 'web' }`. Its own envelope, code `domain_join_accepted` |
+| `POST users/onboarding` | `{ projectName, devMode, forestCloud, organizationName, role, primaryGoal, requestedDemo, skip }`. `devMode` is the trial plan, `forestCloud` the platform plan |
+| `POST projects` | `{ projectName, projectType, description, workspaceUid?, target?, projectWebsite?, location? }`. `target` is a string (the DTO says `@IsString`). `workspaceUid` is the workspace whose `type` matches `?type=` |
+
+**Logic and state**
+
+- On screen one only "not empty" is checked: `validateProjectName` in
+  `screenOne.tsx` is never called, so any character passes.
+- An existing user (`primaryProjectUid` set) and the add-project path skip the
+  survey for every plan.
+- `/create-project` validates on blur: name 3 to 100 characters, target a
+  whole number from 0, website `http(s)://...`, description up to 2000.
+
+**Scenarios**
+
+1. `/` lands on `/onboard` with no `projects` call.
+2. Private plan, survey filled, Submit: the exact body, one call, the overview
+   of the new project, and no `POST projects` or `POST projects/personal`.
+3. Skip with nothing typed: `skip: true`, empty answers.
+4. Platform and trial plans skip the survey, with the right flag.
+5. A failed onboarding shows "Something went wrong" and keeps the form.
+6. Domain join: Join, "Create my own project instead", a refused join, a
+   failed match check.
+7. Add a project from the switcher: the URL, the prefilled name, and the
+   exact `POST projects` body; then by `type=` for each workspace.
+8. `/create-project` validation, no `name`, and a refused create.
+
+**Prerequisites:** a `users/me` mock that answers as a new user until
+onboarding or a join is sent (**done**, `mockNewUserSession`).
+
+**Status** (Layer 1, `mocked/specs/onboarding.spec.ts`, mocks in
+`mocked/mocks/onboarding.ts`, 2026-12-29). 36 tests, five of them
+`test.fail()` for known bugs. No Layer 2: every step writes, and it needs an
+account that has never onboarded.
+
+| Scenario | Layer 1 (mocked) |
+|---|---|
+| 1. `/` goes to `/onboard` | **Done**. No `projects` call |
+| Extra: "Continue" needs a name and a plan | **Done** |
+| 2. Private plan with the survey | **Done**. Exact body, one call, lands on the new overview; no `POST projects` and no `POST projects/personal` (guards the "two projects" fix) |
+| 3. Skip with nothing typed | **Done** |
+| Bug: Skip after typing still sends the answers, with `skip: false` | **Done** as `test.fail()`, issue #1232 |
+| 4. Platform and trial plans | **Done**. No survey, `forestCloud` / `devMode` set |
+| 5. A failed onboarding (500, network) | **Done**. Toast, form kept, no reload |
+| Extra: a double click sends once | **Done** for "Continue" and for "Update and Continue": the button is disabled while saving, one `POST` |
+| Bug: a double click on the survey's "Submit" sends onboarding twice once an answer is typed | **Done** as `test.fail()`, issue #1235 |
+| Extra: a refresh | **Done**. On the survey it starts over at the first screen (nothing is stored) and onboarding still completes; on `/create-project` the name and type come back from the URL |
+| Bug: "Back" on the survey loses the name and plan | **Done** as `test.fail()`, issue #1233 |
+| 6. Domain join | **Done**: Join (one call, lands on the project, no onboarding), "Create my own project instead", a refused join (message shown, buttons usable), a network failure on Join (offer kept, a second Join goes through), no match and a failed match check (first screen, no join sent) |
+| 7. Add a project from the switcher | **Done**. Private workspace, exact body, toast, lands on the new overview, no onboarding and no domain check on the way. By URL: `type=platform` and `type=development` send that workspace's uid; no `type` or an unknown one falls back to the selected workspace |
+| 8. `/create-project` checks | **Done**: an empty name, `example.com`, a target of `2.5` or `-5` (error shown, button disabled, no `POST`); a target of `0` is accepted and sent; no `name` goes to `/onboard?flow=add-project`; a refused create shows the message and keeps the form; a network failure keeps every field, and a second try creates the project |
+| Bug: a name with `&` or `#` is cut on its way to `/create-project` | **Done** as `test.fail()` for each, issue #1234 |
+
+Not covered: a half-typed number such as `12e` in Target Trees (the browser
+reports it as empty, so the form drops it with no error; the intended behaviour
+is not decided), the map point on `/create-project` (optional, map only), "Back
+to Dashboard" (`router.back()`), the dashboard's `DomainJoinBanner`, and the
+screen one name rule (dead code, see above).
+
+What writing it taught, for later flows:
+
+- **The standalone layout remounts the page.** It shows the page, then a
+  spinner while the bootstrap runs, then a fresh copy of the page. Anything
+  typed before the bootstrap answers is lost. The spec waits for the
+  bootstrap's last response (`page.waitForResponse`) before it types.
+- **A client-side move runs no bootstrap.** The switcher's "Create New
+  Project" uses `router.push`, so there is no `projects` call to wait for.
+  Only `window.location` moves reload.
+- **The dashboard's join banner checks the domain too**, twice in dev under
+  StrictMode. To prove the add-project path makes no check, the spec looks at
+  the calls made after the click, not at a count.
+- **A mock can change its answer after a call.** `users/me` and `projects`
+  are functions that look at `api.callsTo('POST', ...)`, so one test covers
+  the page before and after onboarding with no fixture change.
 
 ---
 
@@ -1500,6 +1606,11 @@ normal test for the rest of the page.
 | F4 | **Seen in a test** (`new-intervention.spec.ts`, `test.fail()`), #1157. A multi tree accepts a Point GeoJSON file, though the map and the type config are polygon only | `new-intervention/components/LocationSelector.tsx`, `uploadGeometryTypes` |
 | F4 | Not filed, by choice. The presign file name is `getMilliseconds()`, so only 1000 names exist. The server builds its own unique name and keeps this one only as metadata, so nothing is overwritten | `new-intervention/InterventionUploadModal.tsx` |
 | F12 | **Seen in a test** (`roles/roles-unknown.spec.ts`, `test.fail()`), #1196. Team, Approvals and Forms are hidden with `role !== 'contributor'`, so a member whose role is empty or unknown sees them | `component/sidebar/DashboardSidebar.tsx`, `navGroups` |
+| F10 | **Issue #1232**, `test.fail()` in `onboarding.spec.ts`. "Skip" on "Tell us about yourself" sends what was typed, with `skip: false`: Skip and Submit share one handler | `onboard/components/screenTwo.tsx`, `handleSubmit` |
+| F10 | **Issue #1233**, `test.fail()` in `onboarding.spec.ts`. "Back" on the survey shows a blank first screen: the page keeps the name and plan, but `ScreenOne` starts from its own empty state each time it mounts | `onboard/components/screenOne.tsx`, `formData` |
+| F10 | **Issue #1234**, two `test.fail()` in `onboarding.spec.ts`. The add-project path puts the name in `/create-project?name=...` without encoding it, so `Oak & Ash` arrives as `Oak ` and `Oak #1` also loses `type=` (the project then lands in the selected workspace, not the chosen one) | `onboard/page.tsx`, `handleOnboardingComplete` |
+| F10 | **Issue #1235**, `test.fail()` in `onboarding.spec.ts`. A double click on the survey's "Submit" sends `POST users/onboarding` twice once an answer is typed: the button is disabled only with `loading && !hasAnyInput()`. For a brand-new user the server should refuse the second one with a 409 (the owned-project check, or the unique constraint on `workspace_member`). A user who already has a `workspace_member` row but owns no project is not covered by that constraint, and the owned-project check has no lock, so two requests at once could make two projects. Read in the server code, not tested | `onboard/components/screenTwo.tsx`, the Submit button |
+| F10 | **Fixed.** Onboarding no longer sends a new user on to `/create-project`, which made a second project with the same name. Held by the private plan test in `onboarding.spec.ts` | `onboard/page.tsx` |
 | F1 | Notification action button only closes the modal; the per-item X removes it only on the client | `component/header/NotificationIcon.tsx` |
 | F1 | **#1137. Seen in a browser** (Layer 2). The sidebar shows a blank user name, and "U" as the initials when there is no image, for a user with no first or last name: it falls back to `user.name`, but `users/me` sends `displayName`, not `name`. `fullstack/specs/landing.spec.ts` notes it as a "known issue" for now | `component/sidebar/DashboardSidebar.tsx`, `userName` |
 | F2 | **Seen in a test** (`project-links.spec.ts`, `test.fail()`), #1143. `?project-invite=` on a project route leaves the project list empty, so the page spins behind the modal | `DashboardClientLayout.tsx`, `initializeApp` |

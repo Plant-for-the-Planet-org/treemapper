@@ -86,6 +86,7 @@ Check these before writing a new helper. Extend them rather than copying.
 | `mocked/mocks/interventions.ts` | The new intervention form: `SITES`, `SPECIES`, `mockNewInterventionPage`. The list page: `interventionRow`, `INTERVENTIONS` (`OAK_GROVE`, `HEDGE_ROW`, `LONE_OAK`), `mockInterventionsPage`, `interventionListReply` (filtered, paged), `mockInterventionList` (empty) |
 | `mocked/mocks/sites.ts` | Full site rows `PROJECT_SITES`, site members `SITE_OWNER`, `SITE_CONTRIBUTOR`, `siteMembersReply`, the sites page `mockSitesPage`, a square polygon `square` |
 | `mocked/mocks/species.ts` | The species page `mockSpeciesPage`, a known species `KNOWN_OAK`, an unknown one `UNKNOWN_SHRUB` |
+| `mocked/mocks/onboarding.ts` | A new user through onboarding `mockNewUserSession(api, { match })` (`users/me` changes once onboarding or a domain join is sent), an existing user adding a project `mockAddProject`. Data: `NEW_USER`, `ONBOARDED_PROJECT`, `CREATED_PROJECT`, `PLATFORM_WORKSPACE`, `DEV_WORKSPACE`, `DOMAIN_PROJECT`, `DOMAIN_MATCH` |
 | `mocked/mocks/uploads.ts` | Image upload (presign and `PUT /api/upload-image`): `mockPresign`, `mockPresignRefused`, `mockImageUpload` (pass `{ status }` for a failed upload). Files: `TINY_PNG`, `TINY_SVG`, `oversizedPngFile()` (over 10MB) |
 | `mocked/helpers/fake-token.ts`, `auth0-stub.ts` | Fake token and Auth0: `fakeJwt`, `E2E_EMAIL`, the `auth0` fixture |
 | `mocked/helpers/top-bar.ts` | A button in the page's top bar, not the sidebar entry of the same name: `topBarButton(page, name)` |
