@@ -39,6 +39,7 @@ import { EditInterventionDto } from './dto/edit-intervention.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'; // Adjust import path
 import { ProjectPermissionsGuard } from '../projects/guards/project-permissions.guard'; // Adjust import path
 import { ProjectRoles } from 'src/projects/decorators/project-roles.decorator';
+import { AllowWorkspaceAdminEdit } from 'src/projects/decorators/workspace-admin-edit.decorator';
 import { assertSiteAccess } from '../common/site-access';
 import { Membership } from 'src/projects/decorators/membership.decorator';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
@@ -160,6 +161,7 @@ export class InterventionsController {
   }
 
   @Put(':interventionId/:id')
+  @AllowWorkspaceAdminEdit()
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async editInterventionDetails(
@@ -180,6 +182,7 @@ export class InterventionsController {
 
 
   @Put(':interventionId/:id/owner')
+  @AllowWorkspaceAdminEdit()
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async transferOwnership(
@@ -206,11 +209,13 @@ export class InterventionsController {
       transferDto,
       requesterId,
       membership.projectId,
+      membership,
     );
   }
 
 
   @Put(':interventionId/:id/:speciesId')
+  @AllowWorkspaceAdminEdit()
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async updateInterventionSpecies(
@@ -260,6 +265,7 @@ export class InterventionsController {
   }
 
   @Put('/projects/:id/species/bulk')
+  @AllowWorkspaceAdminEdit()
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async bulkUpdateInterventionSpecies(
@@ -278,6 +284,7 @@ export class InterventionsController {
   }
 
   @Put('/projects/:id/start-date/bulk')
+  @AllowWorkspaceAdminEdit()
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async bulkUpdateInterventionStartDate(
@@ -294,6 +301,7 @@ export class InterventionsController {
 
   @Delete(':id/:interventionId')
   @ProjectRoles('owner', 'admin')
+  @AllowWorkspaceAdminEdit()
   @UseGuards(ProjectPermissionsGuard)
   async deleteMyIntervention(@Param('interventionId') interventionId: string, @Membership() membership: ProjectGuardResponse,) {
     const data = await this.interventionsService.deleteMyIntervention(interventionId, membership.userId, membership.projectId);
@@ -305,6 +313,7 @@ export class InterventionsController {
    * Allows editing: dates, description, geometry, species, image, site
    */
   @Put(':interventionId/:id/edit')
+  @AllowWorkspaceAdminEdit()
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async editInterventionComprehensive(
@@ -324,6 +333,7 @@ export class InterventionsController {
         editDto,
         requesterId,
         membership.projectId,
+        membership,
       );
       return {
         success: true,
@@ -361,6 +371,7 @@ export class InterventionsController {
    * Returns validation results for frontend preview
    */
   @Post(':interventionId/:id/edit/validate')
+  @AllowWorkspaceAdminEdit()
   @ProjectRoles('owner', 'admin')
   @UseGuards(ProjectPermissionsGuard)
   async preValidateEdit(
@@ -379,6 +390,8 @@ export class InterventionsController {
       editDto,
       requesterId,
       membership.projectId,
+      undefined,
+      membership,
     );
 
     return {
@@ -497,6 +510,7 @@ export class InterventionsController {
   }
 
   @Put('trees/:treeHid/:id/edit')
+  @AllowWorkspaceAdminEdit()
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
   async editTreeDetails(

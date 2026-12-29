@@ -4,11 +4,11 @@ import React from 'react'
 import { InterventionApprovalData, mapReviewStatusToLegacyStatus } from '@shared-core/types/approval.types'
 import { Card } from '@/components/ui/card'
 import { formatDistanceToNow } from 'date-fns'
-import { MessageSquare, Lock, Clock, TreeDeciduous, Sprout, Leaf, Maximize2, MapPin, AlertCircle } from 'lucide-react'
+import { MessageSquare, Lock, Clock, CalendarDays, TreeDeciduous, Sprout, Leaf, Maximize2, MapPin, AlertCircle } from 'lucide-react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { cn } from '@/lib/utils'
-import { STATUS_STYLES, REVIEW_STATUS_PILL, avatarColor, initials, titleCase } from './approvalUi'
+import { STATUS_STYLES, REVIEW_STATUS_PILL, avatarColor, initials, titleCase, formatInterventionDate } from './approvalUi'
 
 interface ApprovalCardProps {
   intervention: InterventionApprovalData
@@ -42,6 +42,10 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ intervention, onClic
   const speciesCount = intervention.interventionData?.speciesCount ?? 0
   const area = intervention.interventionData?.area
   const creator = intervention.createdBy?.name || 'Unknown'
+  const interventionDate = formatInterventionDate(
+    intervention.interventionData?.interventionStartDate,
+    intervention.interventionData?.interventionEndDate,
+  )
 
   return (
     <Card
@@ -95,6 +99,14 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({ intervention, onClic
           </span>
         )}
       </div>
+
+      {/* Intervention date: when the field work happened */}
+      {interventionDate && (
+        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          <CalendarDays size={12} className="shrink-0" />
+          <span>{interventionDate}</span>
+        </div>
+      )}
 
       {/* Site / project line */}
       {intervention.projectName && (

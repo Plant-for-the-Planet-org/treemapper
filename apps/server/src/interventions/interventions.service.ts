@@ -270,6 +270,63 @@ export class InterventionsService {
         speciesCount: getInterventionSpecies[0].speciesCount,
       };
 
+      // 6a. The intervention already lists the chosen species in another row.
+      // Renaming this row would leave the same species twice, so the two rows
+      // are merged instead: the other row takes this row's count and trees,
+      // and this row is retired. Nothing is lost and the total stays the same.
+      if (
+        updateDto.scientificSpeciesId &&
+        newSpeciesData &&
+        updateDto.scientificSpeciesId !== getInterventionSpecies[0].scientificSpeciesId
+      ) {
+        const [existing] = await tx
+          .select()
+          .from(interventionSpecies)
+          .where(and(
+            eq(interventionSpecies.interventionId, getInterventionId[0].id),
+            eq(interventionSpecies.scientificSpeciesId, updateDto.scientificSpeciesId),
+            isNull(interventionSpecies.deletedAt),
+            sql`${interventionSpecies.id} <> ${getInterventionSpecies[0].id}`,
+          ))
+          .limit(1);
+        if (existing) {
+          const merged = await this.mergeSpeciesRows(
+            tx,
+            [{ id: getInterventionSpecies[0].id, count: updateDto.speciesCount }],
+            existing,
+            newSpeciesData,
+          );
+          await tx
+            .update(intervention)
+            .set({ updatedAt: new Date(), editedAt: new Date() })
+            .where(eq(intervention.id, getInterventionId[0].id));
+          await this.syncTotalTreeCount(tx, [getInterventionId[0].id]);
+
+          this.auditService.log('intervention', {
+            action: 'update',
+            entityId: getInterventionId[0].id,
+            userId,
+            oldValues: { ...oldValues, mergedIntoSpeciesCount: existing.speciesCount },
+            newValues: {
+              mergedIntoUid: existing.uid,
+              scientificSpeciesId: updateDto.scientificSpeciesId,
+              speciesName: newSpeciesData.scientificName,
+              speciesCount: merged.speciesCount,
+            },
+            source: 'web',
+          });
+
+          return {
+            interventionSpecies: merged,
+            updatedTreeCount: treeData.count,
+            changedFields: ['scientificSpeciesId', 'speciesName', 'commonName', 'speciesCount'],
+            merged: true,
+            mergedIntoUid: existing.uid,
+            removedUid: getInterventionSpecies[0].uid,
+          };
+        }
+      }
+
       // 7. Update intervention species (use existing name/commonName if species not changed)
       const updatedSpecies = await tx
         .update(interventionSpecies)
@@ -291,6 +348,7 @@ export class InterventionsService {
           .set({
             speciesName: newSpeciesData.scientificName,
             commonName: newSpeciesData.commonName,
+            isUnknown: false,
             updatedAt: new Date(),
           })
           .where(
@@ -570,16 +628,55 @@ export class InterventionsService {
       }
       if (dto.targetSpeciesCount !== undefined) updateSet.speciesCount = dto.targetSpeciesCount;
 
-      await tx
-        .update(interventionSpecies)
-        .set(updateSet)
-        .where(inArray(interventionSpecies.id, speciesIdsToUpdate));
-      if (dto.targetSpeciesCount !== undefined) {
+      // Interventions that already list the target species in another row are
+      // merged into that row rather than given a second copy of the species
+      // (see mergeSpeciesRows). The rest are renamed in place as before.
+      let updatedTreeCount = 0;
+      const mergedSourceIds = new Set<number>();
+      if (!targetIsUnknown) {
+        const existingTargets = await tx
+          .select()
+          .from(interventionSpecies)
+          .where(and(
+            inArray(interventionSpecies.interventionId, interventionIds),
+            eq(interventionSpecies.scientificSpeciesId, resolvedTargetSpecies!.id),
+            isNull(interventionSpecies.deletedAt),
+            sql`NOT (${interventionSpecies.id} = ANY(${sql.param(speciesIdsToUpdate)}::int[]))`,
+          ));
+        const targetByIntervention = new Map<number, (typeof existingTargets)[number]>();
+        for (const row of existingTargets) {
+          if (!targetByIntervention.has(row.interventionId)) targetByIntervention.set(row.interventionId, row);
+        }
+        for (const [interventionId, target] of targetByIntervention) {
+          const sources = sourceRows.filter((r) => r.interventionId === interventionId);
+          if (!sources.length) continue;
+          const [{ moved }] = await tx
+            .select({ moved: sql<number>`count(*)::int` })
+            .from(tree)
+            .where(and(inArray(tree.interventionSpeciesId, sources.map((r) => r.id)), isNull(tree.deletedAt)));
+          await this.mergeSpeciesRows(
+            tx,
+            sources.map((r) => ({ id: r.id, count: dto.targetSpeciesCount ?? r.speciesCount })),
+            target,
+            resolvedTargetSpecies!,
+          );
+          sources.forEach((r) => mergedSourceIds.add(r.id));
+          updatedTreeCount += Number(moved);
+        }
+      }
+      const renameIds = speciesIdsToUpdate.filter((id) => !mergedSourceIds.has(id));
+
+      if (renameIds.length > 0) {
+        await tx
+          .update(interventionSpecies)
+          .set(updateSet)
+          .where(inArray(interventionSpecies.id, renameIds));
+      }
+      if (dto.targetSpeciesCount !== undefined || mergedSourceIds.size > 0) {
         await this.syncTotalTreeCount(tx, interventionIds);
       }
 
-      let updatedTreeCount = 0;
-      if (nameChanged) {
+      if (nameChanged && renameIds.length > 0) {
         const treeUpdateSet: Record<string, any> = { updatedAt: new Date() };
         if (!targetIsUnknown) {
           treeUpdateSet.speciesName = resolvedTargetSpecies!.scientificName;
@@ -596,12 +693,12 @@ export class InterventionsService {
           .set(treeUpdateSet)
           .where(
             and(
-              inArray(tree.interventionSpeciesId, speciesIdsToUpdate),
+              inArray(tree.interventionSpeciesId, renameIds),
               isNull(tree.deletedAt),
             ),
           )
           .returning({ id: tree.id });
-        updatedTreeCount = updatedTrees.length;
+        updatedTreeCount += updatedTrees.length;
       }
 
       await tx
@@ -675,7 +772,13 @@ export class InterventionsService {
 
     return await this.drizzleService.db.transaction(async (tx) => {
       const rows = await tx
-        .select({ id: intervention.id, uid: intervention.uid, interventionEndDate: intervention.interventionEndDate })
+        .select({
+          id: intervention.id,
+          uid: intervention.uid,
+          type: intervention.type,
+          interventionStartDate: intervention.interventionStartDate,
+          interventionEndDate: intervention.interventionEndDate,
+        })
         .from(intervention)
         .where(
           and(
@@ -695,6 +798,22 @@ export class InterventionsService {
         });
       }
 
+      // Refuse the whole batch if any intervention has trees planted before the
+      // new date: moving its start past them would break the planting rule.
+      const planted = await this.findTreesPlantedBeforeStart(tx, rows.map((r) => r.id), parsedDate);
+      if (planted.length > 0) {
+        const byId = new Map(rows.map((r) => [r.id, r.uid]));
+        throw new BadRequestException({
+          code: 'START_AFTER_PLANTING',
+          message: `${planted.length} of the selected interventions have trees planted before this date. ` +
+            'Their start date cannot be later than their first planting date.',
+          details: {
+            interventionUids: planted.map((p) => byId.get(p.interventionId)),
+            firstPlantingDates: planted.map((p) => ({ uid: byId.get(p.interventionId), date: p.firstPlanting })),
+          },
+        });
+      }
+
       const now = new Date();
 
       // When the new start date falls after an intervention's end date, move the
@@ -702,8 +821,12 @@ export class InterventionsService {
       // on the start-cannot-exceed-end rule (valid_date_range check constraint).
       // These rows must have start and end updated in the same statement,
       // otherwise the row would momentarily have start > end and violate it.
+      // A single-tree registration has one date (the web hides its end), so
+      // its end date always follows the new start.
       const endDateBumpIds = rows
-        .filter((r) => r.interventionEndDate && parsedDate > r.interventionEndDate)
+        .filter((r) =>
+          r.type === 'single-tree-registration' ||
+          (r.interventionEndDate && parsedDate > r.interventionEndDate))
         .map((r) => r.id);
       const bumpIdSet = new Set(endDateBumpIds);
       const startOnlyIds = rows.filter((r) => !bumpIdSet.has(r.id)).map((r) => r.id);
@@ -721,6 +844,8 @@ export class InterventionsService {
           .set({ interventionStartDate: parsedDate, interventionEndDate: parsedDate, updatedAt: now })
           .where(inArray(intervention.id, endDateBumpIds));
       }
+
+      await this.syncSingleTreePlantingDates(tx, rows, parsedDate);
 
       return { updatedCount: rows.length };
     });
@@ -799,6 +924,249 @@ export class InterventionsService {
     }
 
     throw new BadRequestException('Invalid GeoJSON format');
+  }
+
+  /**
+   * Interventions (other than single-tree registrations) that have live trees
+   * planted on a day before `newStart`. Tree edit refuses a planting date
+   * before the start date, so moving the start date past a planting date
+   * would leave exactly the data that rule exists to prevent. Days are
+   * compared, not instants: the web sends a date as local noon, so two values
+   * on the same day can differ by hours.
+   */
+  private async findTreesPlantedBeforeStart(
+    tx: any,
+    interventionIds: number[],
+    newStart: Date,
+  ): Promise<{ interventionId: number; treeCount: number; firstPlanting: Date }[]> {
+    if (!interventionIds.length) return [];
+    const startIso = newStart.toISOString();
+    const rows = await tx
+      .select({
+        interventionId: tree.interventionId,
+        treeCount: sql<number>`count(*)::int`,
+        firstPlanting: sql<Date>`min(${tree.plantingDate})`,
+      })
+      .from(tree)
+      .innerJoin(intervention, eq(tree.interventionId, intervention.id))
+      .where(and(
+        inArray(tree.interventionId, interventionIds),
+        isNull(tree.deletedAt),
+        sql`${intervention.type} <> 'single-tree-registration'`,
+        sql`${tree.plantingDate} IS NOT NULL`,
+        sql`(${tree.plantingDate} AT TIME ZONE 'UTC')::date < (${startIso}::timestamptz AT TIME ZONE 'UTC')::date`,
+      ))
+      .groupBy(tree.interventionId);
+    return rows.map((r: any) => ({
+      interventionId: r.interventionId,
+      treeCount: Number(r.treeCount),
+      firstPlanting: new Date(r.firstPlanting),
+    }));
+  }
+
+  /**
+   * A single-tree registration's start date and its tree's planting date are
+   * the same event. When the start date moves, the planting date follows if
+   * it was on the old start day, and is moved up to the new start if it would
+   * otherwise fall before it. A planting date the user set to a later day, or
+   * one that was never recorded, is left alone.
+   */
+  private async syncSingleTreePlantingDates(
+    tx: any,
+    rows: { id: number; type: string | null; interventionStartDate: Date | null }[],
+    newStart: Date,
+  ): Promise<void> {
+    const startIso = newStart.toISOString();
+    for (const row of rows) {
+      if (row.type !== 'single-tree-registration') continue;
+      const oldIso = row.interventionStartDate ? new Date(row.interventionStartDate).toISOString() : null;
+      await tx
+        .update(tree)
+        .set({ plantingDate: newStart, updatedAt: new Date() })
+        .where(and(
+          eq(tree.interventionId, row.id),
+          isNull(tree.deletedAt),
+          sql`(
+            (${tree.plantingDate} AT TIME ZONE 'UTC')::date < (${startIso}::timestamptz AT TIME ZONE 'UTC')::date
+            OR (${oldIso}::timestamptz IS NOT NULL
+                AND (${tree.plantingDate} AT TIME ZONE 'UTC')::date = (${oldIso}::timestamptz AT TIME ZONE 'UTC')::date)
+          )`,
+        ));
+    }
+  }
+
+  /**
+   * Count bookkeeping when one tree is relabelled from one species of an
+   * intervention to another. The tree was counted under the old species, so
+   * one unit moves with it and the intervention total stays the same.
+   *
+   * Two rules keep the rows legal (species_count > 0, and a species is never
+   * counted below the trees registered to it):
+   * - if the old species counted only this tree, its row is retired (soft
+   *   deleted) rather than left at 0, which the database refuses and which
+   *   used to end the edit in a 500;
+   * - if the old species cannot give up a unit (its count already equals its
+   *   remaining trees), nothing moves from it, and the new species only grows
+   *   as far as it must to cover its own trees.
+   */
+  private async moveTreeBetweenSpecies(
+    tx: any,
+    treeId: number,
+    oldSpeciesId: number | null,
+    target: { id: number; interventionId: number; speciesCount: number },
+  ): Promise<void> {
+    let moved = 0;
+    if (oldSpeciesId) {
+      const [old] = await tx
+        .select({ id: interventionSpecies.id, speciesCount: interventionSpecies.speciesCount })
+        .from(interventionSpecies)
+        .where(eq(interventionSpecies.id, oldSpeciesId))
+        .limit(1);
+      const [{ remaining }] = await tx
+        .select({ remaining: sql<number>`count(*)::int` })
+        .from(tree)
+        .where(and(
+          eq(tree.interventionSpeciesId, oldSpeciesId),
+          isNull(tree.deletedAt),
+          sql`${tree.id} <> ${treeId}`,
+        ));
+      if (old) {
+        const lowered = old.speciesCount - 1;
+        if (lowered <= 0 && Number(remaining) === 0) {
+          await tx
+            .update(interventionSpecies)
+            .set({ deletedAt: new Date(), updatedAt: new Date() })
+            .where(eq(interventionSpecies.id, oldSpeciesId));
+          moved = old.speciesCount;
+        } else if (lowered >= Number(remaining) && lowered >= 1) {
+          await tx
+            .update(interventionSpecies)
+            .set({ speciesCount: lowered, updatedAt: new Date() })
+            .where(eq(interventionSpecies.id, oldSpeciesId));
+          moved = 1;
+        }
+      }
+    }
+
+    const [{ targetTrees }] = await tx
+      .select({ targetTrees: sql<number>`count(*)::int` })
+      .from(tree)
+      .where(and(eq(tree.interventionSpeciesId, target.id), isNull(tree.deletedAt)));
+    const newTargetCount = Math.max(target.speciesCount + moved, Number(targetTrees) + 1);
+    if (newTargetCount !== target.speciesCount) {
+      await tx
+        .update(interventionSpecies)
+        .set({ speciesCount: newTargetCount, updatedAt: new Date() })
+        .where(eq(interventionSpecies.id, target.id));
+    }
+    await this.syncTotalTreeCount(tx, [target.interventionId]);
+  }
+
+  /**
+   * Fold species rows of one intervention into another row of the same
+   * intervention that already holds the chosen species. The target gains each
+   * source's count (the count the user asked for, which was already checked
+   * against that row's trees), the sources' trees move to the target and take
+   * its name, and the sources are retired (soft deleted). Returns the target
+   * as it now stands. The caller re-syncs the intervention total.
+   */
+  private async mergeSpeciesRows(
+    tx: any,
+    sources: { id: number; count: number }[],
+    target: { id: number; speciesCount: number },
+    species: { scientificName: string; commonName?: string | null },
+  ): Promise<any> {
+    const sourceIds = sources.map((s) => s.id);
+    const added = sources.reduce((sum, s) => sum + s.count, 0);
+    const now = new Date();
+
+    await tx
+      .update(tree)
+      .set({
+        interventionSpeciesId: target.id,
+        speciesName: species.scientificName,
+        commonName: species.commonName ?? null,
+        isUnknown: false,
+        updatedAt: now,
+      })
+      .where(and(inArray(tree.interventionSpeciesId, sourceIds), isNull(tree.deletedAt)));
+
+    await tx
+      .update(interventionSpecies)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(inArray(interventionSpecies.id, sourceIds));
+
+    const [merged] = await tx
+      .update(interventionSpecies)
+      .set({
+        speciesCount: target.speciesCount + added,
+        speciesName: species.scientificName,
+        commonName: species.commonName ?? null,
+        isUnknown: false,
+        updatedAt: now,
+      })
+      .where(eq(interventionSpecies.id, target.id))
+      .returning();
+    return merged;
+  }
+
+  /** Calendar day (UTC) of a timestamp, as yyyy-MM-dd. */
+  private dayOf(value: Date | string): string {
+    return new Date(value).toISOString().slice(0, 10);
+  }
+
+  /**
+   * The start and end an edit will store, judged by calendar day.
+   *
+   * The web sends a picked date as local noon, while stored dates keep the
+   * time they were recorded at. Comparing instants refused a start date on
+   * the same day as the end date (noon is later than a morning end time), and
+   * the database's own start <= end check would refuse it too. So the rule is
+   * on days, and when both fall on one day the side that was not asked for is
+   * aligned to the side that was, so the stored pair always passes the check.
+   *
+   * A single-tree registration has one date: the web hides its end date, so a
+   * new start date moves the end date with it.
+   */
+  private resolveEditDates(
+    current: { type: string | null; interventionStartDate: Date | null; interventionEndDate: Date | null },
+    rawStart?: string,
+    rawEnd?: string,
+  ): { start?: Date; end?: Date; error?: string } {
+    const start = rawStart ? new Date(rawStart) : undefined;
+    let end = rawEnd ? new Date(rawEnd) : undefined;
+    if (start && isNaN(start.getTime())) return { error: 'Invalid start date format' };
+    if (end && isNaN(end.getTime())) return { error: 'Invalid end date format' };
+
+    if (start && !end && current.type === 'single-tree-registration') {
+      end = start;
+    }
+
+    const effStart = start ?? (current.interventionStartDate ? new Date(current.interventionStartDate) : undefined);
+    const effEnd = end ?? (current.interventionEndDate ? new Date(current.interventionEndDate) : undefined);
+    if (!effStart || !effEnd) return { start, end };
+
+    const startDay = this.dayOf(effStart);
+    const endDay = this.dayOf(effEnd);
+    if (startDay > endDay) {
+      return {
+        error: end && !start
+          ? 'End date cannot be before start date'
+          : 'Start date cannot be after end date',
+      };
+    }
+    if (startDay === endDay && effStart > effEnd) {
+      // Same day, start later in the day than end: align them.
+      if (end) return { start, end: effStart };
+      return { start: effEnd, end };
+    }
+    return { start, end };
+  }
+
+  private plantedBeforeStartMessage(v: { treeCount: number; firstPlanting: Date }): string {
+    const first = v.firstPlanting.toISOString().slice(0, 10);
+    return `${v.treeCount} ${v.treeCount === 1 ? 'tree was' : 'trees were'} planted before this date. ` +
+      `The start date cannot be later than the first planting date (${first}).`;
   }
 
   /**
@@ -1605,6 +1973,7 @@ export class InterventionsService {
           and(
             eq(intervention.projectId, projectId),
             isNull(intervention.deletedAt),
+            isNull(interventionSpecies.deletedAt),
             or(
               ...terms.map(pattern =>
                 or(
@@ -1744,7 +2113,9 @@ export class InterventionsService {
       })
       .from(interventionSpecies)
       .leftJoin(scientificSpecies, eq(interventionSpecies.scientificSpeciesId, scientificSpecies.id))
-      .where(inArray(interventionSpecies.interventionId, interventionIds));
+      // Retired rows (merged, removed, or emptied by a tree move) are history,
+      // not species of the intervention.
+      .where(and(inArray(interventionSpecies.interventionId, interventionIds), isNull(interventionSpecies.deletedAt)));
 
     // Get trees with their latest records (only trees with measurement records)
     const treesWithRecords = await this.drizzleService.db
@@ -2419,6 +2790,7 @@ export class InterventionsService {
     transferDto: TransferInterventionOwnershipDto,
     requesterId: number,
     projectId: number,
+    guardMembership?: ProjectGuardResponse,
   ): Promise<OwnershipTransferResult> {
     return await this.drizzleService.db.transaction(async (tx) => {
       // 1. Validate intervention exists in caller's project
@@ -2433,7 +2805,8 @@ export class InterventionsService {
         tx,
         currentIntervention.projectId,
         requesterId,
-        currentIntervention.userId
+        currentIntervention.userId,
+        guardMembership,
       );
 
       // 3. Validate new owner exists and has project access
@@ -2600,32 +2973,18 @@ async interventionEdit(
 
   switch (invData.field) {
     case 'interventionStartDate':
-      const startDate = new Date(invData.value);
-      if (isNaN(startDate.getTime())) {
-        throw new BadRequestException('Invalid start date format');
-      }
-      
-      // Validate against end date if it exists
-      if (interventionData.interventionEndDate && startDate > interventionData.interventionEndDate) {
-        throw new BadRequestException('Start date cannot be after end date');
-      }
-
-      updateData.interventionStartDate = startDate;
+    case 'interventionEndDate': {
+      // Same day-based rule as the full edit (see resolveEditDates).
+      const dates = this.resolveEditDates(
+        interventionData,
+        invData.field === 'interventionStartDate' ? invData.value : undefined,
+        invData.field === 'interventionEndDate' ? invData.value : undefined,
+      );
+      if (dates.error) throw new BadRequestException(dates.error);
+      if (dates.start) updateData.interventionStartDate = dates.start;
+      if (dates.end) updateData.interventionEndDate = dates.end;
       break;
-
-    case 'interventionEndDate':
-      const endDate = new Date(invData.value);
-      if (isNaN(endDate.getTime())) {
-        throw new BadRequestException('Invalid end date format');
-      }
-
-      // Validate against start date
-      if (interventionData.interventionStartDate && endDate < interventionData.interventionStartDate) {
-        throw new BadRequestException('End date cannot be before start date');
-      }
-
-      updateData.interventionEndDate = endDate;
-      break;
+    }
 
     case 'description':
       updateData.description = invData.value;
@@ -2635,11 +2994,24 @@ async interventionEdit(
       throw new BadRequestException(`Field '${invData.field}' is not editable`);
   }
 
-  // 4. Update the intervention
-  await db
-    .update(intervention)
-    .set(updateData)
-    .where(eq(intervention.id, interventionData.id));
+  // 4. A start date may not move past a tree's planting date.
+  if (updateData.interventionStartDate) {
+    const [planted] = await this.findTreesPlantedBeforeStart(db, [interventionData.id], updateData.interventionStartDate);
+    if (planted) {
+      throw new BadRequestException({ code: 'START_AFTER_PLANTING', message: this.plantedBeforeStartMessage(planted) });
+    }
+  }
+
+  // 5. Update the intervention, and a single tree's planting date with it.
+  await db.transaction(async (tx) => {
+    await tx
+      .update(intervention)
+      .set(updateData)
+      .where(eq(intervention.id, interventionData.id));
+    if (updateData.interventionStartDate) {
+      await this.syncSingleTreePlantingDates(tx, [interventionData], updateData.interventionStartDate);
+    }
+  });
 
   return true;
 }
@@ -2695,8 +3067,13 @@ async interventionEdit(
     tx: any,
     projectId: number,
     requesterId: number,
-    currentOwnerId: number
+    currentOwnerId: number,
+    guardMembership?: ProjectGuardResponse,
   ) {
+    // The guard already decided: a project owner/admin, or a workspace
+    // owner/admin acting as one, may transfer.
+    if (guardMembership && ['owner', 'admin'].includes(guardMembership.role)) return;
+
     // Check if requester is the current owner
     const isCurrentOwner = requesterId === currentOwnerId;
 
@@ -3715,8 +4092,15 @@ async interventionEdit(
     // pool while a transaction already holds a connection needs a second
     // connection, and enough concurrent edits then starve the pool.
     executor: any = this.drizzleService.db,
+    // The membership ProjectPermissionsGuard resolved. It already counts a
+    // workspace owner/admin as a project admin, which a lookup of
+    // project_member alone cannot see.
+    guardMembership?: ProjectGuardResponse,
   ): Promise<{ allowed: boolean; reason?: string }> {
     const db = executor;
+    if (guardMembership && ['owner', 'admin'].includes(guardMembership.role)) {
+      return { allowed: true };
+    }
 
     // Check project membership and role
     const membership = await db
@@ -3747,6 +4131,114 @@ async interventionEdit(
     }
 
     return { allowed: false, reason: 'Only admin, owner, or the original creator can edit this intervention' };
+  }
+
+  /**
+   * The geometry an edit asks for, or null when it asks for none.
+   *
+   * The web map reports `null` whenever the user clears or restarts a drawing,
+   * and that used to reach the database as a cleared location. An edit can move
+   * a location but never remove one, so null, an empty object and a geometry
+   * with no coordinates all read as "no change". A Feature or FeatureCollection
+   * is unwrapped to its geometry, the same way creation does it.
+   */
+  normalizeEditGeometry(raw: any): any | null {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== 'object' || Object.keys(raw).length === 0) return null;
+    const geometry = this.getGeoJSONForPostGIS(raw);
+    if (!geometry || !Array.isArray(geometry.coordinates) || geometry.coordinates.length === 0) {
+      return null;
+    }
+    return geometry;
+  }
+
+  /**
+   * An edit may move a location, not change what kind of place it is: a point
+   * stays a point and an area stays an area. Without this, clearing a polygon
+   * on the web map switched it to point mode and saved a planting area as a
+   * single point.
+   */
+  private async checkEditGeometryShape(db: any, current: any, geometry: any): Promise<any[]> {
+    const POINT_TYPES = ['Point'];
+    const AREA_TYPES = ['Polygon', 'MultiPolygon'];
+    if (![...POINT_TYPES, ...AREA_TYPES].includes(geometry.type)) {
+      return [{
+        code: 'INVALID_GEOMETRY',
+        message: `A location must be a point or an area, not ${geometry.type}.`,
+      }];
+    }
+
+    const [row] = await db
+      .select({ geometryType: sql<string | null>`REPLACE(ST_GeometryType(${intervention.location}), 'ST_', '')` })
+      .from(intervention)
+      .where(eq(intervention.id, current.id))
+      .limit(1);
+    const configured = interventionConfigurationSeedData.find(c => c.interventionType === current.type) as
+      | { geoJSONType?: string }
+      | undefined;
+    const currentType = row?.geometryType ?? configured?.geoJSONType ?? null;
+    if (!currentType) return [];
+
+    const wantsArea = AREA_TYPES.includes(currentType);
+    const isArea = AREA_TYPES.includes(geometry.type);
+    if (wantsArea !== isArea) {
+      return [{
+        code: 'INVALID_GEOMETRY',
+        message: wantsArea
+          ? 'This intervention covers an area. Draw a boundary, not a single point.'
+          : 'This intervention is a single point. Place a point, not a boundary.',
+      }];
+    }
+    return [];
+  }
+
+  /**
+   * A new location must be a real place on the map. Checked in two steps:
+   * the shape of the JSON first, so PostGIS never sees garbage (that used to
+   * end as a 500), then PostGIS's own validity test. An invalid polygon (one
+   * whose edges cross, for example) is skipped by the map queries, which
+   * filter on ST_IsValid, so saving one made the intervention vanish.
+   */
+  private async checkEditGeometryValid(db: any, geometry: any): Promise<any[]> {
+    const invalid = (message: string) => [{ code: 'INVALID_GEOMETRY', message }];
+    const isPosition = (p: any) =>
+      Array.isArray(p) && p.length >= 2 &&
+      typeof p[0] === 'number' && typeof p[1] === 'number' &&
+      Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
+      p[0] >= -180 && p[0] <= 180 && p[1] >= -90 && p[1] <= 90;
+    const ringOk = (ring: any) =>
+      Array.isArray(ring) && ring.length >= 4 && ring.every(isPosition) &&
+      ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
+    const polygonOk = (poly: any) => Array.isArray(poly) && poly.length >= 1 && poly.every(ringOk);
+
+    if (geometry.type === 'Point') {
+      if (!isPosition(geometry.coordinates)) {
+        return invalid('The point needs a longitude between -180 and 180 and a latitude between -90 and 90.');
+      }
+      return [];
+    }
+    const shapeOk = geometry.type === 'Polygon'
+      ? polygonOk(geometry.coordinates)
+      : Array.isArray(geometry.coordinates) && geometry.coordinates.length >= 1 && geometry.coordinates.every(polygonOk);
+    if (!shapeOk) {
+      return invalid('The boundary must be closed, have at least 3 corners, and use valid coordinates.');
+    }
+
+    const geometryJson = JSON.stringify(geometry);
+    const result = await db.execute(sql`
+      SELECT ST_IsValid(g) AS valid,
+             ST_IsValidReason(g) AS reason,
+             ST_Area(g::geography) AS area
+      FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON(${geometryJson}), 4326) AS g) s
+    `);
+    const row = (result.rows ?? result)[0];
+    if (!row?.valid) {
+      return invalid(`The boundary is not a valid shape (${row?.reason ?? 'unknown reason'}). Check that its edges do not cross.`);
+    }
+    if (!(Number(row.area) > 0)) {
+      return invalid('The boundary has no area. Draw it with at least 3 separate corners.');
+    }
+    return [];
   }
 
   /**
@@ -3811,6 +4303,33 @@ async interventionEdit(
     speciesChanges: any[]
   ): Promise<{ valid: boolean; errors: any[] }> {
     const errors: any[] = [];
+
+    // One row per species: an add or update may not name a species another
+    // live row of this intervention already holds (the species edit merges
+    // such rows instead; this endpoint refuses them).
+    const liveRows = await tx
+      .select({ uid: interventionSpecies.uid, scientificSpeciesId: interventionSpecies.scientificSpeciesId })
+      .from(interventionSpecies)
+      .where(and(eq(interventionSpecies.interventionId, interventionId), isNull(interventionSpecies.deletedAt)));
+    const removedUids = new Set(speciesChanges.filter((c) => c.action === 'remove' && c.uid).map((c) => c.uid));
+    const held = new Map<number, string>();
+    for (const r of liveRows) {
+      if (r.scientificSpeciesId && !removedUids.has(r.uid)) held.set(r.scientificSpeciesId, r.uid);
+    }
+    for (const change of speciesChanges) {
+      if ((change.action === 'add' || change.action === 'update') && change.scientificSpeciesId) {
+        const holder = held.get(change.scientificSpeciesId);
+        if (holder && holder !== change.uid) {
+          errors.push({
+            code: 'DUPLICATE_SPECIES',
+            message: 'This intervention already lists that species. Change the count on the existing entry instead.',
+            details: { scientificSpeciesId: change.scientificSpeciesId, existingSpeciesUid: holder },
+          });
+        } else {
+          held.set(change.scientificSpeciesId, change.uid ?? `new-${held.size}`);
+        }
+      }
+    }
 
     for (const change of speciesChanges) {
       if (change.action === 'remove' && change.uid) {
@@ -3936,6 +4455,7 @@ async interventionEdit(
     requesterId: number,
     projectId: number,
     executor: any = this.drizzleService.db,
+    guardMembership?: ProjectGuardResponse,
   ): Promise<any> {
     const db = executor;
     const errors: any[] = [];
@@ -3966,6 +4486,7 @@ async interventionEdit(
       requesterId,
       projectId,
       db,
+      guardMembership,
     );
 
     if (!permissionResult.allowed) {
@@ -3975,40 +4496,46 @@ async interventionEdit(
       };
     }
 
-    // Validate date range
-    if (editDto.interventionStartDate && editDto.interventionEndDate) {
-      const startDate = new Date(editDto.interventionStartDate);
-      const endDate = new Date(editDto.interventionEndDate);
-      if (startDate > endDate) {
-        errors.push({
-          code: 'INVALID_DATE_RANGE',
-          message: 'Start date cannot be after end date'
-        });
-      }
-    } else if (editDto.interventionStartDate && interventionData[0].interventionEndDate) {
-      const startDate = new Date(editDto.interventionStartDate);
-      if (startDate > interventionData[0].interventionEndDate) {
-        errors.push({
-          code: 'INVALID_DATE_RANGE',
-          message: 'Start date cannot be after existing end date'
-        });
-      }
-    } else if (editDto.interventionEndDate && interventionData[0].interventionStartDate) {
-      const endDate = new Date(editDto.interventionEndDate);
-      if (endDate < interventionData[0].interventionStartDate) {
-        errors.push({
-          code: 'INVALID_DATE_RANGE',
-          message: 'End date cannot be before existing start date'
-        });
+    // Validate date range, by calendar day (see resolveEditDates)
+    const dates = this.resolveEditDates(
+      interventionData[0],
+      editDto.interventionStartDate,
+      editDto.interventionEndDate,
+    );
+    if (dates.error) {
+      errors.push({ code: 'INVALID_DATE_RANGE', message: dates.error });
+    }
+
+    // A start date may not move past a tree's planting date (single-tree
+    // registrations move their tree along instead; see the edit itself).
+    if (editDto.interventionStartDate) {
+      const newStart = new Date(editDto.interventionStartDate);
+      if (!isNaN(newStart.getTime())) {
+        const [planted] = await this.findTreesPlantedBeforeStart(db, [interventionData[0].id], newStart);
+        if (planted) {
+          errors.push({
+            code: 'START_AFTER_PLANTING',
+            message: this.plantedBeforeStartMessage(planted),
+            details: { treeCount: planted.treeCount, firstPlantingDate: planted.firstPlanting },
+          });
+        }
       }
     }
 
-    // Validate geometry if changed
-    if (editDto.geometry) {
+    // Validate geometry if changed. An empty value means "no change", never
+    // "clear the location": see normalizeEditGeometry.
+    const newGeometry = this.normalizeEditGeometry(editDto.geometry);
+    if (newGeometry) {
+      errors.push(...(await this.checkEditGeometryShape(db, interventionData[0], newGeometry)));
+    }
+    if (newGeometry && errors.length === 0) {
+      errors.push(...(await this.checkEditGeometryValid(db, newGeometry)));
+    }
+    if (newGeometry && errors.length === 0) {
       const geometryResult = await this.validateGeometryChange(
         db,
         interventionData[0].id,
-        editDto.geometry
+        newGeometry
       );
       if (!geometryResult.valid) {
         errors.push({
@@ -4060,7 +4587,8 @@ async interventionEdit(
     interventionUid: string,
     editDto: any,
     requesterId: number,
-    projectId: number
+    projectId: number,
+    guardMembership?: ProjectGuardResponse,
   ): Promise<any> {
     const db = this.drizzleService.db;
 
@@ -4090,6 +4618,7 @@ async interventionEdit(
         requesterId,
         projectId,
         tx,
+        guardMembership,
       );
 
       if (!permissionResult.allowed) {
@@ -4103,6 +4632,7 @@ async interventionEdit(
         requesterId,
         projectId,
         tx,
+        guardMembership,
       );
 
       if (!validationResult.valid) {
@@ -4124,17 +4654,24 @@ async interventionEdit(
       };
 
       // Handle basic fields
-      if (editDto.interventionStartDate !== undefined) {
+      // Dates as resolveEditDates settles them: already validated above, and
+      // aligned when start and end fall on the same day.
+      const dates = this.resolveEditDates(
+        currentIntervention,
+        editDto.interventionStartDate,
+        editDto.interventionEndDate,
+      );
+      if (dates.start) {
         oldValues.interventionStartDate = currentIntervention.interventionStartDate;
-        newValues.interventionStartDate = editDto.interventionStartDate;
-        updateData.interventionStartDate = new Date(editDto.interventionStartDate);
+        newValues.interventionStartDate = dates.start;
+        updateData.interventionStartDate = dates.start;
         changedFields.push('interventionStartDate');
       }
 
-      if (editDto.interventionEndDate !== undefined) {
+      if (dates.end) {
         oldValues.interventionEndDate = currentIntervention.interventionEndDate;
-        newValues.interventionEndDate = editDto.interventionEndDate;
-        updateData.interventionEndDate = new Date(editDto.interventionEndDate);
+        newValues.interventionEndDate = dates.end;
+        updateData.interventionEndDate = dates.end;
         changedFields.push('interventionEndDate');
       }
 
@@ -4152,14 +4689,16 @@ async interventionEdit(
         changedFields.push('image');
       }
 
-      // Handle geometry change
-      if (editDto.geometry !== undefined) {
+      // Handle geometry change. Empty input is "no change" (see
+      // normalizeEditGeometry), so the stored location is never cleared.
+      const newGeometry = this.normalizeEditGeometry(editDto.geometry);
+      if (newGeometry) {
         oldValues.geometry = currentIntervention.originalGeometry;
-        newValues.geometry = editDto.geometry;
+        newValues.geometry = newGeometry;
 
-        const geometryJson = JSON.stringify(editDto.geometry);
+        const geometryJson = JSON.stringify(newGeometry);
         updateData.location = sql`ST_SetSRID(ST_GeomFromGeoJSON(${geometryJson}), 4326)`;
-        updateData.originalGeometry = editDto.geometry;
+        updateData.originalGeometry = newGeometry;
         changedFields.push('geometry');
       }
 
@@ -4177,6 +4716,27 @@ async interventionEdit(
         .update(intervention)
         .set(updateData)
         .where(eq(intervention.id, currentIntervention.id));
+
+      if (updateData.interventionStartDate) {
+        await this.syncSingleTreePlantingDates(tx, [currentIntervention], updateData.interventionStartDate);
+      }
+
+      // A single-tree registration's location is its tree's location. Tree
+      // edit already moves the intervention with the tree; this is the other
+      // direction, so the two never point at different places.
+      if (newGeometry && currentIntervention.type === 'single-tree-registration' && newGeometry.type === 'Point') {
+        const pointJson = JSON.stringify(newGeometry);
+        await tx
+          .update(tree)
+          .set({
+            location: sql`ST_SetSRID(ST_GeomFromGeoJSON(${pointJson}), 4326)`,
+            originalGeometry: newGeometry,
+            latitude: newGeometry.coordinates[1],
+            longitude: newGeometry.coordinates[0],
+            updatedAt: new Date(),
+          })
+          .where(and(eq(tree.interventionId, currentIntervention.id), isNull(tree.deletedAt)));
+      }
 
       // 6a. Sync image table when intervention image changes
       if (editDto.image !== undefined) {
@@ -4463,7 +5023,9 @@ async interventionEdit(
         }
         if (treeData.intervention.interventionStartDate) {
           const interventionStart = new Date(treeData.intervention.interventionStartDate);
-          if (plantingDate < interventionStart) {
+          // By calendar day: a planting on the start day is valid whatever
+          // time of day either value carries.
+          if (this.dayOf(plantingDate) < this.dayOf(interventionStart)) {
             throw new BadRequestException(
               `Planting date cannot be before intervention start date (${interventionStart.toISOString().split('T')[0]})`,
             );
@@ -4472,9 +5034,13 @@ async interventionEdit(
         updates.plantingDate = plantingDate;
       }
 
-      // Location update
-      if (editData.location !== undefined) {
-        const geometry = this.getGeoJSONForPostGIS(editData.location);
+      // Location update. An empty location is "no change", never a cleared one.
+      const treeGeometry = this.normalizeEditGeometry(editData.location);
+      if (treeGeometry && treeGeometry.type !== 'Point') {
+        throw new BadRequestException('A tree location must be a single point.');
+      }
+      if (treeGeometry) {
+        const geometry = treeGeometry;
         const geometryJson = JSON.stringify(geometry);
         const coords = geometry?.coordinates;
 
@@ -4547,20 +5113,27 @@ async interventionEdit(
             );
           }
 
+          // Names come from the species catalogue, not the request, so a tree
+          // can never carry a name that does not match its species id.
+          const catalogue = await this.validateScientificSpecies(tx, scientificSpeciesId);
+          const resolvedName = catalogue.scientificName ?? speciesName;
+          const resolvedCommon = catalogue.commonName ?? commonName ?? null;
+
           if (treeData.tree.interventionSpeciesId) {
             await tx
               .update(interventionSpecies)
               .set({
                 scientificSpeciesId,
-                speciesName,
-                commonName: commonName ?? null,
+                speciesName: resolvedName,
+                commonName: resolvedCommon,
                 isUnknown: false,
+                updatedAt: new Date(),
               })
               .where(eq(interventionSpecies.id, treeData.tree.interventionSpeciesId));
           }
 
-          updates.speciesName = speciesName;
-          updates.commonName = commonName ?? null;
+          updates.speciesName = resolvedName;
+          updates.commonName = resolvedCommon;
           updates.isUnknown = false;
         } else {
           // Multi tree: switch tree to an existing intervention species entry
@@ -4578,6 +5151,7 @@ async interventionEdit(
               and(
                 eq(interventionSpecies.uid, interventionSpeciesUid),
                 eq(interventionSpecies.interventionId, treeData.intervention.id),
+                isNull(interventionSpecies.deletedAt),
               ),
             )
             .limit(1);
@@ -4588,24 +5162,12 @@ async interventionEdit(
 
           // Only adjust counts if actually switching to a different species
           if (targetSpecies.id !== treeData.tree.interventionSpeciesId) {
-            // Decrease old species count (allow reaching 0)
-            if (treeData.tree.interventionSpeciesId) {
-              await tx
-                .update(interventionSpecies)
-                .set({
-                  speciesCount: sql`GREATEST(0, ${interventionSpecies.speciesCount} - 1)`,
-                })
-                .where(eq(interventionSpecies.id, treeData.tree.interventionSpeciesId));
-            }
-
-            // Increase new species count
-            await tx
-              .update(interventionSpecies)
-              .set({
-                speciesCount: sql`${interventionSpecies.speciesCount} + 1`,
-              })
-              .where(eq(interventionSpecies.id, targetSpecies.id));
-
+            await this.moveTreeBetweenSpecies(
+              tx,
+              treeData.tree.id,
+              treeData.tree.interventionSpeciesId,
+              targetSpecies,
+            );
             updates.interventionSpeciesId = targetSpecies.id;
           }
 

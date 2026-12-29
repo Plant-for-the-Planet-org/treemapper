@@ -40,7 +40,7 @@ import {
 import { cn } from '@/lib/utils';
 import { cdnUrl } from '@/lib/cdn';
 import { SiteMapView } from './SiteMapView';
-import { STATUS_STYLES, avatarColor, initials, titleCase } from './approvalUi';
+import { STATUS_STYLES, avatarColor, initials, titleCase, formatInterventionDate } from './approvalUi';
 
 interface ApprovalModalProps {
   intervention: ApprovalData | null;
@@ -76,6 +76,27 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
   const [loadingDetails, setLoadingDetails] = useState(false);
 
   // Fetch review thread and comments when modal opens
+  // The modal stays mounted between cards, so a half-written decision (a
+  // reject reason, the chosen status) would otherwise carry over to the next
+  // card and could be submitted against it with one click. Start clean every
+  // time the modal closes or shows a different item. Keyed on the uid, not
+  // the object, so a board refresh of the same item keeps what was typed.
+  const itemKey = intervention
+    ? isInterventionApproval(intervention)
+      ? `intervention:${intervention.interventionUid}`
+      : isSiteApproval(intervention)
+        ? `site:${intervention.siteUid}`
+        : null
+    : null;
+  useEffect(() => {
+    setComment('');
+    setIsInternal(false);
+    setShowCommentForm(false);
+    setTargetStatus(null);
+    setCurrentThread(null);
+    setThreadComments([]);
+  }, [isOpen, itemKey]);
+
   useEffect(() => {
     if (isOpen && intervention) {
       if (isInterventionApproval(intervention)) {
@@ -278,10 +299,15 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
   const decidedAt = legacyStatus === 'approved' ? intervention.approvedAt : intervention.rejectedAt;
   const deciderName = intervention.approvedBy?.name || '';
 
-  // The backend only supports two transitions: pending -> in_review (start
-  // review) and in_review -> approved | rejected (decide). So the actions we
-  // show depend on the current state. There is no "request changes" state.
+  // A pending item can be approved or rejected straight away, or moved to
+  // in_review first when it needs discussion. There is no "request changes" state.
   const isPending = legacyStatus === 'new_request';
+  const interventionDate = isIntervention
+    ? formatInterventionDate(
+        intervention.interventionData.interventionStartDate,
+        intervention.interventionData.interventionEndDate,
+      )
+    : '';
 
   // Species composition (interventions) sorted desc, scaled to the top species.
   const speciesEntries: Array<[string, number]> = isIntervention && detailedData?.speciesDistribution
@@ -343,6 +369,7 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
     ? [
         { label: 'Project', value: intervention.projectName || '-' },
         { label: 'Type', value: formatType(intervention.type) },
+        { label: 'Intervention date', value: interventionDate || '-' },
         { label: 'Submitted', value: intervention.submittedForReviewAt ? relativeTime(intervention.submittedForReviewAt) : '-' },
         { label: 'Reviewer', value: intervention.approvedBy?.name || 'Unassigned' },
         { label: 'Capture mode', value: intervention.interventionData.captureMode ? titleCase(intervention.interventionData.captureMode) : '-' },
@@ -619,16 +646,6 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
                     </Button>
                   </div>
                 </div>
-              ) : isPending ? (
-                <div className="space-y-2">
-                  <Button className="w-full justify-center" disabled={submitting} onClick={handleStartReview}>
-                    {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlertTriangle className="h-4 w-4" />}
-                    Start review
-                  </Button>
-                  <p className="text-xs text-muted-foreground">
-                    Move this {isIntervention ? 'intervention' : 'site'} into review to approve or reject it.
-                  </p>
-                </div>
               ) : (
                 <div className="space-y-2">
                   <Button className="w-full justify-center bg-emerald-600 text-white hover:bg-emerald-700" disabled={submitting} onClick={handleApprove}>
@@ -644,6 +661,12 @@ export const ApprovalModal: React.FC<ApprovalModalProps> = ({
                     <X className="h-4 w-4" />
                     Reject
                   </Button>
+                  {isPending && (
+                    <Button variant="ghost" className="w-full justify-center" disabled={submitting} onClick={handleStartReview}>
+                      <AlertTriangle className="h-4 w-4" />
+                      Move to In Review
+                    </Button>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     Need changes? Leave a comment in the discussion instead.
                   </p>
