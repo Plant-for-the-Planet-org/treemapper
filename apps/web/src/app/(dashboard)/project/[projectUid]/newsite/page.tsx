@@ -54,9 +54,9 @@ const CreateSiteHeader = ({ onGoBack, projectName }) => (
 );
 
 // Input Field Component
-const InputField = ({ icon: Icon, label, required, children, error }) => (
+const InputField = ({ icon: Icon, label, htmlFor, required, children, error }) => (
     <div className="space-y-2">
-        <label className="block text-sm font-medium text-gray-700">
+        <label htmlFor={htmlFor} className="block text-sm font-medium text-gray-700">
             {label} {required && <span className="text-red-500">*</span>}
         </label>
         <div className="relative">
@@ -145,10 +145,12 @@ const FormSection = ({
         <InputField
             icon={FileText}
             label="Site Name"
+            htmlFor="site-name"
             required
             error={errors.projectName}
         >
             <input
+                id="site-name"
                 type="text"
                 name="projectName"
                 value={formData.projectName}
@@ -179,10 +181,12 @@ const FormSection = ({
         <InputField
             icon={null}
             label="Site Description"
+            htmlFor="site-description"
             required
             error={errors.aboutProject}
         >
             <textarea
+                id="site-description"
                 name="aboutProject"
                 value={formData.aboutProject}
                 onChange={onInputChange}

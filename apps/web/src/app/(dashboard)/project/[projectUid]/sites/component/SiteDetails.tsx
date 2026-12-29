@@ -67,6 +67,7 @@ export const SiteDetails = ({
               value={editedSite?.name || ''}
               onChange={(e) => setEditedSite({ ...editedSite, name: e.target.value })}
               placeholder="Site name..."
+              aria-label="Site name"
               maxLength={40}
               rows={1}
               className="text-lg font-semibold resize-none min-h-9 leading-tight [field-sizing:content]"
