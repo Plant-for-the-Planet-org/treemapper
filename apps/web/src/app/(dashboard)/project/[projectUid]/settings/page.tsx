@@ -15,6 +15,7 @@ import { deleteProject, getSingleProjectDetails, updateProjectSettings, getProje
 import { useToken } from '@/context/useTokenContext'
 import useProjectStore from '@shared-core/store/useProjectStore'
 import { ProjectRoleGate } from '@/component/ProjectRoleGate'
+import { LoadFailed } from '@/component/LoadFailed'
 import { useUserStore } from '@shared-core/store/useUserStore'
 import { toast } from 'react-toastify'
 
@@ -781,6 +782,15 @@ const ProjectSettings = () => {
   const activeTab = NAV_ITEMS.some(i => i.id === tabParam) ? tabParam! : 'general'
   const setActiveTab = (id: string) => router.push(`/project/${projectUid}/settings?tab=${id}`)
 
+  // The project the form holds. A form that was never filled looks like a project
+  // with no details, and saving it would send those blanks.
+  const [detailsUid, setDetailsUid] = useState<string | null>(null)
+  const [detailsFailed, setDetailsFailed] = useState(false)
+  const detailsRequest = useRef(0)
+  const detailsReady = !!selectedProject?.uid && detailsUid === selectedProject.uid
+  // These tabs load what they show by themselves.
+  const needsDetails = !['public-page', 'remeasurement', 'domains'].includes(activeTab)
+
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [projectImages, setProjectImages] = useState<any[]>([])
   const [imageUploading, setImageUploading] = useState(false)
@@ -793,39 +803,43 @@ const ProjectSettings = () => {
   }, [selectedProject])
 
   const fetchProjectDetails = async () => {
+    const uid = selectedProject?.uid || ''
+    const request = ++detailsRequest.current
+    setDetailsFailed(false)
     try {
-      const result = await getSingleProjectDetails(accessToken, selectedProject?.uid || '')
-      if (result.data) {
-        const loaded = {
-          name: result.data.name || '',
-          slug: result.data.slug || '',
-          type: result.data.type || '',
-          ecosystem: result.data.ecosystem || '',
-          scale: result.data.scale || '',
-          target: result.data.target !== null && result.data.target !== undefined ? String(result.data.target) : '',
-          website: result.data.website || '',
-          videoUrl: result.data.videoUrl || '',
-          description: result.data.description || '',
-          purpose: result.data.purpose || '',
-          classification: result.data.classification || '',
-          intensity: result.data.intensity ? String(result.data.intensity) : '',
-          country: result.data.country || '',
-          image: result.data.image ?? null,
-          location: result.data.location ?? null,
-          originalGeometry: result.data.originalGeometry || null,
-          metadata: result.data.metadata || {},
-          approvalBoardEnabled: result.data.approvalBoardEnabled ?? false,
-          approvalSettings: normalizeApprovalSettings(result.data.approvalSettings),
-          leaderboardEnabled: result.data.leaderboardEnabled ?? true,
-          bulkUploadEnabled: result.data.bulkUploadEnabled ?? true,
-          apiEnabled: result.data.apiEnabled ?? false,
-          status: result.data.status || '',
-        }
-        setProjectData(loaded)
-        savedSnapshot.current = prepareDataForApi(loaded)
+      const result = assertOk(await getSingleProjectDetails(accessToken, uid), 'Failed to load project details')
+      if (request !== detailsRequest.current) return
+      if (!result.data) throw new Error('Failed to load project details')
+      const loaded = {
+        name: result.data.name || '',
+        slug: result.data.slug || '',
+        type: result.data.type || '',
+        ecosystem: result.data.ecosystem || '',
+        scale: result.data.scale || '',
+        target: result.data.target !== null && result.data.target !== undefined ? String(result.data.target) : '',
+        website: result.data.website || '',
+        videoUrl: result.data.videoUrl || '',
+        description: result.data.description || '',
+        purpose: result.data.purpose || '',
+        classification: result.data.classification || '',
+        intensity: result.data.intensity ? String(result.data.intensity) : '',
+        country: result.data.country || '',
+        image: result.data.image ?? null,
+        location: result.data.location ?? null,
+        originalGeometry: result.data.originalGeometry || null,
+        metadata: result.data.metadata || {},
+        approvalBoardEnabled: result.data.approvalBoardEnabled ?? false,
+        approvalSettings: normalizeApprovalSettings(result.data.approvalSettings),
+        leaderboardEnabled: result.data.leaderboardEnabled ?? true,
+        bulkUploadEnabled: result.data.bulkUploadEnabled ?? true,
+        apiEnabled: result.data.apiEnabled ?? false,
+        status: result.data.status || '',
       }
-    } catch (error) {
-      setNotification({ type: 'error', message: 'Failed to load project details' })
+      setProjectData(loaded)
+      savedSnapshot.current = prepareDataForApi(loaded)
+      setDetailsUid(uid)
+    } catch {
+      if (request === detailsRequest.current) setDetailsFailed(true)
     }
   }
 
@@ -1079,6 +1093,15 @@ const ProjectSettings = () => {
   }
 
   const renderTabContent = () => {
+    if (needsDetails && !detailsReady) {
+      return detailsFailed ? (
+        <LoadFailed title="Could not load the project settings" onRetry={fetchProjectDetails} className="rounded-xl border" />
+      ) : (
+        <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+          <Loader2 size={14} className="animate-spin" />Loading project settings...
+        </div>
+      )
+    }
     switch (activeTab) {
       case 'location':
         return <LocationSettings handleLocationUpdate={handleLocationUpdate} existingGeoJSON={projectData.originalGeometry} loading={loading} canEdit={canEdit} />
@@ -1114,7 +1137,7 @@ const ProjectSettings = () => {
     <div className="h-full overflow-y-auto">
       {notification && <NotificationToast type={notification.type} message={notification.message} onClose={() => setNotification(null)} />}
 
-      {isPlatformWorkspace && !isImpersonatingSuperAdmin && !canEdit && (
+      {detailsReady && isPlatformWorkspace && !isImpersonatingSuperAdmin && !canEdit && (
         <Alert className="rounded-none border-x-0 border-t-0">
           <Lock />
           <AlertDescription>
@@ -1126,7 +1149,7 @@ const ProjectSettings = () => {
         </Alert>
       )}
 
-      {isPlatformWorkspace && !isImpersonatingSuperAdmin && canEdit && isProjectOwnerAdmin && !isWorkspaceOwner && (
+      {detailsReady && isPlatformWorkspace && !isImpersonatingSuperAdmin && canEdit && isProjectOwnerAdmin && !isWorkspaceOwner && (
         <Alert className="rounded-none border-x-0 border-t-0">
           <AlertCircle />
           <AlertDescription>

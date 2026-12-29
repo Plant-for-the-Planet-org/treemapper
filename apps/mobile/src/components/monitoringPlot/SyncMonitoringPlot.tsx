@@ -435,7 +435,13 @@ const SyncMonitoringPlot = ({ isLoggedIn, tokenValid }: Props) => {
                 gallery: galleryFor(plotId).map(g => ({ id: g.image_id, status: g.status, hasLocal: !!g.local_uri, hasCdn: !!g.cdn_url })),
             })
 
-            const { body, uploaded, error, failure } = await buildPlotImagesBody(snapshot, galleryFor(plotId))
+            const { body, uploaded, error, failure, missing } = await buildPlotImagesBody(snapshot, galleryFor(plotId))
+            if (missing.length > 0) {
+                // Nothing is left to send, so they no longer keep the plot waiting.
+                addNewLog({ logType: 'DATA_SYNC', message: `${missing.length} plot photo(s) missing on device, no longer waiting (plot ${plotId})`, logLevel: 'warn', statusCode: '' })
+                const persisted = await markPlotImagesSynced(missing.map(imageId => ({ imageId, filename: '' })))
+                if (!persisted) return { outcome: 'retryable', detail: 'A missing photo could not be marked as done on this device.' }
+            }
             if (!body) {
                 // No photo to send, or the plot has no server id to target.
                 if (error) {

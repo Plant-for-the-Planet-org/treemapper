@@ -74,6 +74,34 @@ export const requeueForgottenVisits = (realm: Realm): number => {
   return records.length
 }
 
+/**
+ * Frees single trees that were uploaded but never learned their server id. App versions
+ * up to 3.0.9 noted the upload in two writes, and an app closed in between left the tree
+ * without one. Sending the tree again is no way out, because those versions sent no id
+ * of their own and the server would save it twice. But the server also finds a single
+ * tree by the id of its record, and that id is here. Runs at every start.
+ */
+export const repairHalfUploadedTrees = (realm: Realm): number => {
+  const stuck = [...realm
+    .objects<InterventionData>(RealmSchema.Intervention)
+    .filtered(`intervention_key == "single-tree-registration" AND is_planned == false
+      AND status IN {"PENDING_TREE_IMAGE", "PENDING_REMEASUREMENT_SYNC"}
+      AND hid != "" AND location_id != "" AND ANY sample_trees.sloc_id == ""`)]
+  if (stuck.length === 0) return 0
+  realm.write(() => {
+    stuck.forEach(record => {
+      const tree = record.sample_trees[0]
+      tree.sloc_id = record.location_id
+      tree.parent_id = record.location_id
+      // Back to where the upload stopped: the photo is next. A visit noted since then
+      // follows, see requeueForgottenVisits.
+      tree.status = 'PENDING_TREE_IMAGE'
+      record.status = 'PENDING_TREE_IMAGE'
+    })
+  })
+  return stuck.length
+}
+
 const isSameDay = (a: number, b: number) => moment(a).isSame(b, 'day')
 
 const UNKNOWN_SPECIES = 'unknown'

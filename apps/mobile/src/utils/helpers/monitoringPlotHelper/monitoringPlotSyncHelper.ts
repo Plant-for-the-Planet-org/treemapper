@@ -1,6 +1,6 @@
 import { MonitoringPlot } from 'src/types/interface/slice.interface'
 import { presingedUrl } from 'src/api/api.fetch'
-import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
+import { photoFileExists, updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 
 // Mobile -> server plot shape. The device only records circular/rectangular;
 // 'polygon' exists on the server for completeness but is never produced here.
@@ -404,6 +404,8 @@ export interface PlotImagesConversion {
   error: string | null
   /** When photos were pending but none reached storage: why the first one did not. */
   failure?: string
+  /** Gallery rows whose file is gone from this phone, so nothing can ever be sent. */
+  missing: string[]
 }
 
 /**
@@ -416,13 +418,15 @@ export const buildPlotImagesBody = async (
   plot: MonitoringPlot,
   gallery: PlotImageRecord[],
 ): Promise<PlotImagesConversion> => {
-  const pending = (gallery || []).filter(g => g.status !== 'SYNCED' && (g.local_uri || g.cdn_url))
-  if (pending.length === 0) return { body: null, uploaded: [], error: null }
+  const unsent = (gallery || []).filter(g => g.status !== 'SYNCED')
+  const pending = unsent.filter(g => photoFileExists(g.cdn_url || g.local_uri))
+  const missing = unsent.filter(g => !pending.includes(g)).map(g => g.image_id)
+  if (pending.length === 0) return { body: null, uploaded: [], error: null, missing }
 
   const serverUid = safeParseObject(plot.meta_data)?.serverUid
   if (!serverUid) {
     // Synced plot with no server uid recorded: can't target the plot remotely.
-    return { body: null, uploaded: [], error: 'Plot has no server id; cannot add images' }
+    return { body: null, uploaded: [], error: 'Plot has no server id; cannot add images', missing }
   }
 
   const { images, uploaded, failures } = await uploadPlotGallery(pending, plot.cdn_image || plot.local_image)
@@ -434,10 +438,11 @@ export const buildPlotImagesBody = async (
       uploaded: [],
       error: null,
       failure: failures[0] ?? 'No photo could be uploaded.',
+      missing,
     }
   }
 
-  return { body: { plotUid: serverUid, images }, uploaded, error: null }
+  return { body: { plotUid: serverUid, images }, uploaded, error: null, missing }
 }
 
 export interface RemeasurementConversion {

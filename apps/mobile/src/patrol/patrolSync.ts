@@ -1,13 +1,12 @@
 import * as Application from 'expo-application'
 import Bugsnag from '@bugsnag/expo'
-import { File } from 'expo-file-system'
 import { Platform } from 'react-native'
 import { appRealm } from 'src/db/RealmProvider'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { uploadPatrol } from 'src/api/api.fetch'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { uploadPlotImageDetailed } from 'src/utils/helpers/monitoringPlotHelper/monitoringPlotSyncHelper'
-import { updateFilePath } from 'src/utils/helpers/fileSystemHelper'
+import { photoFileExists, updateFilePath } from 'src/utils/helpers/fileSystemHelper'
 import { getPatrolData, ownPatrols, PatrolData } from './patrolStore'
 import { getWaitingSite } from 'src/sites/waitingSites'
 import { uploadSite } from 'src/sites/siteUpload'
@@ -36,17 +35,6 @@ const toWebSafeImage = async (localUri?: string): Promise<string | undefined> =>
     return result.uri
   } finally {
     image.release()
-  }
-}
-
-/** False only when the file is surely gone. If in doubt, the upload is tried. */
-const photoFileExists = (localUri: string) => {
-  if (!localUri) return false
-  if (/^https?:\/\//i.test(localUri)) return true
-  try {
-    return new File(updateFilePath(localUri)).exists
-  } catch {
-    return true
   }
 }
 

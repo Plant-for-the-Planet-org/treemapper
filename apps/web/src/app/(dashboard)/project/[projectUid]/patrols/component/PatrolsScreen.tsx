@@ -9,6 +9,7 @@ import { findCell, parseSiteGrid, type SiteWithGrid } from '@/lib/siteGrid';
 import { isProjectAdmin } from '@/lib/projectAccess';
 import { cdnUrl } from '@/lib/cdn';
 import { Button } from '@/components/ui/button';
+import { LoadFailed } from '@/component/LoadFailed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Dialog,
@@ -64,10 +65,13 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
 
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [detail, setDetail] = useState<PatrolDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [detailTry, setDetailTry] = useState(0);
   const [selectedPhotoUid, setSelectedPhotoUid] = useState<string | null>(null);
   const [openPhotoUid, setOpenPhotoUid] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -101,6 +105,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
       if (!token || !projectUid) return;
       const request = ++listRequest.current;
       setLoading(true);
+      setListFailed(false);
       try {
         const res = await getProjectPatrols(token, projectUid, {
           page: nextPage,
@@ -117,7 +122,17 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
         setPage(nextPage);
         if (nextPage === 1) setSelectedUid((cur) => (cur && rows.some((r) => r.uid === cur) ? cur : rows[0]?.uid ?? null));
       } catch {
-        if (request === listRequest.current) toast.error('Could not load patrols');
+        if (request !== listRequest.current) return;
+        if (nextPage > 1) {
+          toast.error('Could not load more patrols');
+          return;
+        }
+        // What is on screen may belong to another period.
+        setPatrols([]);
+        setTotals(null);
+        setHasMore(false);
+        setSelectedUid(null);
+        setListFailed(true);
       } finally {
         if (request === listRequest.current) setLoading(false);
       }
@@ -130,6 +145,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
   }, [loadList]);
 
   useEffect(() => {
+    setDetailFailed(false);
     if (!selectedUid || !token) {
       setDetail(null);
       return;
@@ -143,13 +159,15 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
         if (cancelled) return;
         if (failed(res)) {
           setDetail(null);
-          toast.error('Could not load the patrol');
+          setDetailFailed(true);
           return;
         }
         setDetail(res.data ?? null);
       })
       .catch(() => {
-        if (!cancelled) toast.error('Could not load the patrol');
+        if (cancelled) return;
+        setDetail(null);
+        setDetailFailed(true);
       })
       .finally(() => {
         if (!cancelled) setDetailLoading(false);
@@ -157,7 +175,7 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
     return () => {
       cancelled = true;
     };
-  }, [selectedUid, token, projectUid]);
+  }, [selectedUid, token, projectUid, detailTry]);
 
   const handleDelete = async () => {
     if (!detail) return;
@@ -281,7 +299,10 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
         {/* List */}
         <div className="flex min-h-0 flex-col gap-2">
-          {patrols.length === 0 && !loading && (
+          {listFailed && (
+            <LoadFailed title="Could not load the patrols" onRetry={() => loadList(1)} className="rounded-xl border bg-white" />
+          )}
+          {patrols.length === 0 && !loading && !listFailed && (
             <div className="rounded-xl border border-dashed bg-white px-4 py-10 text-center text-sm text-gray-500">
               No patrols in this period. Patrols appear here after they are uploaded from the app.
             </div>
@@ -323,6 +344,13 @@ const PatrolsScreen = ({ projectUid, role }: Props) => {
 
         {/* Detail */}
         <div className="flex min-w-0 flex-col gap-4">
+          {detailFailed && (
+            <LoadFailed
+              title="Could not load this patrol"
+              onRetry={() => setDetailTry((n) => n + 1)}
+              className="h-[420px] rounded-xl border bg-white"
+            />
+          )}
           {detailLoading && !detail && (
             <div className="flex h-[420px] items-center justify-center rounded-xl border bg-white">
               <Loader2 className="h-6 w-6 animate-spin text-gray-400" />

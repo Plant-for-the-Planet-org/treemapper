@@ -139,6 +139,10 @@ tree_record**:
   `deleted_at IS NULL` counts the same trees twice. Trees are always moved
   off a row before it is retired. `syncTotalTreeCount` keeps
   `total_tree_count` equal to the live species sum.
+- **Find the trees of a species row with `ownTreesOf`**
+  (`database/species-trees.ts`), never by `intervention_species_id` alone. Some
+  imported trees are linked to the species row of another record, and an edit may
+  only change trees of the record that is being edited.
 - **A visit to a tree can arrive weeks late and out of order**, because phones
   sync when they have signal. Both phone routes that save one use
   `common/utils/tree-visits.ts`: lock the tree and read its history
@@ -331,7 +335,8 @@ Two separate public surfaces, easy to confuse:
   suspended or disabled one (anything else is the same 404 as a missing one),
   leaves planned interventions out, because readers cannot tell a plan from a
   planting, and strips `metadata.private`, which holds
-  field teams' own form answers, and `metadata.app.deviceLocation`, the position
+  field teams' own form answers, keys that name or reach a person
+  (`PERSON_KEY`), and `metadata.app.deviceLocation`, the position
   of the phone (the top-level `deviceLocation` key stays and is always null). `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
   or CIDRs, read at startup) answers 403 on every route, for blocking a
   caller without a WAF. It runs in an `onRequest` hook in `main.ts`, before
@@ -340,7 +345,12 @@ Two separate public surfaces, easy to confuse:
   use up a log plan in a day. The Heroku router still logs each request.
 - `/api/v1/public/*` -- per-project API key in `x-api-key`
   (sha256-hashed in `project_api_key`, one live key per project), additionally
-  gated by `project.apiEnabled`. Envelope applies.
+  gated by `project.apiEnabled`. Envelope applies. A key works for **any**
+  project, also a private one, and gets the same stripped payload. Both surfaces
+  share one cache, so the open one checks the project on every request, before it
+  reads the cache (`getOpenProjectInterventions`).
+- A person's name belongs in `metadata.private`, which only owners and admins
+  see. Write it there in every upload and form path.
 
 Other integration points: **R2/S3** presigned uploads (`common/services/r2.service.ts`,
 raster mime types only, SVG deliberately excluded; the type
@@ -603,6 +613,10 @@ auto-upgrades anything.
   prompt cannot be answered without a TTY. To replace a table cleanly, generate
   two migrations: remove it from the schema and generate the drop, then add the
   new definition and generate the create.
+- **A view with a native full screen mode must wrap itself in
+  `PortalContainerProvider`** (`components/ui/portal-container.tsx`). Menus and
+  dialogs go to the end of `<body>`, and in full screen the browser draws only
+  the full screen element, so they open unseen. `GlobalMap.tsx` shows how.
 - **`--radius` is `0` in `apps/web`.** `globals.css` sets `:root { --radius: 0 }`
   and the shadcn scale derives from it, so `rounded-lg` renders 0px,
   `rounded-md`/`-sm` clamp to 0, and `rounded-xl` is only 4px. Every shadcn
@@ -695,7 +709,7 @@ it is genuinely closed.
   response with `console.log` on every sync. Noisy, and response bodies are
   exactly the kind of thing that quietly grows to hold something you did not
   mean to publish. Prefer the injected `Logger` at debug level.
-- **No tests outside `apps/server`** (42 suites, 359 tests on 2026-12-28).
+- **No tests outside `apps/server`** (45 suites, 380 tests on 2026-12-29).
   `apps/web` and `apps/mobile` have none.
 
 **Dead code, ask before deleting**
@@ -703,9 +717,6 @@ it is genuinely closed.
 - `ProjectRoles` exists in several copies (`projects/`, `mobile/`, `sites/`).
   All set the same `'projectRoles'` metadata key so they are interchangeable.
   New code should use the `projects/` one.
-- `src/migrate/migrate.module.ts.ts` has a real double extension, and
-  `app.module.ts` imports `'./migrate/migrate.module.ts'` to match. Renaming
-  the file means fixing that import.
 
 Already written up elsewhere in this file, listed here so the set is in one
 place: `yarn type-check` runs nothing, the prettier `semi: false` mismatch,
@@ -839,6 +850,9 @@ the migration has landed. Shape of `apps/web/src/app`:
   `src/lib/projectAccess.ts` -- those constants are the client half of the
   server's `@ProjectRoles(...)` and must be kept in step. They are UX gates
   only.
+- **A failed load is not an empty list.** The fetch helpers never throw, so check
+  `statusCode` and show `LoadFailed` (`src/component/LoadFailed.tsx`) with its Try
+  again button. "Project not found" is only for a real refusal (4xx).
 - **What a person may open or do in a project comes from `useProjectAccess()`**
   (rules in `getProjectAccess`, same file). The menu, `ProjectRoleGate` and the
   buttons read it. It counts `extraPermissions` too, so a contributor with
@@ -917,6 +931,9 @@ impersonation exit).
   (`PUT /projects/:id/sites/:siteUid/grid`, owner or admin) and stores it in
   `site.metadata.grid`, so every client reads the same numbers. There is no
   table or migration. A record's cell is worked out when read, never saved.
+  Only that route may write a grid. `parseSiteGrid` exists three times (server,
+  web, mobile) and refuses a grid that is too large or has odd ranges, because
+  every cell is drawn. Keep the three in step.
 - Mobile gets grids in a project-level `siteGrids` map, not inside each site:
   older app builds spread a site straight into Realm, where an unknown key
   breaks their sync.
@@ -1176,8 +1193,11 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   errors -- which `customFetch` reports as status 500 -- stay queued.
   So the server must never answer a fault of its own with a 400: a write the
   app syncs ends its `catch` in `toSyncException`
-  (`apps/server/src/common/utils/db-error.ts`), which gives 503 for a database
-  fault and 400 for a record the database refused.
+  (`apps/server/src/common/utils/db-error.ts`). It gives 400 only for a record
+  the database refused or a date that does not exist, 503 for a database fault
+  and 500 for any other error, a bug of ours included. So check what a phone
+  sends and throw a `BadRequestException` for it: a bad value that only makes
+  the code crash stays in the queue and is sent again for ever.
   `INCOMPLETE_DATA` is no refusal: it marks a downloaded record with gaps, and a
   visit on it still goes out. Ask for the queue with `SENDABLE_FILTER` and
   `NEEDS_FIX_FILTER` (`syncHelper.ts`), not with a query of your own.
@@ -1207,6 +1227,17 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   leaves the photo, the visits, the form answers and the own ids alone. A
   record that is not fully synced is skipped. `interventionExists` answers
   false for own records on purpose, see the comment there.
+- **A single tree takes its server ids in one Realm write** (`updateSingleTreeStatus`):
+  two writes left a tree without an id when the app closed in between, and its photo
+  waited for ever. `repairHalfUploadedTrees` frees such trees from older versions at
+  every start by using the id of the record, which the photo and visit routes also
+  accept for a single tree. Never send such a tree again: those versions sent no
+  `clientId`, so the server would save it twice.
+- **A photo whose file is gone does not hold its record back.** Ask `photoFileExists`
+  (`fileSystemHelper.ts`) before an upload. It says no only when the file is surely
+  gone, and then the record goes without the photo.
+- **Read a typed plot number through `decimalText`** (`validationHelper.ts`): many phone
+  keyboards write 1,5, and `Number('1,5')` is not a number.
 - **A site drawn on the phone is saved there first** (`src/sites/`). The phone
   picks its uid and the server saves it under that (`clientId` in
   `CreateSiteDto`), so the id never changes and records can use it at once. Until
@@ -1218,8 +1249,12 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   as well. It asks `GET /mobile/user/project-ids`, not the project list, which
   leaves out observers. That route must follow the same rule as the record
   download, or records are removed and downloaded again for ever. A project that
-  is new on the phone starts the full download again, because the check for new
-  records never reaches old ones.
+  is new on the phone gets its own records only
+  (`GET /mobile/project/interventions?project=`), because the check for new records
+  never reaches old ones. The loops are in `interventionHelper/recordDownload.ts`.
+  What is still to fetch is kept in `appState.projectsToFetch`, so a download that is
+  cut off goes on from there. The server names the project back in its answer; an
+  older one does not, and then the phone downloads everything as before.
 - **Sizes are stored in metres and centimetres.** Some people see feet and
   inches (`nonISUCountries`). Save a size field through `sizeToStore`
   (`utils/constants/measurements.ts`): it converts only what the person typed

@@ -27,12 +27,31 @@ export interface GridCellHit {
   inSite: boolean
 }
 
+// The server builds no grid above this many cells, so a larger one is not ours.
+// Every cell is drawn as a shape: too many, or ranges that leave the grid or
+// overlap, would freeze the map.
+const SITE_GRID_MAX_CELLS = 20000
+
+// One row of the mask: inclusive ranges inside the grid, west to east, no overlap.
+function isRowMask(ranges: unknown, cols: number): boolean {
+  if (!Array.isArray(ranges) || ranges.length % 2 !== 0) return false
+  let last = -1
+  for (let i = 0; i < ranges.length; i += 2) {
+    const [start, end] = [ranges[i], ranges[i + 1]]
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start <= last || end < start || end >= cols) return false
+    last = end
+  }
+  return true
+}
+
 export function parseSiteGrid(value: unknown): SiteGridConfig | null {
   const g = value as SiteGridConfig
   if (!g || typeof g !== 'object') return null
   if (!Array.isArray(g.origin) || !Array.isArray(g.step) || !Array.isArray(g.mask)) return null
-  if (!Number.isFinite(g.cols) || !Number.isFinite(g.rows) || g.cols < 1 || g.rows < 1) return null
+  if (!Number.isInteger(g.cols) || !Number.isInteger(g.rows) || g.cols < 1 || g.rows < 1) return null
+  if (g.cols * g.rows > SITE_GRID_MAX_CELLS) return null
   if (!(g.step[0] > 0) || !(g.step[1] > 0)) return null
+  if (g.mask.length > g.rows || !g.mask.every((ranges) => isRowMask(ranges, g.cols))) return null
   return g
 }
 

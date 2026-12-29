@@ -1,10 +1,13 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { ProjectsService } from './projects.service';
 
 const make = (selects: any[][]) => {
   const updates: any[] = [];
+  const wheres: any[] = [];
   const chain = (rows: any[]) => {
     const q: any = new Proxy(() => q, {
-      get: (_t, key) => (key === 'then' ? (ok: any) => Promise.resolve(rows).then(ok) : () => q),
+      get: (_t, key) => (key === 'then' ? (ok: any) => Promise.resolve(rows).then(ok)
+        : (arg: any) => { if (key === 'where') wheres.push(arg); return q; }),
       apply: () => q,
     });
     return q;
@@ -22,7 +25,7 @@ const make = (selects: any[][]) => {
   service.projectCacheService = { invalidateProjectState: jest.fn() };
   service.userCacheService = { invalidateUser: async (u: any) => { invalidated.push([u.auth0Id, committed]); } };
   service.auditLogsService = { log: jest.fn() };
-  return { service, updates, invalidated };
+  return { service, updates, invalidated, wheres };
 };
 
 describe('deleting a project', () => {
@@ -43,6 +46,17 @@ describe('deleting a project', () => {
     // Cleared after the commit, or the old home project could be cached again.
     expect(new Set(invalidated.map(([id]) => id))).toEqual(new Set(['owner', 'member']));
     expect(invalidated.every(([, afterCommit]) => afterCommit)).toBe(true);
+  });
+
+  it('leaves the home project of the person deleting it alone when it is another one', async () => {
+    const { service, updates, wheres } = make([[]]);
+    const res = await service.remove({ projectId: 9, userId: 1 }, { id: 1, auth0Id: 'owner' });
+    expect(res.statusCode).toBe(200);
+    expect(updates).toHaveLength(1); // the project itself
+    // Asked for by home project alone, not by who deletes.
+    const asked = new PgDialect().sqlToQuery(wheres[1]);
+    expect(asked.sql).toBe('"user"."primary_project_uid" = $1');
+    expect(asked.params).toEqual(['gone']);
   });
 });
 

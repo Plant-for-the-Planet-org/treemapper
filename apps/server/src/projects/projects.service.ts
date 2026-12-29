@@ -8,7 +8,7 @@ import { PatchProjectDto } from './dto/patch-project.dto';
 import { AddProjectMemberDto } from './dto/add-project-member.dto';
 import { UpdateProjectRoleDto } from './dto/update-project-role.dto';
 import { UpdateExtraPermissionsDto } from './dto/update-extra-permissions.dto';
-import { eq, and, or, desc, ne, asc, gt, isNull, inArray, lte } from 'drizzle-orm';
+import { eq, and, desc, ne, asc, gt, isNull, inArray, lte } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { EmailService } from '../email/email.service';
 import { publicPageCacheKeys } from '../public-page/public-page.types';
@@ -252,91 +252,6 @@ export class ProjectsService {
         source: 'web',
       });
 
-      return {
-        message: 'Personal project created successfully',
-        statusCode: 201,
-        error: null,
-        data: result,
-        code: 'personal_project_created',
-      };
-
-    } catch (error) {
-      console.error('Error creating personal project:', error);
-      return {
-        message: 'Failed to create personal project',
-        statusCode: 500,
-        error: error.message || 'internal_server_error',
-        data: null,
-        code: 'personal_project_creation_failed',
-      };
-    }
-  }
-
-
-  async createMigrationProject(userData: User): Promise<any> {
-    const workspaceSlug = userData.type === 'tpo' ? 'platform-projects' : 'private-projects';
-    const [workspaceData] = await this.drizzleService.db
-      .select({ id: workspace.id })
-      .from(workspace)
-      .where(eq(workspace.slug, workspaceSlug))
-      .limit(1);
-    if (!workspaceData) {
-      return {
-        message: `Workspace '${workspaceSlug}' not found`,
-        statusCode: 500,
-        error: 'workspace_not_found',
-        data: null,
-        code: 'personal_project_creation_failed',
-      };
-    }
-    try {
-      const result = await this.drizzleService.db.transaction(async (tx) => {
-        const [projectData] = await tx
-          .insert(project)
-          .values({
-            uid: generateUid('proj'),
-            createdById: userData.id,
-            workspaceId: workspaceData.id,
-            slug: `${this.generateSlug(userData.displayName)}-${Date.now()}`,
-            name: `${userData.displayName}'s personal project`,
-            isPersonal: true,
-          })
-          .returning();
-
-        await tx
-          .insert(projectMember)
-          .values({
-            uid: generateUid('projmem'),
-            projectId: projectData.id,
-            userId: userData.id,
-            projectRole: 'owner',
-            joinedAt: new Date(),
-          });
-
-        await tx
-          .insert(workspaceMember)
-          .values({
-            uid: generateUid('workmem'),
-            workspaceId: workspaceData.id,
-            userId: userData.id,
-            role: 'member',
-            status: 'active',
-            joinedAt: new Date(),
-          })
-          .onConflictDoNothing();
-
-        await tx.update(user)
-          .set({ primaryWorkspaceUid: userData.primaryWorkspaceUid, primaryProjectUid: projectData.uid })
-          .where(eq(user.id, userData.id)),
-          await this.userCacheService.refreshAuthUser({ ...userData, primaryWorkspaceUid: userData.primaryWorkspaceUid, primaryProjectUid: projectData.uid })
-        this.notificationService.createNotification({
-          userId: userData.id,
-          type: NotificationType.MEMBER,
-          title: 'New Project Created',
-          message: `Your personal project has been created successfully.`
-        }).catch(err => console.error('Notification failed:', err));
-        return project;
-      });
       return {
         message: 'Personal project created successfully',
         statusCode: 201,
@@ -2854,16 +2769,13 @@ export class ProjectsService {
         // deletedAt on use.
         if (deleted) await this.projectCacheService.invalidateProjectState(deleted.uid);
 
-        // Everyone whose home project this was needs a new one, not only the
-        // person deleting it. A home project someone cannot open leaves them on
-        // a dashboard with nothing in it.
-        const people = await tx
+        // Everyone whose home project this was needs a new one: a home project
+        // someone cannot open leaves them on a dashboard with nothing in it.
+        // Nobody else does, and that includes the person deleting it.
+        const people = !deleted ? [] : await tx
           .select({ id: user.id, auth0Id: user.auth0Id })
           .from(user)
-          .where(or(
-            eq(user.id, membership.userId),
-            deleted ? eq(user.primaryProjectUid, deleted.uid) : undefined,
-          ));
+          .where(eq(user.primaryProjectUid, deleted.uid));
 
         const otherProjects = people.length === 0 ? [] : await tx
           .select({

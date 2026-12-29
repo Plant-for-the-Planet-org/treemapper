@@ -24,7 +24,7 @@ import { RootState } from 'src/store'
 import CustomDropDownPicker from 'src/components/common/CustomDropDown'
 import { DropdownData } from 'src/types/interface/app.interface'
 import { AvoidSoftInput, AvoidSoftInputView } from 'react-native-avoid-softinput'
-import { validateNumber } from 'src/utils/helpers/formHelper/validationHelper'
+import { decimalText, validateNumber } from 'src/utils/helpers/formHelper/validationHelper'
 import i18next from 'src/locales/index'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_TARGETS } from 'src/guide/guides'
@@ -196,7 +196,7 @@ const CreatePlotDetailsView = () => {
                                 errMsg={''} />
                             {plotShape == 'RECTANGULAR' ? <><OutlinedTextInput
                                 placeholder={i18next.t('label.plot_length')}
-                                changeHandler={setPlotLength}
+                                changeHandler={text => setPlotLength(decimalText(text))}
                                 keyboardType={'decimal-pad'}
                                 trailingText={'m'}
                                 errMsg={''} />
@@ -205,7 +205,7 @@ const CreatePlotDetailsView = () => {
                                 </Text>
                                 <OutlinedTextInput
                                     placeholder={i18next.t('label.plot_width')}
-                                    changeHandler={setPlotWidth}
+                                    changeHandler={text => setPlotWidth(decimalText(text))}
                                     keyboardType={'decimal-pad'}
                                     trailingText={'m'}
                                     errMsg={''} />
@@ -213,7 +213,7 @@ const CreatePlotDetailsView = () => {
                                     {i18next.t('label.plot_width_note')}
                                 </Text></> : <><OutlinedTextInput
                                     placeholder={i18next.t('label.plot_radius')}
-                                    changeHandler={setPlotRadius}
+                                    changeHandler={text => setPlotRadius(decimalText(text))}
                                     keyboardType={'decimal-pad'}
                                     trailingText={'m'}
                                     errMsg={''} /><Text style={styles.noteWrapper}>

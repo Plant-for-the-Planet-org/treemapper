@@ -107,23 +107,6 @@ export class MobileController {
 
 
 
-  @Post('site')
-  @ProjectRoles('owner', 'admin', 'contributor')
-  @UseGuards(ProjectPermissionsGuard)
-  async createNewSite(
-    @Body() createInterventionDto: any,
-    @Membership() membership: any
-  ): Promise<any> {
-    // The body carries the project UID (used by the guard to resolve membership),
-    // but the service matches on the integer project id. Use the resolved
-    // membership.projectId so the lookup works regardless of the body value.
-    return this.appservice.createNewSite(
-      { ...createInterventionDto, projectId: membership.projectId },
-      membership.userId
-    );
-  }
-
-
   @Post('project/:id/intervention')
   @ProjectRoles('owner', 'admin', 'contributor')
   @UseGuards(ProjectPermissionsGuard)
@@ -154,9 +137,12 @@ export class MobileController {
     @Req() req: any,
     @Query('page') page: string = '1',
     @Query('limit') limit: string = '4',
+    // The uid of one project. The answer names it back, so the app can tell an older
+    // server, which knows no filter and sends the records of all projects.
+    @Query('project') projectUid?: string,
   ): Promise<InterventionResponseDto> {
 
-    return this.appservice.getProjectIntervention(req.user.id, page, limit);
+    return this.appservice.getProjectIntervention(req.user.id, page, limit, projectUid);
   }
 
   @Get('intervention/:interventionId')

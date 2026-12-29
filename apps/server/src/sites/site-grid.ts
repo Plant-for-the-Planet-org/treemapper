@@ -91,13 +91,35 @@ export function buildMask(rows: number, cells: Array<{ r: number; c: number }>):
   });
 }
 
+// One row of the mask: inclusive ranges inside the grid, west to east, no overlap.
+function isRowMask(ranges: unknown, cols: number): boolean {
+  if (!Array.isArray(ranges) || ranges.length % 2 !== 0) return false;
+  let last = -1;
+  for (let i = 0; i < ranges.length; i += 2) {
+    const [start, end] = [ranges[i], ranges[i + 1]];
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start <= last || end < start || end >= cols) return false;
+    last = end;
+  }
+  return true;
+}
+
+/** Site metadata from a client, without a grid: only `PUT .../grid` makes one. */
+export function withoutGrid(metadata: any): any {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata;
+  const { grid: _grid, ...rest } = metadata;
+  return rest;
+}
+
 // Read a stored value back, or null if it is not a usable grid. Stored jsonb
-// is never trusted as-is.
+// is never trusted as-is. Clients draw one shape per cell, so a grid that is too
+// large, or whose ranges leave the grid or overlap, would freeze the map.
 export function parseSiteGrid(value: unknown): SiteGridConfig | null {
   const g = value as SiteGridConfig;
   if (!g || typeof g !== 'object') return null;
   if (!Array.isArray(g.origin) || !Array.isArray(g.step) || !Array.isArray(g.mask)) return null;
-  if (!Number.isFinite(g.cols) || !Number.isFinite(g.rows) || g.cols < 1 || g.rows < 1) return null;
+  if (!Number.isInteger(g.cols) || !Number.isInteger(g.rows) || g.cols < 1 || g.rows < 1) return null;
+  if (g.cols * g.rows > SITE_GRID_MAX_CELLS) return null;
   if (!(g.step[0] > 0) || !(g.step[1] > 0)) return null;
+  if (g.mask.length > g.rows || !g.mask.every((ranges) => isRowMask(ranges, g.cols))) return null;
   return g;
 }

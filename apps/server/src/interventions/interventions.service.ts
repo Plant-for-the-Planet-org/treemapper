@@ -52,6 +52,7 @@ import { AuditService } from '../audit/audit.service';
 import { interventionRequiresApproval, publishedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
 import { SiteAccessMembership, hasFullSiteAccess, interventionSiteReadFilter } from '../common/site-access';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
+import { ownTreesOf } from '../database/species-trees';
 
 import { InferInsertModel, InferSelectModel } from 'drizzle-orm';
 
@@ -389,7 +390,7 @@ export class InterventionsService {
           })
           .where(
             and(
-              eq(tree.interventionSpeciesId, getInterventionSpecies[0].id),
+              ownTreesOf([getInterventionSpecies[0].id]),
               isNull(tree.deletedAt)
             )
           );
@@ -615,7 +616,7 @@ export class InterventionsService {
           .from(tree)
           .where(
             and(
-              inArray(tree.interventionSpeciesId, speciesIdsToUpdate),
+              ownTreesOf(speciesIdsToUpdate),
               isNull(tree.deletedAt),
             ),
           )
@@ -689,7 +690,7 @@ export class InterventionsService {
           const [{ moved }] = await tx
             .select({ moved: sql<number>`count(*)::int` })
             .from(tree)
-            .where(and(inArray(tree.interventionSpeciesId, sources.map((r) => r.id)), isNull(tree.deletedAt)));
+            .where(and(ownTreesOf(sources.map((r) => r.id)), isNull(tree.deletedAt)));
           await this.mergeSpeciesRows(
             tx,
             sources.map((r) => ({ id: r.id, count: dto.targetSpeciesCount ?? r.speciesCount })),
@@ -729,7 +730,7 @@ export class InterventionsService {
           .set(treeUpdateSet)
           .where(
             and(
-              inArray(tree.interventionSpeciesId, renameIds),
+              ownTreesOf(renameIds),
               isNull(tree.deletedAt),
             ),
           )
@@ -922,7 +923,7 @@ export class InterventionsService {
       .from(tree)
       .where(
         and(
-          eq(tree.interventionSpeciesId, speciesId),
+          ownTreesOf([speciesId]),
           isNull(tree.deletedAt)
         )
       );
@@ -1056,13 +1057,14 @@ export class InterventionsService {
       const [old] = await tx
         .select({ id: interventionSpecies.id, speciesCount: interventionSpecies.speciesCount })
         .from(interventionSpecies)
-        .where(eq(interventionSpecies.id, oldSpeciesId))
+        // A row of another record (see ownTreesOf) keeps its count.
+        .where(and(eq(interventionSpecies.id, oldSpeciesId), eq(interventionSpecies.interventionId, target.interventionId)))
         .limit(1);
       const [{ remaining }] = await tx
         .select({ remaining: sql<number>`count(*)::int` })
         .from(tree)
         .where(and(
-          eq(tree.interventionSpeciesId, oldSpeciesId),
+          ownTreesOf([oldSpeciesId]),
           isNull(tree.deletedAt),
           sql`${tree.id} <> ${treeId}`,
         ));
@@ -1087,7 +1089,7 @@ export class InterventionsService {
     const [{ targetTrees }] = await tx
       .select({ targetTrees: sql<number>`count(*)::int` })
       .from(tree)
-      .where(and(eq(tree.interventionSpeciesId, target.id), isNull(tree.deletedAt)));
+      .where(and(ownTreesOf([target.id]), isNull(tree.deletedAt)));
     const newTargetCount = Math.max(target.speciesCount + moved, Number(targetTrees) + 1);
     if (newTargetCount !== target.speciesCount) {
       await tx
@@ -1125,7 +1127,7 @@ export class InterventionsService {
         isUnknown: false,
         updatedAt: now,
       })
-      .where(and(inArray(tree.interventionSpeciesId, sourceIds), isNull(tree.deletedAt)));
+      .where(and(ownTreesOf(sourceIds), isNull(tree.deletedAt)));
 
     await tx
       .update(interventionSpecies)
@@ -2693,7 +2695,8 @@ export class InterventionsService {
         })),
         plantProject: membership.projectId,
         plantProjectSite: dto.siteId,
-        metadata: { beneficiary: item.beneficiary },
+        // The name of a person, so only for owners and admins.
+        metadata: { private: { beneficiary: item.beneficiary } },
         height: null,
         width: null,
       };
@@ -4797,7 +4800,7 @@ async interventionEdit(
                 await tx
                   .update(tree)
                   .set({ interventionSpeciesId: targetSpecies[0].id, updatedAt: new Date() })
-                  .where(eq(tree.interventionSpeciesId, existingSpecies[0].id));
+                  .where(ownTreesOf([existingSpecies[0].id]));
               }
 
               // Soft delete the species
@@ -5051,7 +5054,22 @@ async interventionEdit(
           const resolvedName = catalogue.scientificName ?? speciesName;
           const resolvedCommon = catalogue.commonName ?? commonName ?? null;
 
-          if (treeData.tree.interventionSpeciesId) {
+          // The row this tree is linked to, unless that one belongs to another
+          // record (see ownTreesOf). Then the record's own row, and the tree
+          // moves to it.
+          const linkedId = treeData.tree.interventionSpeciesId ?? 0;
+          const [ownRow] = await tx
+            .select({ id: interventionSpecies.id })
+            .from(interventionSpecies)
+            .where(and(
+              eq(interventionSpecies.interventionId, treeData.intervention.id),
+              or(eq(interventionSpecies.id, linkedId), isNull(interventionSpecies.deletedAt)),
+            ))
+            .orderBy(sql`${interventionSpecies.id} = ${linkedId} DESC`)
+            .limit(1);
+
+          if (ownRow) {
+            if (ownRow.id !== linkedId) updates.interventionSpeciesId = ownRow.id;
             await tx
               .update(interventionSpecies)
               .set({
@@ -5061,7 +5079,7 @@ async interventionEdit(
                 isUnknown: false,
                 updatedAt: new Date(),
               })
-              .where(eq(interventionSpecies.id, treeData.tree.interventionSpeciesId));
+              .where(eq(interventionSpecies.id, ownRow.id));
           }
 
           updates.speciesName = resolvedName;

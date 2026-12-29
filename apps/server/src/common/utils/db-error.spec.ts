@@ -1,5 +1,5 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { isTemporaryDbError, toSyncException } from './db-error';
+import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
+import { isRecordFault, isTemporaryDbError, toSyncException } from './db-error';
 
 const pgError = (code: string) => Object.assign(new Error('x'), { code });
 // drizzle wraps the driver error
@@ -34,5 +34,26 @@ describe('toSyncException', () => {
     expect(toSyncException(own, 'Failed')).toBe(own);
     expect(toSyncException(wrapped(pgError('57P01')), 'Failed').getStatus()).toBe(503);
     expect(toSyncException(wrapped(pgError('23514')), 'Failed')).toBeInstanceOf(BadRequestException);
+  });
+
+  // The phone parks a record that gets a 400, until somebody edits it.
+  it('answers 500 for a bug of ours, so the phone keeps the record in its queue', () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const bug = new TypeError("Cannot read properties of undefined (reading 'id')");
+    const answer = toSyncException(bug, 'Failed');
+    expect(answer.getStatus()).toBe(500);
+    expect(answer.message).not.toContain('undefined');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(bug.message), bug.stack);
+    expect(toSyncException(new Error('Failed to save'), 'Failed').getStatus()).toBe(500);
+    expect(toSyncException(undefined, 'Failed').getStatus()).toBe(500);
+    log.mockRestore();
+  });
+
+  it('answers 400 for a date that does not exist', () => {
+    let error: unknown;
+    try { new Date('no date').toISOString(); } catch (e) { error = e; }
+    expect(isRecordFault(error)).toBe(true);
+    expect(isRecordFault(wrapped(error as Error))).toBe(true);
+    expect(toSyncException(error, 'Failed').getStatus()).toBe(400);
   });
 });

@@ -37,7 +37,7 @@ const setup = (afterLock: [unknown, object][]) => {
     update: (table: unknown) => ({ set: () => { changed.push(table); return query(table); } }),
     transaction: (work: (tx: any) => unknown) => work(db),
   };
-  const mobile = new MobileService({ db } as any, {} as any, {} as any, {} as any, {} as any);
+  const mobile = new MobileService({ db } as any, {} as any, {} as any, {} as any);
   const plots = new MonitoringPlotsService({ db } as any, {} as any);
   for (const service of [mobile, plots] as any[]) {
     jest.spyOn(service.logger, 'log').mockImplementation(() => undefined);

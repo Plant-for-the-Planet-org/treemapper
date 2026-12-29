@@ -23,6 +23,7 @@ import { scaleSize, scaleFont } from 'src/utils/constants/mixins'
 import { useToast } from 'react-native-toast-notifications'
 import { PLOT_PLANT_STATUS } from 'src/types/type/app.type'
 import AddPlantImage from 'src/components/monitoringPlot/AddPlantImage'
+import { decimalText } from 'src/utils/helpers/formHelper/validationHelper'
 
 interface Params {
     l: number,
@@ -79,6 +80,13 @@ const PlotPlantRemeasureView = () => {
         }
     }, [plotID])
 
+    // The fields take any text, and "1.2.3" would be saved as no number at all.
+    const isSizeReadable = () => {
+        if (!isAlive || (Number(height) >= 0 && Number(width) >= 0)) return true
+        toast.show(Number(height) >= 0 ? 'Diameter is not a valid number' : 'Height is not a valid number')
+        return false
+    }
+
     const submitHandler = async () => {
         if (isLocked) {
             toast.show('This measurement is already synced and can\'t be changed.')
@@ -98,6 +106,7 @@ const PlotPlantRemeasureView = () => {
                 return
             }
         }
+        if (!isSizeReadable()) return
         const updateTimeline: PlantTimeLine = {
             status: isAlive ? 'REMEASUREMENT' : 'DECEASED',
             // The size fields are hidden for a dead tree. 0 is "not measured"
@@ -178,7 +187,7 @@ const PlotPlantRemeasureView = () => {
             toast.show("Please delete all the other measurement next to this measurement before marking it deceased.")
             return
         }
-        if (!dateCheck(index, measurementDate)) {
+        if (!dateCheck(index, measurementDate) || !isSizeReadable()) {
             return
         }
         const latestStatus = () => isAlive ? 'REMEASUREMENT' : 'DECEASED'
@@ -221,7 +230,7 @@ const PlotPlantRemeasureView = () => {
                     <View style={styles.inputWrapper}>
                         <OutlinedTextInput
                             placeholder={'Height'}
-                            changeHandler={setHeight}
+                            changeHandler={text => setHeight(decimalText(text))}
                             defaultValue={height}
                             keyboardType={'decimal-pad'}
                             trailingText={'m'} errMsg={''} />
@@ -229,7 +238,7 @@ const PlotPlantRemeasureView = () => {
                     <View style={styles.inputWrapper}>
                         <OutlinedTextInput
                             placeholder={'Diameter'}
-                            changeHandler={setWidth}
+                            changeHandler={text => setWidth(decimalText(text))}
                             keyboardType={'decimal-pad'}
                             defaultValue={width}
                             trailingText={'cm'} errMsg={''} />

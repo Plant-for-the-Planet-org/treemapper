@@ -233,9 +233,10 @@ export const getPostBody = async (r: QuaeBody): Promise<BodyPayload> => {
                 return { pData: null, message: 'Tree not uploaded yet', fixRequired: 'NO', error: '' }
             }
             const body = {
-                imageFile: updateFilePath(TreeDetails.image_url),
+                // Empty for a tree without a photo.
+                imageFile: TreeDetails.image_url ? updateFilePath(TreeDetails.image_url) : '',
                 locationId: TreeDetails.tree_type === 'sample' ? TreeDetails.sloc_id : TreeDetails.parent_id,
-                imageId: TreeDetails.image_data.coordinateID,
+                imageId: TreeDetails.image_data?.coordinateID ?? '',
                 treeServerId: TreeDetails.sloc_id
             };
             return { pData: body, message: '', fixRequired: "NO", error: "" }

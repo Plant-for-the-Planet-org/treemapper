@@ -100,22 +100,38 @@ describe('ExternalService: what may be published', () => {
       },
     };
     const cache = { get: async () => null, set: async () => undefined };
-    return { service: new ExternalService({ db } as any, cache as any), conditions };
+    return { service: new ExternalService({ db } as any, cache as any), conditions, cache };
   };
 
   it('looks up projects that are not suspended or disabled, and answers 404 for the rest', async () => {
     const { service, conditions } = setup([]);
 
-    await expect(service.getProjectInterventions('proj_a')).rejects.toMatchObject({ status: 404 });
+    await expect(service.getOpenProjectInterventions('proj_a')).rejects.toMatchObject({ status: 404 });
     expect(conditions).toHaveLength(1);
     expect(conditions[0].sql).toMatch(/"project"\."status" not in \(/);
     expect(conditions[0].params).toEqual(expect.arrayContaining(['suspended', 'disabled']));
   });
 
+  it('does not open a project of another workspace, not even when a key already filled the cache', async () => {
+    const { service, cache } = setup([{ uid: 'proj_a', slug: 'private-projects', type: 'private' }]);
+    cache.get = async () => [{ id: 'int_1' }] as any;
+
+    await expect(service.getOpenProjectInterventions('proj_a')).rejects.toMatchObject({ status: 404 });
+    await expect(service.getProjectInterventions('proj_a')).resolves.toEqual([{ id: 'int_1' }]);
+  });
+
+  it('gives any project to a caller that was checked before, such as the project API', async () => {
+    const { service, conditions } = setup([]);
+
+    await expect(service.getProjectInterventions('proj_a')).resolves.toEqual([]);
+    expect(conditions).toHaveLength(1);
+    expect(conditions[0].sql).not.toContain('"project"."is_public"');
+  });
+
   it('leaves planned interventions out', async () => {
     const { service, conditions } = setup([{ uid: 'proj_a', slug: 'platform-projects', type: 'platform' }], []);
 
-    await expect(service.getProjectInterventions('proj_a')).resolves.toEqual([]);
+    await expect(service.getOpenProjectInterventions('proj_a')).resolves.toEqual([]);
     expect(conditions).toHaveLength(2);
     expect(conditions[1].sql).toContain(`"intervention"."status" IS DISTINCT FROM 'planning'`);
     expect(conditions[1].sql).toContain('"intervention"."review_status" is null');
@@ -140,6 +156,30 @@ describe('externalMetadata', () => {
     expect(externalMetadata(metadata)).toEqual({ app: { appVersion: '3.0.10' } });
     // The stored record itself must not change.
     expect(metadata.app.deviceLocation).toBeDefined();
+  });
+
+  it('drops names and contacts of people, wherever they were written', () => {
+    const metadata = {
+      beneficiary: 'A Person',
+      personName: 'A Person',
+      locationName: 'North field',
+      public: {
+        'name-lider': 'A Person',
+        'nombre-del-líder': 'A Person',
+        'planter-name-2': 'A Person',
+        'full-name': 'A Person',
+        'phone-number': '123',
+        'common-name': 'Oak',
+        'nombre-cientifico': 'Quercus',
+        'leader-tree': 'yes',
+        'number-of-people': 4,
+      },
+    };
+    expect(externalMetadata(metadata)).toEqual({
+      locationName: 'North field',
+      public: { 'common-name': 'Oak', 'nombre-cientifico': 'Quercus', 'leader-tree': 'yes', 'number-of-people': 4 },
+    });
+    expect(metadata.public['name-lider']).toBeDefined();
   });
 
   it('returns an empty object for missing or odd values', () => {

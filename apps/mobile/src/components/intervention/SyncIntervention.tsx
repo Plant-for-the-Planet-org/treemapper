@@ -22,7 +22,7 @@ import { getPostBody, getRemeasurementBody, NEEDS_FIX_FILTER, postDataConvertor,
 import { getMobileHealth, getPersonalProject, mobileInterventionImageUplaod, presingedUrl, recordPlannedIntervention, remeasuremenMobile, uploadAllIntervention } from 'src/api/api.fetch';
 import { updateLastSyncData, updateNewIntervention, updateRefetchProject } from 'src/store/slice/appStateSlice';
 import { useNetInfo } from "@react-native-community/netinfo";
-import { File } from 'expo-file-system';
+import { photoFileExists } from 'src/utils/helpers/fileSystemHelper';
 import { FIX_REQUIRED } from 'src/types/type/app.type';
 import i18next from 'src/locales/index';
 import { formatRelativeTimeCustom } from 'src/utils/helpers/appHelper/dataAndTimeHelper';
@@ -93,7 +93,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
     const realm = useRealm()
     const toast = useToast()
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
-    const { updateInterventionStatus, updateTreeStatus, updateTreeImageStatus, updateRemeasurementStatus, updateInterventionsWithEmptyProjectIdWithCount, markPlannedInterventionSynced, updateFixRequireIntervention } = useInterventionManagement()
+    const { updateInterventionStatus, updateTreeStatus, updateSingleTreeStatus, updateTreeImageStatus, updateRemeasurementStatus, updateInterventionsWithEmptyProjectIdWithCount, markPlannedInterventionSynced, updateFixRequireIntervention } = useInterventionManagement()
     const dispatch = useDispatch()
     const { addNewLog } = useLogManagement()
     const { isConnected } = useNetInfo();
@@ -365,14 +365,9 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
     // marking the record synced and losing the photo for good.
     const uploadOptionalPhoto = async (imageFile?: string): Promise<{ fileName?: string; failed: boolean }> => {
         if (!imageFile) return { failed: false }
-        try {
-            const uri = imageFile.startsWith('file://') ? imageFile : `file://${imageFile}`
-            if (!new File(uri).exists) {
-                addNewLog({ logType: 'DATA_SYNC', message: 'Photo missing on device, uploading record without it', logLevel: 'warn', statusCode: '' })
-                return { failed: false }
-            }
-        } catch (_) {
-            // Could not check; try the upload and let it decide.
+        if (!photoFileExists(imageFile)) {
+            addNewLog({ logType: 'DATA_SYNC', message: 'Photo missing on device, uploading record without it', logLevel: 'warn', statusCode: '' })
+            return { failed: false }
         }
         try {
             const presignedResponse = await presingedUrl({ fileName: `${Date.now()}.jpg`, fileType: 'image/jpg', folder: 'tree' })
@@ -453,10 +448,8 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             if (!converted?.pData) return handleUnconvertedBody(el, converted)
             const { responseData, responseError, status } = await uploadAllIntervention(converted.pData);
             if (!responseError && responseData && responseData.treeId && responseData.parentId) {
-                const result = await updateInterventionStatus(el.p1Id, responseData.parentHid, responseData.parentId, el.nextStatus);
-                if (!result) return localWriteFailed(el)
-                const treeSaved = await updateTreeStatus(el.p2Id, responseData.treeHid, responseData.treeId, el.nextStatus, responseData.parentId, responseData.coordinates);
-                if (!treeSaved) return localWriteFailed(el)
+                const saved = await updateSingleTreeStatus(el.p1Id, el.p2Id, responseData, el.nextStatus);
+                if (!saved) return localWriteFailed(el)
                 return 'success'
             }
             if (isRejectedByServer(status)) {
@@ -585,6 +578,16 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             const converted = await getPostBody(el) as any;
             if (!converted?.pData) return handleUnconvertedBody(el, converted)
             const pData = converted.pData;
+            // The tree itself is on the server already. Without a photo to send, or with
+            // one whose file is gone, there is nothing left to wait for.
+            if (!photoFileExists(pData.imageFile)) {
+                if (pData.imageFile) {
+                    addNewLog({ logType: 'DATA_SYNC', message: `Photo missing on device, tree kept without it (${el.p2Id})`, logLevel: 'warn', statusCode: '' })
+                }
+                const saved = await updateTreeImageStatus(el.p2Id, el.p1Id, null);
+                if (!saved) return localWriteFailed(el)
+                return 'success'
+            }
             const presignedResponse = await presingedUrl({
                 fileName: `${Date.now()}.jpg`,
                 fileType: 'image/jpg',

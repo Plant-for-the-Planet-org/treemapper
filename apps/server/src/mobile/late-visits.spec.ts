@@ -34,7 +34,7 @@ const setup = (status: TreeStatus, history: Row[] = []) => {
   const drizzle = { db } as any;
   const plots = new MonitoringPlotsService(drizzle, {} as any);
   const mobile = new MobileService(
-    drizzle, {} as any, {} as any, {} as any, { assertCanWriteRecord: async () => undefined } as any,
+    drizzle, {} as any, {} as any, { assertCanWriteRecord: async () => undefined } as any,
   );
   return {
     saved,

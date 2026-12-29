@@ -97,38 +97,6 @@ export class EmailService {
     });
   }
 
-  /**
-   * Send notification when an invite is accepted
-   */
-  async sendMigrationRequestEmail({
-    memberName,
-    memberEmail,
-    memberId,
-    memberType,
-    token
-  }: {
-    memberType: string | null;
-    memberId: string;
-    memberName: string;
-    memberEmail: string;
-    token: string
-  }): Promise<boolean> {
-    return this.sendTemplateEmail({
-      to: this.adminEmail,
-      subject: `Migration request for TreeMapper:${memberName}`,
-      templateName: 'migrationRequest',
-      context: {
-        requestedBy: memberName,
-        requesterEmail: memberEmail,
-        memberId,
-        userType: memberType,
-        requestTime: new Date(),
-        token: ''
-      },
-    });
-  }
-
-
   async sendRequestEmail({
     inviterEmail,
     inviterName,
@@ -244,7 +212,7 @@ export class EmailService {
     to,
     subject,
     context,
-    templateName = 'migrationRequest'
+    templateName,
   }: {
     to: string;
     subject: string;

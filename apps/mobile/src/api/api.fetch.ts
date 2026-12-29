@@ -130,8 +130,10 @@ export const createNewSite = async (projectId: string, params: any) => {
 };
 
 
-export const getMobileInterventions = async (page: string) => {
-  const uri = `${getUrlMobileApi.getMobileInterventions}?limit=6&page=${page}`;
+// With a project, only the records of that one. An older server ignores it.
+export const getMobileInterventions = async (page: string, projectId?: string) => {
+  const project = projectId ? `&project=${encodeURIComponent(projectId)}` : '';
+  const uri = `${getUrlMobileApi.getMobileInterventions}?limit=6&page=${page}${project}`;
   const result = await fetchGetCall(uri, true);
   return result;
 };

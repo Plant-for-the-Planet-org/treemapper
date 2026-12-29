@@ -23,15 +23,38 @@ const MULTI_TREE_TYPES = ['multi-tree-registration', 'enrichment-planting'];
 // Cache-Control). Change the two together.
 const EXTERNAL_INTERVENTIONS_TTL_MS = 10 * 60 * 1000;
 
+// Keys that hold a person's name or contact, compared in lower case and without
+// spaces, dashes, digits or accents, so `personName`, `person-name` and
+// `name-lider` all match. A role word needs a name word next to it: a tree has a
+// "leader" too.
+const ROLE = '(lider|leader|person|planter|farmer|owner|volunteer)';
+const NAME = '(name|nombre|nome|nom)';
+const PERSON_KEY = new RegExp(
+  `beneficiar|contact|email|phone|telefon|whatsapp|(first|last|full|sur)name|apellido|sobrenome|${NAME}complet|${NAME}(of|de|del|do|da|du)?(the|la|el)?${ROLE}|${ROLE}(s|full)?${NAME}`,
+);
+
+const withoutPeople = (group: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(group).filter(
+      ([key]) => !PERSON_KEY.test(key.normalize('NFD').toLowerCase().replace(/[^a-z]/g, '')),
+    ),
+  );
+
 // Intervention metadata is { public, private, app, ... }. The private part
 // holds what field teams typed for their own eyes (form answers, which have
 // included names, emails and phone numbers), so it never leaves through this
 // open endpoint. Neither does `app.deviceLocation`, the position of the phone
-// that made the record. Everything else is passed through as before, because
-// pp.eco reads the payload as-is.
+// that made the record, nor anything that names or reaches a person
+// (withoutPeople): bulk uploads wrote names next to `public`, and a form answer
+// can be marked public by mistake. Everything else is passed through as before,
+// because pp.eco reads the payload as-is.
 export function externalMetadata(metadata: unknown): Record<string, unknown> {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return {};
-  const { private: _private, ...rest } = metadata as Record<string, unknown>;
+  const { private: _private, ...others } = metadata as Record<string, unknown>;
+  const rest = withoutPeople(others);
+  if (rest.public && typeof rest.public === 'object' && !Array.isArray(rest.public)) {
+    rest.public = withoutPeople(rest.public as Record<string, unknown>);
+  }
   if (rest.app && typeof rest.app === 'object' && !Array.isArray(rest.app)) {
     const { deviceLocation: _deviceLocation, ...app } = rest.app as Record<string, unknown>;
     rest.app = app;
@@ -54,6 +77,20 @@ export class ExternalService {
   // the 512 MB dyno past its memory limit. Callers now share one build.
   private readonly inFlight = new Map<string, Promise<any[]>>();
 
+  /**
+   * For the open feed, which anyone may call without a key: only projects that
+   * are meant to be seen. The check runs on every request, before the cache is
+   * read, because the cache also holds projects that were asked for with a key.
+   */
+  async getOpenProjectInterventions(projectUid: string): Promise<any[]> {
+    await this.assertOpenProject(projectUid);
+    return this.getProjectInterventions(projectUid);
+  }
+
+  /**
+   * The interventions of any project, public or not. The caller must have checked
+   * that the reader may see it, as ApiKeyGuard does for the project API.
+   */
   async getProjectInterventions(projectUid: string): Promise<any[]> {
     const cacheKey = `external:interventions:${projectUid}`;
     const cached = await this.cacheService.get<any[]>(cacheKey);
@@ -69,7 +106,7 @@ export class ExternalService {
     return build;
   }
 
-  private async buildProjectInterventions(projectUid: string, cacheKey: string): Promise<any[]> {
+  private async assertOpenProject(projectUid: string): Promise<void> {
     // Only projects that are meant to be seen: public, not suspended or
     // disabled, and in the platform workspace. Anything else answers exactly like a
     // missing project, so the endpoint cannot be used to tell a private project
@@ -88,12 +125,12 @@ export class ExternalService {
       )
       .limit(1);
 
-    const isPlatform =
-      isPlatformWorkspace(projectRow[0]);
-    if (!isPlatform) {
+    if (!isPlatformWorkspace(projectRow[0])) {
       throw new NotFoundException('Project not found');
     }
+  }
 
+  private async buildProjectInterventions(projectUid: string, cacheKey: string): Promise<any[]> {
     // Query 1: All interventions with their first species/tree row (for single-tree fields)
     const rows = await this.drizzleService.db
       .select({

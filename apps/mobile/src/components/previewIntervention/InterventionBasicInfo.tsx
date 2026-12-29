@@ -1,4 +1,4 @@
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { Modal, Platform, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import React, { useState } from 'react'
 import { Colors, Typography } from 'src/utils/constants'
 import { convertDateToTimestamp, timestampToBasicDate } from 'src/utils/helpers/appHelper/dataAndTimeHelper'
@@ -8,7 +8,7 @@ import { convertArea } from '@turf/helpers'
 import { makeInterventionGeoJson } from 'src/utils/helpers/interventionFormHelper'
 import i18next from 'src/locales/index'
 import useInterventionManagement from 'src/hooks/realm/useInterventionManagement'
-import DateTimePicker from '@react-native-community/datetimepicker'
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import PenIcon from 'assets/images/svg/PenIcon.svg'
 import { useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
@@ -103,8 +103,35 @@ const InterventionBasicInfo = (props: Props) => {
     if (status === 'SYNCED') {
       return
     }
-    setTempDate(new Date(isStart ? intervention_date : (intervention_end_date || intervention_date)))
+    const current = new Date(isStart ? intervention_date : (intervention_end_date || intervention_date))
+    if (Platform.OS === 'android') {
+      // Android shows its own window with OK and Cancel. It is opened here, once:
+      // as a component it opens again on every render of this screen.
+      DateTimePickerAndroid.open({
+        value: current,
+        maximumDate: new Date(),
+        minimumDate: earliestDate(isStart),
+        display: 'spinner',
+        onChange: (event, date) => {
+          if (event.type === 'set' && date) {
+            saveDate(date, isStart)
+          }
+        },
+      })
+      return
+    }
+    setTempDate(current)
     setDateType(isStart ? "start" : 'end')
+  }
+
+  // An intervention cannot end before it started.
+  const earliestDate = (isStart: boolean) => isStart ? new Date(2006, 0, 1) : new Date(intervention_date)
+
+  const saveDate = async (date: Date, isStart: boolean) => {
+    if (convertDateToTimestamp(date) === convertDateToTimestamp(new Date("1970-01-01T00:00:00.000Z"))) {
+      return
+    }
+    await updateInterventionDate(intervention_id, convertDateToTimestamp(date), isStart)
   }
 
   // Spinner only updates the pending value; nothing is saved until "Save" is pressed.
@@ -121,14 +148,12 @@ const InterventionBasicInfo = (props: Props) => {
   }
 
   const onDateSave = async () => {
-    if (!tempDate || convertDateToTimestamp(tempDate) === convertDateToTimestamp(new Date("1970-01-01T00:00:00.000Z"))) {
-      closeDatePicker()
-      return
-    }
-    const type = dateType
+    const isStart = dateType === 'start'
     const selected = tempDate
     closeDatePicker()
-    await updateInterventionDate(intervention_id, convertDateToTimestamp(selected), type === 'start')
+    if (selected) {
+      await saveDate(selected, isStart)
+    }
   }
 
   const handleSpeciesUpdate = () => {
@@ -168,7 +193,7 @@ const InterventionBasicInfo = (props: Props) => {
           {dateType !== '' && (
             <DateTimePicker
               maximumDate={new Date()}
-              minimumDate={new Date(dateType !== 'start' ? intervention_date : new Date(2006, 0, 1))}
+              minimumDate={earliestDate(dateType === 'start')}
               is24Hour={true}
               value={tempDate ?? new Date()}
               onChange={onDateChange}

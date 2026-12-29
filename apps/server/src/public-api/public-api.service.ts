@@ -67,6 +67,8 @@ export class PublicApiService {
       .where(and(eq(site.projectId, projectId), isNull(site.deletedAt)));
   }
 
+  // Any project with a key, public or not: ApiKeyGuard has already checked the key
+  // and that the project is not deleted, suspended or disabled.
   async getInterventions(projectUid: string) {
     return this.externalService.getProjectInterventions(projectUid);
   }

@@ -30,7 +30,7 @@ export class ExternalController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<SuccessResponse<any[]> | ErrorResponse> {
     try {
-      const data = await this.externalService.getProjectInterventions(projectUid);
+      const data = await this.externalService.getOpenProjectInterventions(projectUid);
       // 5 minutes on top of the service's 10-minute cache keeps consumers
       // within the agreed 15 minutes. Lets browsers reuse the response, and
       // lets Cloudflare serve it if a cache rule covers this path, so repeat

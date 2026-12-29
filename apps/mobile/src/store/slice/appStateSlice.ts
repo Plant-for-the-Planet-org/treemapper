@@ -2,6 +2,7 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 import { IScientificSpecies } from 'src/types/interface/app.interface'
 import { AnalyticsConsent, AppInitialState } from 'src/types/interface/slice.interface'
 import { AppMode } from 'src/types/type/app.type'
+import { ProjectToFetch } from 'src/utils/helpers/interventionHelper/recordDownload'
 import { defaultRatingState, localDayKey } from 'src/utils/helpers/appHelper/appRating'
 
 const initialState: AppInitialState = {
@@ -88,6 +89,19 @@ const appStateSlice = createSlice({
     updateKnownProjectIds(state, action: PayloadAction<string[]>) {
       state.knownProjectIds = action.payload
     },
+    updateProjectsToFetch(state, action: PayloadAction<ProjectToFetch[]>) {
+      state.projectsToFetch = action.payload
+    },
+    // Its next page, or null once all its records are here.
+    updateProjectProgress(state, action: PayloadAction<{ id: string; next: number | null }>) {
+      const { id, next } = action.payload
+      state.projectsToFetch = (state.projectsToFetch ?? [])
+        .filter((project) => project.id !== id || next !== null)
+        .map((project) => (project.id === id ? { id, page: next ?? project.page } : project))
+    },
+    updateUnfinishedScan(state, action: PayloadAction<string[]>) {
+      state.unfinishedScan = action.payload
+    },
     setUpdateAppCount(state) {
       if (state.updateAppCount > 0) {
         state.updateAppCount -= 1
@@ -151,6 +165,6 @@ const appStateSlice = createSlice({
   },
 })
 
-export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateKnownProjectIds, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride, setShowSiteGrid } = appStateSlice.actions
+export const { clearImageSize, updateImageSize, setUpdateAppCount, updateDataMigrated, updateSpeciesDownloaded, updateUserLogin, updateUserToken, updateSpeciesSyncStatus, updateServerIntervention, updateLastServerIntervention, logoutAppUser, updateUserSpeciesadded, updateNewIntervention, updateLastSyncData, updateRefetchProject, updateKnownProjectIds, updateProjectsToFetch, updateProjectProgress, updateUnfinishedScan, updateUserPojectSpecies, markTourSeen, setAnalyticsConsent, registerRatingEvent, markRatingActiveDay, markRatingAsked, setAppModeOverride, setShowSiteGrid } = appStateSlice.actions
 
 export default appStateSlice.reducer

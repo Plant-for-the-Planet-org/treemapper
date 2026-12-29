@@ -14,6 +14,7 @@ import { eq, and, ilike, or, desc, sql, is, isNotNull, isNull, asc, inArray } fr
 import { ProjectGuardResponse } from 'src/projects/projects.service';
 import { generateUid } from 'src/util/uidGenerator';
 import { AuditService } from 'src/audit/audit.service';
+import { ownTreesOf } from '../../database/species-trees';
 
 
 export interface KnownSpeciesResponse {
@@ -573,7 +574,7 @@ export class ProjectSpeciesService {
           })
           .where(
             and(
-              eq(tree.interventionSpeciesId, canonicalId),
+              ownTreesOf([canonicalId]),
               isNull(tree.deletedAt),
             ),
           )
@@ -597,7 +598,7 @@ export class ProjectSpeciesService {
               })
               .where(
                 and(
-                  eq(tree.interventionSpeciesId, sourceId),
+                  ownTreesOf([sourceId]),
                   isNull(tree.deletedAt),
                 ),
               )
@@ -610,7 +611,7 @@ export class ProjectSpeciesService {
               .set({ interventionSpeciesId: canonicalId, updatedAt: now })
               .where(
                 and(
-                  eq(tree.interventionSpeciesId, sourceId),
+                  ownTreesOf([sourceId]),
                   isNotNull(tree.deletedAt),
                 ),
               )

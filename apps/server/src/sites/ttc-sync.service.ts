@@ -9,8 +9,8 @@ import { firstValueFrom } from 'rxjs';
  * write happens as the same user. Both apps share the same Auth0 tenant, so no
  * extra credentials are needed.
  *
- * The base host is `OLD_BACKEND_URL` (same env var the migration flow uses,
- * e.g. https://app-staging.plant-for-the-planet.org). The site routes live
+ * The base host is `OLD_BACKEND_URL` (e.g.
+ * https://app-staging.plant-for-the-planet.org). The site routes live
  * under `/app/projects/{projectUid}/sites`.
  */
 
@@ -49,7 +49,7 @@ export class TtcSyncService {
   /**
    * Headers for an on-behalf write: NO Authorization. TTC identifies the acting
    * profile from `X-Profile-ID` (the member's email) and authorises the request
-   * with the shared `X-TOKEN-API` key. Mirrors the migrate flow's auth.
+   * with the shared `X-TOKEN-API` key.
    *
    * Never log the returned object, in whole or in part: it carries a
    * credential and a member's email address, and this runs on every sync.

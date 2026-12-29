@@ -13,6 +13,7 @@ import { TtcSyncService } from './ttc-sync.service';
 import {
   SITE_GRID_DEFAULT_CELL_SIZE,
   SITE_GRID_MAX_CELLS,
+  withoutGrid,
   SITE_GRID_VERSION,
   SiteGridConfig,
   buildMask,
@@ -210,7 +211,7 @@ export class SiteService {
             location: locationValue,
             originalGeometry: createSiteDto.location,
             status: createSiteDto.status || 'barren',
-            metadata: createSiteDto.metadata,
+            metadata: withoutGrid(createSiteDto.metadata),
             ...(siteRequiresApproval(projectData) && {
               reviewStatus: 'pending' as const,
             }),

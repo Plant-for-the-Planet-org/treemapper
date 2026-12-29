@@ -5,7 +5,7 @@ import Modal from 'react-native-modal'
 import CustomTextInput from '../common/CustomTextInput'
 import CustomButton from '../common/CustomButton'
 import { scaleSize } from 'src/utils/constants/mixins'
-import { validateNumber } from 'src/utils/helpers/formHelper/validationHelper'
+import { decimalText, validateNumber } from 'src/utils/helpers/formHelper/validationHelper'
 import { useToast } from 'react-native-toast-notifications'
 import { PLOT_SHAPE } from 'src/types/type/app.type'
 import i18next from 'src/locales/index'
@@ -52,7 +52,7 @@ const NewDimensionModal = (props: Props) => {
             }
         } else {
             const validRadius = validateNumber(dimensionRadius, 'Radius', 'Radius')
-            if (!validRadius) {
+            if (validRadius.hasError) {
                 toast.show(validRadius.errorMessage)
                 return
             }
@@ -73,18 +73,18 @@ const NewDimensionModal = (props: Props) => {
                 {shape === "RECTANGULAR" ? <>
                     <CustomTextInput
                         label={i18next.t('local.height')}
-                        onChangeHandler={setDimensionHeight}
+                        onChangeHandler={text => setDimensionHeight(decimalText(text))}
                         value={dimensionHeight}
                     />
                     <CustomTextInput
                         label={i18next.t('local.width')}
-                        onChangeHandler={setDimensionWidth}
+                        onChangeHandler={text => setDimensionWidth(decimalText(text))}
                         value={dimensionWidth}
                     />
                 </> :
                     <CustomTextInput
                         label={"Radius"}
-                        onChangeHandler={setDimensionRadius}
+                        onChangeHandler={text => setDimensionRadius(decimalText(text))}
                         value={dimensionRadius}
                     />}
                 <CustomButton

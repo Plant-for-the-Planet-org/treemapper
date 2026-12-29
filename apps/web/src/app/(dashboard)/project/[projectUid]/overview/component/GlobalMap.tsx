@@ -43,6 +43,7 @@ import {
 import * as turf from '@turf/turf';
 import { cn } from '@/lib/utils';
 import SiteGridLayer from '@/components/map/SiteGridLayer';
+import { PortalContainerProvider } from '@/components/ui/portal-container';
 import { cellBounds, findCell, parseCellLabel, parseSiteGrid, type SiteWithGrid } from '@/lib/siteGrid';
 import type {
     MapIntervention,
@@ -154,6 +155,11 @@ const INTERACTIVE_LAYER_IDS = [
     'trees-points-circle',
     LANDMARK_SHAPES_FILL_LAYER,
 ];
+
+// What the pointer is on. A landmark area is drawn above the records and trees
+// inside it, so it only counts where there is nothing else.
+const topFeature = (features?: any[]) =>
+    features?.find(f => f.layer?.id !== LANDMARK_SHAPES_FILL_LAYER) ?? features?.[0];
 
 // A click this close (in screen pixels) to the first corner closes the area.
 const CLOSE_AREA_PX = 12;
@@ -1757,7 +1763,8 @@ const ProjectMap: React.FC<{
     // Full screen covers the whole map view (list + map + detail pane), not
     // only the map, so the list and details stay usable.
     const fullscreenRef = useRef<HTMLDivElement>(null);
-    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [fullscreenElement, setFullscreenElement] = useState<HTMLElement | null>(null);
+    const isFullscreen = fullscreenElement !== null;
     const [mapState, setMapState] = useState<MapState>({
         selectedInterventionId: null,
         selectedTreeId: null,
@@ -2319,7 +2326,7 @@ const ProjectMap: React.FC<{
             startPlacing(null);
             return;
         }
-        const feature = event.features?.[0];
+        const feature = topFeature(event.features);
         if (!feature) return;
         const layerId = feature.layer?.id;
         // Area landmark click: open its card.
@@ -2359,7 +2366,7 @@ const ProjectMap: React.FC<{
         }
         try {
             const map = mapRef.current;
-            const feature = event.features?.[0];
+            const feature = topFeature(event.features);
             const prev = hoveredFeatureRef.current;
             if (feature && (feature.properties?.id ?? feature.id) != null) {
                 const id = feature.properties?.id ?? feature.id;
@@ -2629,7 +2636,8 @@ const ProjectMap: React.FC<{
     // Full screen for the map card.
     useEffect(() => {
         const onChange = () => {
-            setIsFullscreen(document.fullscreenElement === fullscreenRef.current);
+            const own = fullscreenRef.current;
+            setFullscreenElement(own && document.fullscreenElement === own ? own : null);
             setTimeout(() => { try { mapRef.current?.resize(); } catch { /* ignore */ } }, 50);
         };
         document.addEventListener('fullscreenchange', onChange);
@@ -2674,6 +2682,7 @@ const ProjectMap: React.FC<{
         // 4-column grid mirroring the stat-card grid above, so the left list and
         // right detail card line up exactly with the stat cards. Left = 1 col,
         // map = 2 or 3 cols, right detail = 1 col when open.
+        <PortalContainerProvider value={fullscreenElement}>
         <div
             ref={fullscreenRef}
             className={cn('w-full h-full grid grid-cols-4 grid-rows-1 gap-3', isFullscreen && 'bg-background p-3')}
@@ -3114,6 +3123,7 @@ const ProjectMap: React.FC<{
                 }}
             />
         </div>
+        </PortalContainerProvider>
     );
 };
 

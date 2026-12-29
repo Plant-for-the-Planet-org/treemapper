@@ -11,7 +11,7 @@ import { getType } from '@turf/invariant';
 import { DrizzleService } from '../database/drizzle.service';
 import { AuditService } from '../audit/audit.service';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
-import { isTemporaryDbError, toSyncException } from '../common/utils/db-error';
+import { isRecordFault, toSyncException } from '../common/utils/db-error';
 import { TreeStatus, latestVisit, lockTreeHistory, newestValues, visitDate } from '../common/utils/tree-visits';
 import { generateUid } from 'src/util/uidGenerator';
 import { generateParentHID } from 'src/util/hidGenerator';
@@ -619,7 +619,7 @@ export class MonitoringPlotsService {
         this.logger.error(`Failed to remeasure tree ${p.treeUid}: ${error?.message}`, error?.stack);
         // "Not found" makes the app say the tree is gone from the server. Trees
         // already saved in this loop are skipped when the whole upload repeats.
-        if (isTemporaryDbError(error)) throw toSyncException(error, 'Failed to save the measurements');
+        if (!isRecordFault(error)) throw toSyncException(error, 'Failed to save the measurements');
         results.push({ treeUid: p.treeUid, inserted: 0, skipped: 0, found: false });
       }
     }

@@ -15,7 +15,7 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // Resolve the project identifier from the request. Route params take priority,
 // then the body, then the query. This lets routes that carry the project id in
-// the body (e.g. POST /mobile/site) pass the guard without a :id path param.
+// the body pass the guard without a :id path param.
 function resolveProjectUid(...sources: Array<Record<string, any> | undefined>): string | undefined {
   for (const source of sources) {
     if (!source) continue;

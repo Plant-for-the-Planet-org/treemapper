@@ -3,7 +3,7 @@ import { AppState } from 'react-native'
 import { pruneActivityLogs } from 'src/db/activityLogCleanup'
 import { appRealm } from 'src/db/RealmProvider'
 import { resumePatrolTrackingOnForeground } from 'src/patrol/patrolTracking'
-import { requeueForgottenVisits } from 'src/utils/helpers/interventionHelper/storedRecord'
+import { repairHalfUploadedTrees, requeueForgottenVisits } from 'src/utils/helpers/interventionHelper/storedRecord'
 import { initializePushNotifications } from 'src/utils/pushNotifications'
 
 interface StartupTask {
@@ -30,6 +30,7 @@ const useAppStartup = (): UseAppStartupResult => {
         // First, because the next task can wait for an answer from the user.
         name: 'ForgottenVisits',
         execute: async () => {
+          repairHalfUploadedTrees(appRealm)
           requeueForgottenVisits(appRealm)
         },
       },

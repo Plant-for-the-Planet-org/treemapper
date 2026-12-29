@@ -16,7 +16,6 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { MobileModule } from './mobile/mobile.module';
 import { NotificationModule } from './notification/notification.module';
 import { AuditModule } from './audit/audit.module';
-import { MigrationModule } from './migrate/migrate.module.ts';
 import { ContactSupportModule } from './contact-support/contact-support.module';
 import { ApprovalBoardModule } from './approval-board/approval-board.module';
 import { ExternalModule } from './external/external.module';
@@ -51,7 +50,6 @@ import { RemeasurementModule } from './remeasurement/remeasurement.module';
     MobileModule,
     NotificationModule,
     AuditModule,
-    MigrationModule,
     ContactSupportModule,
     ApprovalBoardModule,
     ExternalModule,

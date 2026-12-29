@@ -1,27 +1,26 @@
 import { SiteGridConfig, parseSiteGrid } from '../sites/site-grid';
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 // import { sites, projects, users, projectMembers, scientificSpecies, interventions, trees, images, projectSpecies } from '../database/schema'; // Adjust import path as needed
 import { generateUid } from 'src/util/uidGenerator';
 import { DrizzleService } from '../database/drizzle.service';
 import { ProjectGuardResponse } from 'src/projects/projects.service';
 import { generateParentHID } from 'src/util/hidGenerator';
 import { CaptureStatus } from 'src/interventions/interventions.service';
-import { project, projectMember, workspace, site, scientificSpecies, intervention, tree, interventionSpecies, user, auditLog, workspaceMember, projectSpecies, notifications, migrationRequest, treeRecord, image, feedback } from 'src/database/schema';
+import { project, projectMember, workspace, site, scientificSpecies, intervention, tree, interventionSpecies, user, auditLog, workspaceMember, projectSpecies, treeRecord, image, feedback } from 'src/database/schema';
 import { CreateFeedbackDto } from './dto/feedback.dto';
 import { RecordPlannedInterventionDto } from './dto/record-planned-intervention.dto';
 import { clientTreeUid } from './client-tree-uid';
 import { effectiveExtraPermissions } from '../projects/extra-permissions.util';
-import { isTemporaryDbError, toSyncException } from '../common/utils/db-error';
+import { toSyncException } from '../common/utils/db-error';
 import { cappedAtNow, latestVisit, lockTreeHistory, newestValues, visitDate } from '../common/utils/tree-visits';
 import { to2DGeoJSON } from '../common/utils/geojson-2d';
 import { readTreeLocationAccuracy } from './location-accuracy';
-import { interventionRequiresApproval, siteRequiresApproval } from '../approval-board/approval.util';
+import { interventionRequiresApproval } from '../approval-board/approval.util';
 import { assertSiteAccess } from '../common/site-access';
 import { booleanValid } from '@turf/boolean-valid';
 import { getType } from '@turf/invariant';
 import { ExtendedUser, User } from 'src/users/entities/user.entity';
-import { MigrationService } from 'src/migrate/migrate.service';
 import { WorkspaceService } from 'src/workspace/workspace.service';
 import { boolean } from 'drizzle-orm/gel-core';
 import { async, skip } from 'rxjs';
@@ -67,6 +66,10 @@ export interface RemeasurementDto {
   imageFilename?: string; // Filename of uploaded image for tree record
   clientId?: string; // The phone's own id of this visit (not sent up to app 3.0.9)
 }
+
+// Centimetres, the same limit as in the app (diameterMaxCm). A lower one here would
+// park a visit on the phone that the app had accepted.
+const MAX_TREE_WIDTH_CM = 10_000;
 
 // An earlier try saved this visit, but its answer never reached the phone.
 const VISIT_ALREADY_SAVED = { success: true, message: 'This visit is already saved' };
@@ -217,26 +220,6 @@ interface FavoriteProjectSpeciesResponse {
   updatedAt: Date;
 }
 
-interface CreateSiteRequest {
-  name: string;
-  projectId: number;
-  geometry: {
-    type: 'Polygon';
-    coordinates: number[][][]; // GeoJSON Polygon coordinates
-  };
-  siteType?: string; // Maps to 'status' field in schema
-  userId: number; // The user creating the site
-  description?: string;
-  area?: number; // Optional, can be calculated from geometry
-}
-
-interface CreateSiteResponse {
-  site: {
-    id: any
-  }
-}
-
-
 interface CreateProjectRequest {
   name: string;
   workspaceType: string;
@@ -320,7 +303,6 @@ export class MobileService {
 
   constructor(
     private drizzleService: DrizzleService,
-    private migrateService: MigrationService,
     private emailService: EmailService,
     private userCacheService: UserCacheService,
     private authzService: AuthzService,
@@ -529,7 +511,7 @@ export class MobileService {
 
   async updateInterventionImage(imageData: any, userData: User): Promise<boolean> {
     try {
-      const treeResult = await this.drizzleService.db
+      const treeWhere = (condition: SQL | undefined) => this.drizzleService.db
         .select({
           id: tree.id,
           interventionId: tree.interventionId,
@@ -538,8 +520,18 @@ export class MobileService {
         })
         .from(tree)
         .innerJoin(intervention, eq(tree.interventionId, intervention.id))
-        .where(eq(tree.uid, imageData.treeUid))
+        .where(condition)
         .limit(1);
+
+      let treeResult = await treeWhere(eq(tree.uid, imageData.treeUid));
+      if (treeResult.length === 0) {
+        // As with visits, the app may know a single tree only by the id of its record.
+        treeResult = await treeWhere(and(
+          eq(intervention.uid, imageData.treeUid),
+          eq(tree.treeType, 'single'),
+          isNull(tree.deletedAt),
+        ));
+      }
 
       if (treeResult.length === 0) {
         throw new NotFoundException('Tree not found');
@@ -566,13 +558,8 @@ export class MobileService {
         return true;
       });
     } catch (error) {
-      if (error instanceof ForbiddenException || error instanceof NotFoundException || error instanceof BadRequestException) {
-        throw error;
-      }
       // The photo is already in storage. Answering "done" here would lose it.
-      if (isTemporaryDbError(error)) throw toSyncException(error, 'Failed to attach the photo');
-      console.log(error)
-      return false;
+      throw toSyncException(error, 'Failed to attach the photo');
     }
   }
 
@@ -1571,279 +1558,6 @@ export class MobileService {
   }
 
 
-  async createNewSite(createSiteData: CreateSiteRequest, userId: number): Promise<CreateSiteResponse> {
-    const { name, projectId, geometry, siteType, description, area } = createSiteData;
-
-    try {
-      // Start a transaction
-      return await this.drizzleService.db.transaction(async (tx) => {
-
-        // 1. Verify project exists and is active
-        const projectRecord = await tx
-          .select({
-            project: project,
-            workspace: workspace,
-          })
-          .from(project)
-          .leftJoin(workspace, eq(project.workspaceId, workspace.id))
-          .where(
-            and(
-              eq(project.id, projectId),
-              eq(project.isActive, true),
-              isNull(project.deletedAt)
-            )
-          )
-          .limit(1);
-
-        if (projectRecord.length === 0) {
-          throw new Error('Project not found or inactive');
-        }
-
-        const { project: projectData, workspace: workspaceData } = projectRecord[0];
-
-        // 2. Verify user exists and is active
-        const userRecord = await tx
-          .select()
-          .from(user)
-          .where(
-            and(
-              eq(user.id, userId),
-              eq(user.isActive, true),
-              isNull(user.deletedAt)
-            )
-          )
-          .limit(1);
-
-        if (userRecord.length === 0) {
-          throw new Error('User not found or inactive');
-        }
-
-        // 3. Verify user has permission to create sites in this project
-        const memberRecord = await tx
-          .select()
-          .from(projectMember)
-          .where(
-            and(
-              eq(projectMember.projectId, projectId),
-              eq(projectMember.userId, userId),
-              isNull(projectMember.deletedAt)
-            )
-          )
-          .limit(1);
-
-        if (memberRecord.length === 0) {
-          throw new Error('User is not a member of this project');
-        }
-
-        const member = memberRecord[0];
-
-        // Check if user has permission to create sites (exclude observers)
-        if (member.projectRole === 'observer') {
-          throw new Error('Observers cannot create sites');
-        }
-
-        // 4. Validate geometry
-        if (!this.isValidPolygon(geometry)) {
-          throw new Error('Invalid polygon geometry provided');
-        }
-
-        // 5. Calculate area if not provided (optional - you might want to do this in PostGIS)
-        const calculatedArea = area || this.calculatePolygonArea(geometry);
-
-        // 6. Validate site type/status
-        const validStatuses = ['planted', 'planting', 'barren', 'reforestation', 'planning'];
-        const siteStatus = siteType || 'planning';
-
-        if (!validStatuses.includes(siteStatus)) {
-          throw new Error(`Invalid site status. Must be one of: ${validStatuses.join(', ')}`);
-        }
-
-        // 7. Create the site
-        const [createdSite] = await tx
-          .insert(site)
-          .values({
-            uid: generateUid('site'),
-            projectId: projectId,
-            name: name.trim(),
-            description: description?.trim() || null,
-            location: geometry, // Drizzle will handle the PostGIS conversion
-            area: calculatedArea,
-            status: siteStatus as any, // Cast to enum type
-            createdById: userId,
-            migratedSite: false,
-            flag: false,
-            originalGeometry: geometry, // Store original for reference
-            createdAt: new Date(),
-            updatedAt: new Date(),
-            ...(siteRequiresApproval(projectData) && {
-              reviewStatus: 'pending',
-            }),
-          })
-          .returning();
-
-        // 8. Log the audit trail
-        await tx.insert(auditLog).values({
-          uid: generateUid('log'),
-          action: 'create',
-          entityType: 'site',
-          entityId: createdSite.id,
-          entityUid: createdSite.uid,
-          userId: userId,
-          workspaceId: workspaceData?.id || null,
-          projectId: projectId,
-          newValues: {
-            name: createdSite.name,
-            status: createdSite.status,
-            area: createdSite.area,
-            projectId: createdSite.projectId,
-          },
-          source: 'web',
-          occurredAt: new Date(),
-        });
-
-        // 9. Update project's expected tree count if this is a planting site (optional)
-        if (siteStatus === 'planting' || siteStatus === 'planted') {
-          // You might want to add logic here to update project statistics
-        }
-
-        // 10. Create notification for project members (optional)
-        // await this.createSiteCreationNotification(tx, createdSite, projectData, userRecord[0]);
-
-        return {
-          site: createdSite,
-        };
-      });
-
-    } catch (error) {
-      console.error('Error creating site:', error);
-
-      // Re-throw validation errors as-is
-      if (error.message.includes('not found') ||
-        error.message.includes('Invalid') ||
-        error.message.includes('cannot create') ||
-        error.message.includes('not a member')) {
-        throw error;
-      }
-
-      // Handle database constraint violations
-      // drizzle-orm >=0.44 wraps driver errors in DrizzleQueryError; the
-      // original pg error (with .code) may be under .cause -- check both.
-      const pgErrorCode = error?.cause?.code ?? error?.code;
-      if (pgErrorCode === '23505') { // PostgreSQL unique violation
-        throw new Error('Site with this name already exists in the project');
-      }
-
-      if (pgErrorCode === '23514') { // PostgreSQL check constraint violation
-        throw new Error('Site data violates database constraints');
-      }
-
-      throw new Error('Failed to create site');
-    }
-  }
-
-  private isValidPolygon(geometry: any): boolean {
-    try {
-      // Basic validation for GeoJSON Polygon
-      if (!geometry || geometry.type !== 'Polygon') {
-        return false;
-      }
-
-      if (!Array.isArray(geometry.coordinates) || geometry.coordinates.length === 0) {
-        return false;
-      }
-
-      // Check that each ring has at least 4 coordinates (first and last should be the same)
-      for (const ring of geometry.coordinates) {
-        if (!Array.isArray(ring) || ring.length < 4) {
-          return false;
-        }
-
-        // Check that first and last coordinates are the same (closed polygon)
-        const first = ring[0];
-        const last = ring[ring.length - 1];
-        if (first[0] !== last[0] || first[1] !== last[1]) {
-          return false;
-        }
-
-        // Validate coordinate format
-        for (const coord of ring) {
-          if (!Array.isArray(coord) || coord.length < 2) {
-            return false;
-          }
-          // Check if coordinates are valid numbers
-          if (typeof coord[0] !== 'number' || typeof coord[1] !== 'number') {
-            return false;
-          }
-          // Basic longitude/latitude range check
-          if (coord[0] < -180 || coord[0] > 180 || coord[1] < -90 || coord[1] > 90) {
-            return false;
-          }
-        }
-      }
-
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  private calculatePolygonArea(geometry: any): number {
-    try {
-      // This is a simplified area calculation
-      // For production, you might want to use PostGIS ST_Area or a proper geospatial library
-      const coords = geometry.coordinates[0]; // Outer ring
-      let area = 0;
-
-      for (let i = 0; i < coords.length - 1; i++) {
-        area += coords[i][0] * coords[i + 1][1];
-        area -= coords[i + 1][0] * coords[i][1];
-      }
-
-      return Math.abs(area) / 2;
-    } catch (e) {
-      console.warn('Could not calculate polygon area:', e);
-      return 0;
-    }
-  }
-
-  // Optional: Create notification for site creation
-  private async createSiteCreationNotification(
-    tx: any,
-    site: any,
-    project: any,
-    creator: any
-  ): Promise<void> {
-    // Get all project members except the creator
-    const projectMembers = await tx
-      .select({ userId: projectMember.userId })
-      .from(projectMember)
-      .where(
-        and(
-          eq(projectMember.projectId, project.id),
-          ne(projectMember.userId, creator.id),
-          eq(projectMember.status, 'active'),
-          isNull(projectMember.deletedAt)
-        )
-      );
-
-    // Create notifications for all members
-    const notifications = projectMembers.map(member => ({
-      uid: generateUid('noti'),
-      userId: member.userId,
-      type: 'site' as any,
-      title: 'New Site Created',
-      message: `${creator.displayName} created a new site "${site.name}" in project "${project.name}"`,
-      entityId: site.id,
-      actionUrl: `/projects/${project.slug}/sites/${site.uid}`,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }));
-
-    if (notifications.length > 0) {
-      await tx.insert(notifications).values(notifications);
-    }
-  }
-
   //   async getUserDetails(
   //     id: number,
   //     name: string,
@@ -2094,6 +1808,16 @@ export class MobileService {
           const saved = await this.findTreeByUid(repeatUid);
           if (saved) return saved;
         }
+        // The body names no site for a sample tree, so the limit is the one of the
+        // record it is added to.
+        const [parent] = existingParent;
+        if (parent.deletedAt) {
+          throw new NotFoundException('The planting record of this tree was deleted');
+        }
+        const [parentSite] = parent.siteId
+          ? await this.drizzleService.db.select({ uid: site.uid }).from(site).where(eq(site.id, parent.siteId)).limit(1)
+          : [];
+        assertSiteAccess(membership, parentSite?.uid, 'write');
         let sampleSpeciesData = {
           id: 0,
           name: 'Unknown',
@@ -2156,8 +1880,8 @@ export class MobileService {
           latitude: latlongDetails.latitude,
           longitude: latlongDetails.longitude,
           originalGeometry,
-          height: createInterventionDto.measurements.height,
-          width: createInterventionDto.measurements.width,
+          height: createInterventionDto.measurements?.height,
+          width: createInterventionDto.measurements?.width,
           plantingDate: new Date(createInterventionDto.interventionStartDate),
           metadata: createInterventionDto.metadata || null,
         }
@@ -2290,8 +2014,8 @@ export class MobileService {
               plantingDate: new Date(createInterventionDto.interventionStartDate),
               latitude: latlongDetails.latitude,
               longitude: latlongDetails.longitude,
-              height: createInterventionDto.measurements.height,
-              width: createInterventionDto.measurements.width,
+              height: createInterventionDto.measurements?.height,
+              width: createInterventionDto.measurements?.width,
             })
             .returning();
           singleTreeResult.id = savedTree.uid;
@@ -2602,8 +2326,8 @@ export class MobileService {
         if (typeof dto.width !== 'number' || dto.width < 0) {
           throw new BadRequestException('Width must be a positive number');
         }
-        if (dto.width > 100) { // Reasonable upper limit for tree width in meters
-          throw new BadRequestException('Width seems unreasonably large (max 100m)');
+        if (dto.width > MAX_TREE_WIDTH_CM) {
+          throw new BadRequestException(`Width seems unreasonably large (max ${MAX_TREE_WIDTH_CM} cm)`);
         }
       }
     }
@@ -2637,7 +2361,8 @@ export class MobileService {
 
 
 
-  async getProjectIntervention(mid: number, page, pageSize): Promise<any> {
+  async getProjectIntervention(mid: number, page, pageSize, projectUid?: string): Promise<any> {
+    const asked = projectUid ? { project: projectUid } : {};
     const parsedPage = parseInt(page, 10) || 1;
     const parsedPageSize = parseInt(pageSize, 10) || 4;
     const skip = (parsedPage - 1) * parsedPageSize;
@@ -2673,6 +2398,7 @@ export class MobileService {
           isNull(intervention.deletedAt),
           eq(project.isActive, true),
           isNull(project.deletedAt),
+          projectUid ? eq(project.uid, projectUid) : undefined,
           or(
             inArray(projectMember.siteAccess, ['all_sites', 'read_only']),
             isNull(intervention.siteId),
@@ -2689,7 +2415,7 @@ export class MobileService {
 
     const pageIds = pageRows.map((r) => r.id);
     if (pageIds.length === 0) {
-      return { items: [] };
+      return { items: [], ...asked };
     }
 
     // Step 2: fetch full detail for just those interventions.
@@ -2829,7 +2555,7 @@ export class MobileService {
       items.push(item);
     }
 
-    return { items };
+    return { items, ...asked };
   }
 
   async getSingleIntervention(interventionUid: string, userId: number): Promise<InterventionResponseItem | null> {
@@ -3147,85 +2873,79 @@ export class MobileService {
   }
 
 
+  // Throws when something fails, never "no species": the record would be saved
+  // without them.
   transformSpecies = async (d: any) => {
-    try {
-      const finalData: any = []
-      if (d.type === 'single-tree-registration' || d.type === 'sample-tree-registration') {
-        finalData.push({
-          uid: generateUid('invspc'),
-          scientificSpeciesId: null,
-          scientificSpeciesUid: d.scientificSpecies || null,
-          speciesName: 'Unknown',
-          isUnknown: !Boolean(d.scientificSpecies),
-          speciesCount: 1,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })
-      }
+    const finalData: any = []
+    if (d.type === 'single-tree-registration' || d.type === 'sample-tree-registration') {
+      finalData.push({
+        uid: generateUid('invspc'),
+        scientificSpeciesId: null,
+        scientificSpeciesUid: d.scientificSpecies || null,
+        speciesName: 'Unknown',
+        isUnknown: !Boolean(d.scientificSpecies),
+        speciesCount: 1,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+    }
 
-      if (d.plantedSpecies) {
-        d.plantedSpecies.forEach(el => {
-          if (el.scientificSpecies) {
-            finalData.push({
-              uid: generateUid('invspc'),
+    if (Array.isArray(d.plantedSpecies)) {
+      d.plantedSpecies.forEach(el => {
+        if (el.scientificSpecies) {
+          finalData.push({
+            uid: generateUid('invspc'),
+            scientificSpeciesId: null,
+            scientificSpeciesUid: el.scientificSpecies || null,
+            speciesName: 'Unknown',
+            isUnknown: false,
+            speciesCount: el.treeCount || 0,
+          })
+        } else {
+          finalData.push({
+            uid: generateUid('invspc'),
+            scientificSpeciesId: null,
+            scientificSpeciesUid: null,
+            speciesName: 'Unknown',
+            isUnknown: true,
+            speciesCount: el.treeCount || 0,
+          })
+        }
+      })
+    }
+
+    // Use Promise.all with map instead of forEach for async operations
+    const finalSpeciesArray = await Promise.all(
+      finalData.map(async (element) => {
+        if (!element.isUnknown) {
+          const scientificSpeciesExists = await this.drizzleService.db
+            .select()
+            .from(scientificSpecies)
+            .where(eq(scientificSpecies.uid, element.scientificSpeciesUid))
+            .limit(1);
+
+          if (scientificSpeciesExists.length === 0) {
+            return {
+              ...element,
               scientificSpeciesId: null,
-              scientificSpeciesUid: el.scientificSpecies || null,
-              speciesName: 'Unknown',
-              isUnknown: false,
-              speciesCount: el.treeCount || 0,
-            })
-          } else {
-            finalData.push({
-              uid: generateUid('invspc'),
-              scientificSpeciesId: null,
-              scientificSpeciesUid: null,
               speciesName: 'Unknown',
               isUnknown: true,
-              speciesCount: el.treeCount || 0,
-            })
-          }
-        })
-      }
-
-      // Use Promise.all with map instead of forEach for async operations
-      const finalSpeciesArray = await Promise.all(
-        finalData.map(async (element) => {
-          if (!element.isUnknown) {
-            const scientificSpeciesExists = await this.drizzleService.db
-              .select()
-              .from(scientificSpecies)
-              .where(eq(scientificSpecies.uid, element.scientificSpeciesUid))
-              .limit(1);
-
-            if (scientificSpeciesExists.length === 0) {
-              return {
-                ...element,
-                scientificSpeciesId: null,
-                speciesName: 'Unknown',
-                isUnknown: true,
-              }
-            } else {
-              return {
-                ...element,
-                scientificSpeciesId: scientificSpeciesExists[0].id,
-                speciesName: scientificSpeciesExists[0].scientificName,
-                isUnknown: false,
-              }
             }
           } else {
-            return element
+            return {
+              ...element,
+              scientificSpeciesId: scientificSpeciesExists[0].id,
+              speciesName: scientificSpeciesExists[0].scientificName,
+              isUnknown: false,
+            }
           }
-        })
-      );
+        } else {
+          return element
+        }
+      })
+    );
 
-      return finalSpeciesArray
-    } catch (error) {
-      // Never "no species" for a fault of ours: the record would be saved
-      // without them.
-      if (isTemporaryDbError(error)) throw error;
-      console.error('Error in transformSpecies:', error);
-      return []
-    }
+    return finalSpeciesArray
   }
 
 

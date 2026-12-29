@@ -39,7 +39,7 @@ const setup = (stored: [unknown, object][] = []) => {
     update: () => ({ set: () => query([{}]) }),
     transaction: (work: (tx: any) => unknown) => work(db),
   };
-  const mobile = new MobileService({ db } as any, {} as any, {} as any, {} as any, {} as any);
+  const mobile = new MobileService({ db } as any, {} as any, {} as any, {} as any);
   jest.spyOn((mobile as any).logger, 'log').mockImplementation(() => undefined);
   // The planned route reads the record back at the end, which this fake cannot.
   jest.spyOn((mobile as any).logger, 'error').mockImplementation(() => undefined);

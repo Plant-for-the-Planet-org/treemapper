@@ -21,6 +21,7 @@ import { scaleSize, scaleFont } from 'src/utils/constants/mixins'
 import { useRealm } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import Switch from 'src/components/common/Switch'
+import { decimalText } from 'src/utils/helpers/formHelper/validationHelper'
 
 
 
@@ -145,11 +146,14 @@ const AddObservationForm = () => {
     const activeUnit = advancedMode ? customUnit : unit
 
 
+    const isValueReadable = () => {
+        if (value.trim().length > 0 && !Number.isNaN(Number(value))) return true
+        toast.show("Please enter a valid value")
+        return false
+    }
+
     const submitHandler = async () => {
-        if (value.trim().length === 0) {
-            toast.show("Please add valid Plot Name")
-            return
-        }
+        if (!isValueReadable()) return
         const obsDetails: PlotObservation = {
             obs_id: generateUniquePlotId(),
             type: type.value,
@@ -180,6 +184,7 @@ const AddObservationForm = () => {
             toast.show("This observation is already synced and can't be changed.")
             return
         }
+        if (!isValueReadable()) return
         const obsDetails: PlotObservation = {
             obs_id: obsId,
             type: type.value,
@@ -217,7 +222,7 @@ const AddObservationForm = () => {
                 <View style={styles.inputWrapper}>
                     <OutlinedTextInput
                         placeholder={'Value'}
-                        changeHandler={setValue}
+                        changeHandler={text => setValue(decimalText(text))}
                         defaultValue={value}
                         keyboardType={'decimal-pad'}
                         trailingText={activeUnit} errMsg={''} />

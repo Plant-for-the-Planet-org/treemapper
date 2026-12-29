@@ -1038,6 +1038,52 @@ const useInterventionManagement = () => {
 
   // The reason travels with the flag. A record that only says "Fix required"
   // asks the user to guess, which is what the preview banner exists to stop.
+  // A single tree is one upload, so the record and its tree take their server ids in
+  // one write. In two, an app that was closed in between left a tree without an id,
+  // and its photo and visits waited for one for ever.
+  const updateSingleTreeStatus = async (
+    interventionID: string,
+    treeId: string,
+    sent: { parentHid: string, parentId: string, treeHid: string, treeId: string, coordinates: any },
+    status: INTERVENTION_STATUS,
+  ): Promise<boolean> => {
+    try {
+      realm.write(() => {
+        const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+        const treeDetails = realm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, treeId);
+        if (!intervention || !treeDetails) throw new Error('Record or tree not found')
+        intervention.status = status
+        intervention.hid = sent.parentHid
+        intervention.location_id = sent.parentId
+        treeDetails.parent_id = sent.parentId
+        treeDetails.hid = sent.treeHid
+        treeDetails.sloc_id = sent.treeId
+        treeDetails.status = status
+        treeDetails.image_data = {
+          ...treeDetails.image_data,
+          coordinateID: sent.coordinates[0].id,
+          isImageUploaded: false,
+        }
+      });
+      addNewLog({
+        logType: 'DATA_SYNC',
+        message: 'Single tree status updated ' + interventionID,
+        logLevel: 'info',
+        statusCode: '',
+      })
+      return true
+    } catch (error) {
+      addNewLog({
+        logType: 'DATA_SYNC',
+        message: 'DB write error Single tree ' + interventionID,
+        logLevel: 'error',
+        statusCode: '',
+        logStack: JSON.stringify(error)
+      })
+      return false;
+    }
+  };
+
   const updateFixRequireIntervention = async (interventionID: string, fix: FIX_REQUIRED, reason = ''): Promise<boolean> => {
     try {
       realm.write(() => {
@@ -1105,18 +1151,21 @@ const useInterventionManagement = () => {
     }
   }
 
-  const updateTreeImageStatus = async (tree_id: string, interventionId: string, cdnImage: string): Promise<boolean> => {
+  // `cdnImage` is null for a tree that is finished without a photo.
+  const updateTreeImageStatus = async (tree_id: string, interventionId: string, cdnImage: string | null): Promise<boolean> => {
     try {
       let imagePath = ''
       realm.write(() => {
         const treeDetails = realm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, tree_id);
         treeDetails.status = 'SYNCED'
-        treeDetails.image_data = {
-          ...treeDetails.image_data,
-          isImageUploaded: true,
+        if (cdnImage !== null) {
+          treeDetails.image_data = {
+            ...treeDetails.image_data,
+            isImageUploaded: true,
+          }
+          treeDetails.cdn_image_url = cdnImage
+          imagePath = treeDetails.image_url
         }
-        treeDetails.cdn_image_url = cdnImage
-        imagePath = treeDetails.image_url
         const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionId);
         const filterTrees = intervention.sample_trees.filter(el => el.tree_id !== tree_id)
         const hasPendingSampleTree = filterTrees.some(el => el.status !== 'SYNCED')
@@ -1124,7 +1173,7 @@ const useInterventionManagement = () => {
           intervention.status = 'SYNCED'
         }
       });
-      checkImageSize(imagePath)
+      if (imagePath) checkImageSize(imagePath)
       addNewLog({
         logType: 'DATA_SYNC',
         message: 'Tree Image status updated ' + tree_id,
@@ -1336,7 +1385,7 @@ const useInterventionManagement = () => {
     }
   }
 
-  return { setInterventionLocationProvenance, addMigrationInventory, resetIntervention, initializeIntervention, updateInterventionLocation, updateInterventionPlantedSpecies, updateSampleTreeSpecies, updateInterventionLastScreen, updateSampleTreeDetails, addSampleTrees, updateLocalFormDetailsIntervention, updateDynamicFormDetails, updateInterventionMetaData, saveIntervention, addNewIntervention, refreshSyncedIntervention, interventionExists, removeInterventionPlantedSpecies, addPlantHistory, deleteAllSyncedIntervention, deleteSampleTreeIntervention, updateEditAdditionalData, addInterventionAdditionalField, addInterventionMetadataEntry, updateSampleTreeImage, deleteIntervention, updateInterventionStatus, updateTreeStatus, updateTreeImageStatus, checkAndUpdatePlantHistory, updateInterventionDate, updatePlantedSpeciesIntervention, updateInterventionProjectAndSite, updateFixRequireIntervention, updateTreeStatusFixRequire, updateProjectIdMissing, EditHistory, updateRemeasurementStatus, updateInterventionsWithEmptyProjectIdWithCount, updatePlannedTreeLocation, markPlannedInterventionSynced }
+  return { setInterventionLocationProvenance, addMigrationInventory, resetIntervention, initializeIntervention, updateInterventionLocation, updateInterventionPlantedSpecies, updateSampleTreeSpecies, updateInterventionLastScreen, updateSampleTreeDetails, addSampleTrees, updateLocalFormDetailsIntervention, updateDynamicFormDetails, updateInterventionMetaData, saveIntervention, addNewIntervention, refreshSyncedIntervention, interventionExists, removeInterventionPlantedSpecies, addPlantHistory, deleteAllSyncedIntervention, deleteSampleTreeIntervention, updateEditAdditionalData, addInterventionAdditionalField, addInterventionMetadataEntry, updateSampleTreeImage, deleteIntervention, updateInterventionStatus, updateTreeStatus, updateSingleTreeStatus, updateTreeImageStatus, checkAndUpdatePlantHistory, updateInterventionDate, updatePlantedSpeciesIntervention, updateInterventionProjectAndSite, updateFixRequireIntervention, updateTreeStatusFixRequire, updateProjectIdMissing, EditHistory, updateRemeasurementStatus, updateInterventionsWithEmptyProjectIdWithCount, updatePlannedTreeLocation, markPlannedInterventionSynced }
 }
 
 export default useInterventionManagement

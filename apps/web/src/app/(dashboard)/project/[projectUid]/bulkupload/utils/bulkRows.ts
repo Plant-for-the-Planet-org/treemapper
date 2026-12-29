@@ -118,7 +118,6 @@ export function toBulkPayload(row: BulkRow, target: { projectId: string; siteId?
     description: row['COMMENT'],
     metadata: {
       locationName: row['LOCATION NAME'],
-      personName: row['PERSON NAME'],
       id: row['ID'],
       designation: row['DESIGNATION'],
       averageHeight: height,
@@ -126,6 +125,8 @@ export function toBulkPayload(row: BulkRow, target: { projectId: string; siteId?
       tag: row['TAG'],
       ...(elevation !== null && { elevation }),
       ...(people !== null && { numberOfPeople: people }),
+      // The name of a person, so only for owners and admins.
+      ...(row['PERSON NAME'] && { private: { personName: row['PERSON NAME'] } }),
     },
   };
 }

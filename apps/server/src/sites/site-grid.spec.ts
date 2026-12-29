@@ -1,4 +1,4 @@
-import { buildMask, cellLabel, columnLabel, gridStep, parseSiteGrid } from './site-grid';
+import { buildMask, cellLabel, columnLabel, gridStep, parseSiteGrid, withoutGrid } from './site-grid';
 
 describe('site grid', () => {
   it('labels columns in bijective base 26', () => {
@@ -36,5 +36,25 @@ describe('site grid', () => {
     expect(parseSiteGrid({ origin: [0, 0], step: [0, 1], mask: [], cols: 1, rows: 1 })).toBeNull();
     expect(parseSiteGrid({ origin: [0, 0], step: [1, 1], mask: [], cols: 0, rows: 1 })).toBeNull();
     expect(parseSiteGrid({ origin: [0, 0], step: [1, 1], mask: [[]], cols: 1, rows: 1 })).not.toBeNull();
+  });
+
+  it('rejects a stored grid that would draw too much', () => {
+    const grid = (over: object) => parseSiteGrid({ origin: [0, 0], step: [1, 1], mask: [[0, 1, 3, 3]], cols: 4, rows: 2, ...over });
+    expect(grid({})).not.toBeNull();
+    expect(grid({ cols: 200, rows: 100 })).not.toBeNull();
+    expect(grid({ cols: 201, rows: 100 })).toBeNull();
+    expect(grid({ cols: 1.5 })).toBeNull();
+    expect(grid({ mask: [[0, 1e9]] })).toBeNull();
+    expect(grid({ mask: [[0, 3, 0, 3]] })).toBeNull();
+    expect(grid({ mask: [[2, 1]] })).toBeNull();
+    expect(grid({ mask: [[0]] })).toBeNull();
+    expect(grid({ mask: ['0,1'] })).toBeNull();
+    expect(grid({ mask: [[], [], []] })).toBeNull();
+  });
+
+  it('takes no grid from a client', () => {
+    expect(withoutGrid({ grid: { cols: 1 }, app: { location: 1 } })).toEqual({ app: { location: 1 } });
+    expect(withoutGrid(undefined)).toBeUndefined();
+    expect(withoutGrid(null)).toBeNull();
   });
 });

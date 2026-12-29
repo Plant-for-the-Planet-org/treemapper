@@ -17,7 +17,7 @@ import { RootStackParamList } from 'src/types/type/navigation.type'
 import { generateUniquePlotId } from 'src/utils/helpers/monitoringPlotHelper/monitoringRealmHelper'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { useToast } from 'react-native-toast-notifications'
-import { validateNumber } from 'src/utils/helpers/formHelper/validationHelper'
+import { decimalText, validateNumber } from 'src/utils/helpers/formHelper/validationHelper'
 import { AvoidSoftInput, AvoidSoftInputView } from 'react-native-avoid-softinput'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { useRealm } from '@realm/react'
@@ -160,8 +160,9 @@ const AddPlantDetailsPlotView = () => {
         }
         const plantTimeline: PlantTimeLine = {
             status: !isTreeAlive ? 'DECEASED' : checkIsPlanted(),
-            length: Number(height),
-            width: Number(width),
+            // Not checked for a dead tree, where the size can be left out.
+            length: Number(height) || 0,
+            width: Number(width) || 0,
             date: measurementDate,
             length_unit: 'm',
             width_unit: 'cm',
@@ -260,14 +261,14 @@ const AddPlantDetailsPlotView = () => {
                             <View style={styles.inputWrapper}>
                                 <OutlinedTextInput
                                     placeholder={i18next.t('label.height')}
-                                    changeHandler={setHeight}
+                                    changeHandler={text => setHeight(decimalText(text))}
                                     keyboardType={'decimal-pad'}
                                     trailingText={'m'} errMsg={''} />
                             </View>
                             <View style={styles.inputWrapper}>
                                 <OutlinedTextInput
                                     placeholder={i18next.t('label.diameter')}
-                                    changeHandler={setWidth}
+                                    changeHandler={text => setWidth(decimalText(text))}
                                     keyboardType={'decimal-pad'}
                                     trailingText={'cm'} errMsg={''} />
                             </View>

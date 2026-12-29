@@ -12,8 +12,8 @@ import useLogManagement from 'src/hooks/realm/useLogManagement'
 import {
   updateKnownProjectIds,
   updateNewIntervention,
+  updateProjectsToFetch,
   updateRefetchProject,
-  updateServerIntervention,
 } from 'src/store/slice/appStateSlice'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { ProjectInterface } from 'src/types/interface/app.interface'
@@ -41,10 +41,11 @@ const deleteFiles = ({ photos, recordIds }: GoneProjectsResult) => {
  * or the app is opened, and brings the phone in line:
  *
  * - what was sent from a project that is gone is removed (see removeGoneProjects),
- * - a project that is new here gets its older records. The usual check for new
- *   records stops at the first one it knows, so it never reaches those.
+ * - a project that is new here gets its older records, through `fetchJoined`. The
+ *   usual check for new records stops at the first one it knows, so it never
+ *   reaches those.
  */
-const useGoneProjects = (ready: boolean) => {
+const useGoneProjects = (ready: boolean, fetchJoined: () => void) => {
   const navigation = useNavigation()
   const { addNewLog } = useLogManagement()
   const running = useRef(false)
@@ -79,12 +80,19 @@ const useGoneProjects = (ready: boolean) => {
       }
 
       const known = appState.knownProjectIds
-      const isNew = !!known && ids.some((id) => !known.includes(id))
+      const joined: string[] = known ? ids.filter((id) => !known.includes(id)) : []
+      const isNew = joined.length > 0
       const isListed = [...appRealm.objects<ProjectInterface>(RealmSchema.Projects)]
         .every((project) => ids.includes(project.id))
-      if (isNew) store.dispatch(updateServerIntervention(false))
+      const waiting = appState.projectsToFetch ?? []
+      const toFetch = [
+        ...waiting.filter(({ id }) => ids.includes(id) && !joined.includes(id)),
+        ...joined.map((id) => ({ id, page: 1 })),
+      ]
+      if (isNew || toFetch.length !== waiting.length) store.dispatch(updateProjectsToFetch(toFetch))
       if (isNew || !isListed) store.dispatch(updateRefetchProject())
       if (!known || isNew || known.length !== ids.length) store.dispatch(updateKnownProjectIds(ids))
+      if (toFetch.length > 0) fetchJoined()
     } catch (error) {
       Bugsnag.notify(error as Error)
     } finally {

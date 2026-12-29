@@ -7,11 +7,12 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
 import { RootStackParamList } from 'src/types/type/navigation.type'
 import { useDispatch, useSelector } from 'react-redux'
-import { RootState } from 'src/store'
+import store, { RootState } from 'src/store'
 import { getMobileInterventions, getUserSpecies } from 'src/api/api.fetch'
 import { convertInventoryToIntervention, getExtendedPageParam } from 'src/utils/helpers/interventionHelper/legacyInventoryIntervention'
 import useInterventionManagement from 'src/hooks/realm/useInterventionManagement'
-import { updateNewIntervention, updateServerIntervention, updateUserSpeciesadded } from 'src/store/slice/appStateSlice'
+import { updateNewIntervention, updateProjectProgress, updateProjectsToFetch, updateServerIntervention, updateUnfinishedScan, updateUserSpeciesadded } from 'src/store/slice/appStateSlice'
+import { downloadProject, scanNewest } from 'src/utils/helpers/interventionHelper/recordDownload'
 import useManageScientificSpecies from 'src/hooks/realm/useManageScientificSpecies'
 import useLogManagement from 'src/hooks/realm/useLogManagement'
 import { refreshSession } from 'src/api/sessionManager'
@@ -45,7 +46,8 @@ const HomeHeader = (props: Props) => {
   const { toggleFilterModal, toggleProjectModal } = props
   useAppStartup()
   const { addNewIntervention, interventionExists } = useInterventionManagement()
-  const isCheckingNewInterventions = useRef(false)
+  const newestScan = useRef<Promise<boolean> | null>(null)
+  const isFetchingJoined = useRef(false)
   const isBackfilling = useRef(false)
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>()
   const userType = useSelector((state: RootState) => state.userState.type)
@@ -118,7 +120,7 @@ const HomeHeader = (props: Props) => {
 
 
   // Not before the first download is complete: until then there is nothing to compare.
-  useGoneProjects(tokenValid && isLoggedIn && serverInterventionAdded && !isSyncing)
+  useGoneProjects(tokenValid && isLoggedIn && serverInterventionAdded && !isSyncing, () => { void fetchJoinedProjects() })
 
   const syncUserDetails = async () => {
     try {
@@ -168,6 +170,32 @@ const HomeHeader = (props: Props) => {
   }
 
 
+  // Stores a page of downloaded records and answers how many could be read.
+  const saveRecords = async (items: any[], logSkipped = true): Promise<number> => {
+    let saved = 0
+    for (const item of items) {
+      const element = convertInventoryToIntervention(item)
+      // Conversion returns null/undefined when a server record fails to map
+      // (bad geometry, malformed sample tree, etc). Skip it instead of
+      // passing it on, otherwise it throws downstream and the record is lost
+      // silently. Log it so we can spot bad records.
+      if (!element) {
+        if (logSkipped) {
+          addNewLog({
+            logType: 'DATA_SYNC',
+            message: `Skipped intervention that failed to convert: ${item?.id || 'unknown id'}`,
+            logLevel: 'warn',
+            statusCode: '000',
+          })
+        }
+        continue
+      }
+      await addNewIntervention(element, item.idempotencyKey)
+      saved += 1
+    }
+    return saved
+  }
+
   // Initial backfill: pull EVERY intervention from the server in one pass by
   // walking the pages until we hit a partial or empty page. We only mark the
   // backfill complete (serverInterventionAdded) when the whole scan finishes
@@ -199,24 +227,7 @@ const HomeHeader = (props: Props) => {
           completed = true
           break
         }
-        for (let index = 0; index < items.length; index++) {
-          const element = convertInventoryToIntervention(items[index])
-          // Conversion returns null/undefined when a server record fails to map
-          // (bad geometry, malformed sample tree, etc). Skip it instead of
-          // passing it on, otherwise it throws downstream and the record is lost
-          // silently. Log it so we can spot bad records.
-          if (!element) {
-            addNewLog({
-              logType: 'DATA_SYNC',
-              message: `Skipped intervention that failed to convert: ${items[index]?.id || 'unknown id'}`,
-              logLevel: 'warn',
-              statusCode: '000',
-            })
-            continue
-          }
-          await addNewIntervention(element, items[index].idempotencyKey)
-          addedCount += 1
-        }
+        addedCount += await saveRecords(items)
         // A partial page means there are no more pages, so the scan is done.
         if (items.length < pageSize) {
           completed = true
@@ -253,48 +264,32 @@ const HomeHeader = (props: Props) => {
   // sorted by creation date (newest first), so newly created interventions
   // always appear at the top. As soon as we hit an intervention we already
   // store, everything below it is older and already synced, so we stop.
-  const checkForNewInterventions = async () => {
-    if (isCheckingNewInterventions.current) {
-      return
-    }
-    const isConnected = await checkInternetConnectivity()
-    if (!isConnected) {
-      return
-    }
-    isCheckingNewInterventions.current = true
+  // Answers true when it got that far. A second call joins the running scan.
+  const checkForNewInterventions = (): Promise<boolean> => {
+    newestScan.current ??= runNewestScan().finally(() => { newestScan.current = null })
+    return newestScan.current
+  }
+
+  const runNewestScan = async (): Promise<boolean> => {
+    let addedCount = 0
     try {
-      const pageSize = 6
-      let page = 1
-      let addedCount = 0
-      let keepScanning = true
-      while (keepScanning) {
-        const { response, success } = await getMobileInterventions(page.toString())
-        const items = response?.data?.items
-        if (!success || !items || items.length === 0) {
-          break
-        }
-        let reachedKnown = false
-        for (let index = 0; index < items.length; index++) {
-          const raw = items[index]
-          if (interventionExists(raw.id)) {
-            // Caught up with what the device already has.
-            reachedKnown = true
-            break
-          }
-          const element = convertInventoryToIntervention(raw)
-          if (element) {
-            await addNewIntervention(element, raw.idempotencyKey)
-            addedCount += 1
-          }
-        }
-        // Stop when we reach an already-stored intervention or a partial page
-        // (no more pages). Otherwise the whole page was new, so keep scanning.
-        if (reachedKnown || items.length < pageSize) {
-          keepScanning = false
-        } else {
-          page += 1
-        }
-      }
+      if (!(await checkInternetConnectivity())) return false
+      return await scanNewest(store.getState().appState.unfinishedScan ?? [], {
+        getPage: (page) => getMobileInterventions(page.toString()),
+        isStored: interventionExists,
+        // Without the log line: this runs each time the home screen opens.
+        save: async (items) => { addedCount += await saveRecords(items, false) },
+        onUnfinished: (ids) => { dispatch(updateUnfinishedScan(ids)) },
+      })
+    } catch (err) {
+      addNewLog({
+        logType: 'DATA_SYNC',
+        message: 'Error while checking for new interventions',
+        logLevel: 'error',
+        statusCode: '000',
+      })
+      return false
+    } finally {
       if (addedCount > 0) {
         // Bump the timestamp so intervention lists/headers re-read from Realm.
         dispatch(updateNewIntervention())
@@ -305,15 +300,51 @@ const HomeHeader = (props: Props) => {
           statusCode: '000',
         })
       }
+    }
+  }
+
+  // The records of projects this person joined, and only those. A download that is
+  // cut off goes on from there the next time the home screen or the app is opened.
+  const fetchJoinedProjects = async () => {
+    if (isFetchingJoined.current) return
+    isFetchingJoined.current = true
+    let addedCount = 0
+    try {
+      // First what is new in the other projects. Afterwards that scan would stop at a
+      // record from here and never see it.
+      if (!(await checkForNewInterventions())) return
+      const userId = store.getState().userState.id
+      for (const project of store.getState().appState.projectsToFetch ?? []) {
+        const result = await downloadProject(project, {
+          getPage: (page, projectId) => getMobileInterventions(page.toString(), projectId),
+          isStored: interventionExists,
+          save: async (items) => { addedCount += await saveRecords(items) },
+          // Not after a logout, and not once the person has left the project.
+          isWanted: () => {
+            const { appState, userState } = store.getState()
+            return appState.isLoggedIn && userState.id === userId
+              && !!appState.projectsToFetch?.some(({ id }) => id === project.id)
+          },
+          onPage: (next) => { dispatch(updateProjectProgress({ id: project.id, next })) },
+        })
+        if (result === 'done') dispatch(updateProjectProgress({ id: project.id, next: null }))
+        if (result === 'unsupported') {
+          // Then there is only the download of everything.
+          dispatch(updateProjectsToFetch([]))
+          dispatch(updateServerIntervention(false))
+          return
+        }
+      }
     } catch (err) {
       addNewLog({
         logType: 'DATA_SYNC',
-        message: "Error while checking for new interventions",
+        message: 'Error while fetching the records of a joined project',
         logLevel: 'error',
         statusCode: '000',
       })
     } finally {
-      isCheckingNewInterventions.current = false
+      isFetchingJoined.current = false
+      if (addedCount > 0) dispatch(updateNewIntervention())
     }
   }
 

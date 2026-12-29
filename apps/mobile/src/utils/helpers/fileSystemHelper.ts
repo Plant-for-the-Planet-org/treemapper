@@ -114,3 +114,18 @@ export function updateFilePath(oldPath: string) {
     return oldPath;
   }
 }
+
+/**
+ * False only when the photo is surely gone. It can then never be sent, and the record
+ * goes without it. If in doubt the upload is tried.
+ */
+export const photoFileExists = (storedPath: string): boolean => {
+  if (!storedPath) return false
+  if (/^https?:\/\//i.test(storedPath)) return true
+  try {
+    const path = updateFilePath(storedPath)
+    return new File(path.startsWith('file://') ? path : `file://${path}`).exists
+  } catch {
+    return true
+  }
+}

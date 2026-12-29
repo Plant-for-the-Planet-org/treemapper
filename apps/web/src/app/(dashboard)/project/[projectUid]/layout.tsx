@@ -7,6 +7,12 @@ import { getProjectAccess, selectOrg } from '@shared-core/fetchApi/api.fetch';
 import type { ProjectWithUserRoleI } from '@shared-core/types/interface.app';
 import { useToken } from '@/context/useTokenContext';
 import Spinner from '@/component/Spinner';
+import { LoadFailed } from '@/component/LoadFailed';
+
+// The server answered and said no. Anything else (no network, a server fault, too
+// many requests) says nothing about the project.
+const isRefusal = (status?: number) =>
+  !!status && status >= 400 && status < 500 && ![401, 408, 429].includes(status);
 
 export default function ProjectLayout({ children }: { children: React.ReactNode }) {
   const { projectUid } = useParams<{ projectUid: string }>();
@@ -32,7 +38,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   // every project of the shared workspaces instead would put thousands into
   // the switcher. The result is kept so a later list reload cannot drop it.
   const [access, setAccess] = useState<
-    { uid: string; state: 'loading' } | { uid: string; state: 'denied' } | { uid: string; state: 'ok'; project: ProjectWithUserRoleI }
+    { uid: string; state: 'loading' | 'denied' | 'failed' } | { uid: string; state: 'ok'; project: ProjectWithUserRoleI }
   >();
   useEffect(() => {
     if (project || !projectsLoaded || !accessToken || !projectUid) return;
@@ -48,14 +54,14 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
       .then(res => {
         const found = res?.statusCode === 200 ? (res.data as ProjectWithUserRoleI) : null;
         if (!found || found.uid !== projectUid) {
-          setAccess({ uid: projectUid, state: 'denied' });
+          setAccess({ uid: projectUid, state: isRefusal(res?.statusCode) ? 'denied' : 'failed' });
           return;
         }
         setAccess({ uid: projectUid, state: 'ok', project: found });
         const current = useProjectStore.getState().projects;
         if (!current.some(p => p.uid === projectUid)) addProjects([...current, found]);
       })
-      .catch(() => setAccess({ uid: projectUid, state: 'denied' }));
+      .catch(() => setAccess({ uid: projectUid, state: 'failed' }));
   }, [project, projectsLoaded, projects, accessToken, projectUid, access, addProjects]);
 
   // URL is the source of truth: hydrate the store from the path param.
@@ -81,6 +87,17 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
       <div className="h-full w-full flex items-center justify-center">
         <Spinner />
       </div>
+    );
+  }
+
+  if (!project && access?.uid === projectUid && access.state === 'failed') {
+    return (
+      <LoadFailed
+        title="Could not open the project"
+        // Without an answer the effect above asks again.
+        onRetry={() => setAccess(undefined)}
+        className="h-full w-full"
+      />
     );
   }
 

@@ -1,4 +1,5 @@
 import { LocationProvenance } from 'src/gps/provenance'
+import { ProjectToFetch } from 'src/utils/helpers/interventionHelper/recordDownload'
 import { AppMode, FIX_REQUIRED, HISTORY_STATUS, INTERVENTION_FILTER, INTERVENTION_STATUS, INTERVENTION_TYPE, LAST_SCREEN, LOG_LEVELS, LOG_TYPES, MAP_BOUNDS, MAP_VIEW, OBSERVATION_TYPE, PLOT_COMPLEXITY, PLOT_PLANT, PLOT_PLANT_STATUS, PLOT_SHAPE, PLOT_TYPE } from '../type/app.type'
 import { IScientificSpecies } from './app.interface'
 import { FormElement, MainForm } from './form.interface'
@@ -22,6 +23,10 @@ export interface AppInitialState {
   refetchProject: string,
   // The projects of the last check (hooks/useGoneProjects). Missing until the first.
   knownProjectIds?: string[]
+  // Projects joined since then, until all their records are here.
+  projectsToFetch?: ProjectToFetch[]
+  // Records stored by a scan for new ones that was cut off (see recordDownload).
+  unfinishedScan?: string[]
   imageSize: number,
   userProjectSpecies: IScientificSpecies[]
   seenTours: Record<string, boolean>
