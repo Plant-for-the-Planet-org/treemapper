@@ -26,6 +26,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useObject, useQuery } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import InterventionDeleteContainer from 'src/components/previewIntervention/InterventionDeleteContainer'
+import { isOnServer } from 'src/utils/helpers/interventionHelper/storedRecord'
 import InterventionFixBanner from 'src/components/previewIntervention/InterventionFixBanner'
 import ExportGeoJSONButton from 'src/components/intervention/ExportGeoJSON'
 import InterventionAdditionalData from 'src/components/previewIntervention/InterventionAdditionalData'
@@ -357,6 +358,7 @@ const InterventionPreviewView = () => {
         <Text style={styles.label}>{isRefreshing ? "Updating..." : i18next.t("label.fully_synced")}</Text>
       </View>
     }
+    if (isOnServer(InterventionData)) return null
     return <InterventionDeleteContainer interventionId={InterventionData.intervention_id} resetData={resetData} />
   }
 

@@ -9,13 +9,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import Spinner from '@/component/Spinner';
 
+const NO_ANSWERS = {
+  organizationName: '',
+  role: '',
+  wantsDemo: '',
+  primaryGoal: ''
+};
+
 export const ScreenTwo = ({ onNext, onBack, loading }) => {
-  const [formData, setFormData] = useState({
-    organizationName: '',
-    role: '',
-    wantsDemo: '',
-    primaryGoal: ''
-  });
+  const [formData, setFormData] = useState(NO_ANSWERS);
 
   const [errors, setErrors] = useState({});
 
@@ -183,20 +185,16 @@ export const ScreenTwo = ({ onNext, onBack, loading }) => {
           Back
         </Button>
         <div>
+          {/* Skip sends no answers, whatever was typed. */}
           {!loading && <Button
-            onClick={handleSubmit}
-            disabled={!canContinue() || loading}
+            onClick={() => onNext(NO_ANSWERS)}
             className="bg-gray-900 hover:bg-gray-800 cursor-pointer mr-2 px-8"
           >
-            {loading ? <>
-              Processing
-              <Spinner />
-            </> : <>
-              Skip</>}
+            Skip
           </Button>}
           <Button
             onClick={handleSubmit}
-            disabled={loading && !hasAnyInput()}
+            disabled={loading}
             className={`hover:bg-gray-${hasAnyInput()?'800':'300'} bg-gray-${hasAnyInput()?'900':'300'}`}
           >
             {loading ? <>

@@ -10,11 +10,9 @@ import Image from 'next/image';
 import Spinner from '@/component/Spinner';
 import pftpLogo from '@/assets/pftp-logo.svg';
 
-export const ScreenOne = ({ onNext, setupProject, forProject, isExistingUser, loading }) => {
-  const [formData, setFormData] = useState({
-    projectName: '',
-    selectedPlan: ''
-  });
+export const ScreenOne = ({ initialData, onNext, setupProject, forProject, isExistingUser, loading }) => {
+  // Filled in when the person comes back from the second screen.
+  const [formData, setFormData] = useState(initialData);
   const [errors, setErrors] = useState({});
   const plans = [
     {

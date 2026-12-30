@@ -55,6 +55,7 @@
   "species": "Espèces",
   "delete_intervention": "Supprimer l'intervention",
   "delete_note": "Voulez-vous vraiment supprimer cette intervention ?",
+  "delete_uploaded_note": "Cette intervention est déjà envoyée. Supprimez-la sur le tableau de bord web.",
   "local_common_name": "Nom commun local",
   "dbh": "Diamètre (DHP)",
   "total_trees": "Total d'arbres",

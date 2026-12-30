@@ -54,6 +54,7 @@
     "species": "Arten",
     "delete_intervention": "Intervention löschen",
     "delete_note": "Bist du sicher, dass du diese Intervention löschen willst?",
+    "delete_uploaded_note": "Diese Intervention ist bereits hochgeladen. Lösche sie im Web-Dashboard.",
     "local_common_name": "Aliasname",
     "dbh": "Durchmesser(DBH)",
     "total_trees": "Gesamtzahl Bäume",

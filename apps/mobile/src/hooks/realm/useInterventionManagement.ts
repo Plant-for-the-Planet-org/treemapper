@@ -15,7 +15,7 @@ import { updateImageSize } from 'src/store/slice/appStateSlice'
 import { v4 as uuid } from 'uuid'
 import { slugifyLabel } from 'src/utils/helpers/formHelper/slugifyLabel'
 import { LocationMetaEntry, LocationProvenance } from 'src/gps/provenance'
-import { findOwnRecord, mergeServerRecord, statusFromTrees, takeOverVisits, UNSENT_VISIT } from 'src/utils/helpers/interventionHelper/storedRecord'
+import { findOwnRecord, isOnServer, mergeServerRecord, statusFromTrees, takeOverVisits, UNSENT_VISIT } from 'src/utils/helpers/interventionHelper/storedRecord'
 
 // The stored shape of one metadata entry, shared by every writer below so a
 // GPS entry and a typed one look the same to the sync and the review screen.
@@ -483,8 +483,12 @@ const useInterventionManagement = () => {
   };
 
 
+  // Only for a record the server does not have. False when nothing was deleted.
   const deleteIntervention = async (interventionID: string): Promise<boolean> => {
     try {
+      // Asked again here: a sync can upload it while the question is on screen.
+      const current = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
+      if (current && isOnServer(current)) return false
       realm.write(() => {
         const intervention = realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, interventionID);
         if (intervention) {

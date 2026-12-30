@@ -824,47 +824,41 @@ export class ProjectSpeciesService {
     membership: ProjectGuardResponse,
     updateDto: { disable: boolean },
   ) {
-    try {
-      const existingSpecies = await this.getByUid(speciesId, membership.projectId);
-      if (!existingSpecies) {
-        throw new NotFoundException('User species not found');
-      }
-
-      const updatedSpecies = await this.drizzle.db
-        .update(projectSpecies)
-        .set({
-          isDisabled: updateDto.disable,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(projectSpecies.id, existingSpecies.id),
-            eq(projectSpecies.projectId, membership.projectId),
-          ),
-        )
-        .returning();
-      console.log("SDC", updatedSpecies)
-
-      if (!updatedSpecies.length) {
-        throw new NotFoundException('User species not found');
-      }
-
-      this.auditService.log('project_species', {
-        action: 'update',
-        entityId: existingSpecies.id,
-        entityUid: speciesId,
-        userId: membership.userId,
-        projectId: membership.projectId,
-        newValues: { isDisabled: updateDto.disable },
-        source: 'web',
-      });
-
-      return false
-    } catch (error) {
-      console.log("SDC", error)
+    const existingSpecies = await this.getByUid(speciesId, membership.projectId);
+    if (!existingSpecies) {
+      throw new NotFoundException('User species not found');
     }
-  }
 
+    const updatedSpecies = await this.drizzle.db
+      .update(projectSpecies)
+      .set({
+        isDisabled: updateDto.disable,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(projectSpecies.id, existingSpecies.id),
+          eq(projectSpecies.projectId, membership.projectId),
+        ),
+      )
+      .returning();
+
+    if (!updatedSpecies.length) {
+      throw new NotFoundException('User species not found');
+    }
+
+    this.auditService.log('project_species', {
+      action: 'update',
+      entityId: existingSpecies.id,
+      entityUid: speciesId,
+      userId: membership.userId,
+      projectId: membership.projectId,
+      newValues: { isDisabled: updateDto.disable },
+      source: 'web',
+    });
+
+    return false
+  }
 
   async getByUid(uid: string, projectId: number) {
     const species = await this.drizzle.db

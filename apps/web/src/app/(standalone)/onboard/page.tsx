@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { ScreenOne } from './components/screenOne';
 import { ScreenTwo } from './components/screenTwo';
@@ -24,6 +24,7 @@ const PLAN_PURPOSE: Record<string, ProjectPurpose> = {
 const Onboarding = () => {
   const [currentScreen, setCurrentScreen] = useState(1);
   const [loading, setLoading] = useState(false)
+  const submitting = useRef(false)
   const router = useRouter()
   const searchParams = useSearchParams()
   // Additional-project flow lands here as /onboard?flow=add-project.
@@ -122,10 +123,14 @@ const Onboarding = () => {
     // the single creation path here. First-time users never see that form:
     // onboarding is their single creation path.
     if (forProject) {
-      window.location.replace(`/create-project?name=${allData.projectName}&type=${projectType}`)
+      const query = new URLSearchParams({ name: allData.projectName, type: projectType })
+      window.location.replace(`/create-project?${query}`)
       return
     }
 
+    // Each request makes a project, so a second click must not send another.
+    if (submitting.current) return
+    submitting.current = true
     setLoading(true)
     try {
       const payload = {
@@ -159,6 +164,7 @@ const Onboarding = () => {
       // request itself failing.
       if (error !== '') track('project_create_failed', { reason: failureReason(error), flow: 'onboarding' })
       toast.error("Something went wrong")
+      submitting.current = false
       setLoading(false)
     }
 
@@ -186,6 +192,7 @@ const Onboarding = () => {
           {(!domainMatch || skippedJoin) && currentScreen === 1 && (
             <ScreenOne
               key="screen1"
+              initialData={screenOneData}
               onNext={handleScreenOneNext}
               setupProject={(data) => {
                 stepDone({ step: 'project_setup', plan: PLAN_PURPOSE[data?.selectedPlan] })

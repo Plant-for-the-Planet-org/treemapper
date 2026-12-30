@@ -30,6 +30,16 @@ export const findOwnRecord = (
   return realm.objectForPrimaryKey<InterventionData>(RealmSchema.Intervention, clientId)
 }
 
+/**
+ * Whether the server has this record, also when only a part of it went up yet.
+ * Such a record cannot be deleted on the phone: there is no route for it, so it
+ * would stay on the dashboard and come back with the next refresh.
+ */
+export const isOnServer = (
+  record: Pick<InterventionData, 'status' | 'location_id' | 'hid'>,
+): boolean =>
+  !!record.location_id || !!record.hid || !['INITIALIZED', 'PENDING_DATA_UPLOAD'].includes(record.status)
+
 /** The status of a visit, and of its tree, until the server has it. */
 export const UNSENT_VISIT: INTERVENTION_STATUS[] = ['REMEASUREMENT_DATA_UPLOAD', 'REMEASUREMENT_EVENT_UPDATE']
 

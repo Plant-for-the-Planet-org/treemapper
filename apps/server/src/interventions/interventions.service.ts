@@ -3737,7 +3737,6 @@ async interventionEdit(
    * Get all trees for a specific intervention
    */
   async getInterventionTrees(interventionId: number): Promise<InterventionTreesResponse> {
-    console.log("SDC", interventionId)
     // Get intervention details
     const interventionQuery = await this.drizzleService.db
       .select({
@@ -3824,16 +3823,10 @@ async interventionEdit(
       lastMeasurementDate: row.lastMeasurementDate?.toISOString(),
     }));
 
-    // Calculate bounds for trees with buffer around intervention
-    const treeBounds = this.calculateBounds(trees.map(t => t.location));
-
-    // Add buffer around the bounds for better viewing
-    const bufferedBounds = this.addBufferToBounds(treeBounds);
-
     return {
       trees,
       intervention: interventionData,
-      bounds: bufferedBounds,
+      bounds: this.treeBounds(trees, interventionData.location),
     };
   }
 
@@ -3974,18 +3967,32 @@ async interventionEdit(
       lastMeasurementDate: row.lastMeasurementDate?.toISOString() ?? null,
     }));
 
-    const bounds = this.addBufferToBounds(
-      this.calculateBounds(trees.map((t) => t.location)),
-    );
-
     return {
       intervention: interventionData,
       trees,
-      bounds,
+      bounds: this.treeBounds(trees, interventionData.location),
     };
   }
 
-
+  /**
+   * Map bounds around the trees of one intervention. Trees without a position
+   * (some plot plants) are left out. When no tree has one, the bounds go around
+   * the intervention's own shape.
+   */
+  private treeBounds(
+    trees: { location: GeoJSON.Point | null }[],
+    shape: GeoJSON.Point | GeoJSON.Polygon | GeoJSON.MultiPolygon | null,
+  ): ProjectMapBounds {
+    let located = trees.filter((t) => t.location);
+    if (located.length === 0 && shape) {
+      const corners =
+        shape.type === 'Point' ? [shape.coordinates]
+          : shape.type === 'Polygon' ? shape.coordinates.flat()
+            : shape.coordinates.flat(2);
+      located = corners.map((coordinates) => ({ location: { type: 'Point', coordinates } }));
+    }
+    return this.addBufferToBounds(this.calculateBounds(located));
+  }
 
   /**
    * Add buffer around bounds for better map viewing
@@ -4001,10 +4008,10 @@ async interventionEdit(
 
     return {
       bounds: [
-        minLng - lngBuffer,
-        minLat - latBuffer,
-        maxLng + lngBuffer,
-        maxLat + latBuffer,
+        Math.max(minLng - lngBuffer, -180),
+        Math.max(minLat - latBuffer, -85),
+        Math.min(maxLng + lngBuffer, 180),
+        Math.min(maxLat + latBuffer, 85),
       ],
       center: bounds.center,
     };

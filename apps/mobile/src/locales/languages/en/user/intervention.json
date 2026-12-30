@@ -55,6 +55,7 @@
   "species": "Species",
   "delete_intervention": "Delete Intervention",
   "delete_note": "Are you sure you want to delete this intervention.",
+  "delete_uploaded_note": "This intervention is already uploaded. Delete it on the web dashboard.",
   "local_common_name": "Local common name",
   "dbh": "Diameter(DBH)",
   "total_trees": "Total Trees",

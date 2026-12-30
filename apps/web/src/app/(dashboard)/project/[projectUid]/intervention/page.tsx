@@ -63,6 +63,10 @@ interface Filters {
   [key: string]: unknown;
 }
 
+const PAGE_SIZE = 20;
+// The most rows the server gives in one answer.
+const MAX_LIST_LIMIT = 100;
+
 interface Pagination {
   page: number;
   limit: number;
@@ -124,7 +128,7 @@ const TreeMapperUI = () => {
   const [showBulkUpdateModal, setShowBulkUpdateModal] = useState(false);
   const [showBulkSpeciesModal, setShowBulkSpeciesModal] = useState(false);
   const [showBulkStartDateModal, setShowBulkStartDateModal] = useState(false);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
   const [hasMore, setHasMore] = useState(true);
   const [sites, setSites] = useState<Site[]>([]);
   const [recorders, setRecorders] = useState<Recorder[]>([]);
@@ -170,7 +174,83 @@ const TreeMapperUI = () => {
   // Only the newest list load may replace the list and the selection.
   const listRequestRef = useRef(0);
 
-  const fetchInterventionData = async (page = 1, append = false, explicitTargetUid?: string, selectFirst = true) => {
+  // How many pages are on screen. A ref, because a save can finish after the
+  // person has scrolled further.
+  const loadedPagesRef = useRef(1);
+
+  const listQuery = (page: number, limit: number) => {
+    const queryParams: Record<string, unknown> = {
+      page,
+      limit,
+      searchHid: debouncedSearchTerm || undefined,
+      type: filters.type || undefined,
+      captureMode: filters.captureMode || undefined,
+      projectSiteId: filters.projectSiteId ? parseInt(filters.projectSiteId) : undefined,
+      interventionStartDate: startDate || undefined,
+      interventionStartDateTo: endDate || undefined,
+      registrationDate: filters.registrationDate || undefined,
+      recordedBy: filters.recordedBy || undefined,
+      species: filters.species && filters.species.length > 0 ? filters.species : undefined,
+      flag: filters.flag !== '' ? filters.flag === 'true' : undefined,
+      sortOrder: filters.sortOrder || 'desc',
+    };
+
+    Object.keys(queryParams).forEach(key => {
+      if (queryParams[key] === '' || queryParams[key] === null || queryParams[key] === undefined) {
+        delete queryParams[key];
+      }
+    });
+    return queryParams;
+  };
+
+  // Reads everything on screen again after a change. Reading only the last page
+  // would replace the whole list with it, and scrolling never goes back up.
+  const reloadLoadedInterventions = async () => {
+    if (!selectedProject?.uid) return;
+    const requestId = ++listRequestRef.current;
+    const isStale = () => requestId !== listRequestRef.current;
+    const wanted = loadedPagesRef.current * PAGE_SIZE;
+    const limit = Math.min(wanted, MAX_LIST_LIMIT);
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const rows = new Map<string, Intervention>();
+      let total = 0;
+      for (let page = 1; (page - 1) * limit < wanted; page++) {
+        const response = await getProjectIntervention(accessToken || '', selectedProject.uid, listQuery(page, limit));
+        if (isStale()) return;
+        if (response?.statusCode !== 200) {
+          throw new Error(response?.message || 'Failed to fetch interventions');
+        }
+        (response.data.intervention || []).forEach((i: Intervention) => rows.set(i.uid, i));
+        total = Number(response.data.pagination.total);
+        if (page * limit >= total) break;
+      }
+
+      const fresh = [...rows.values()].slice(0, wanted);
+      const totalPages = Math.ceil(total / PAGE_SIZE);
+      const page = Math.max(1, Math.min(loadedPagesRef.current, totalPages));
+      loadedPagesRef.current = page;
+      setInterventions(fresh);
+      setSelectedIntervention(prev => {
+        if (!prev || fresh.length === 0) return null;
+        return fresh.find(i => i.uid === prev.uid) ?? prev;
+      });
+      setPagination({ page, limit: PAGE_SIZE, total, totalPages });
+      setHasMore(page < totalPages);
+    } catch (err) {
+      if (isStale()) return;
+      // The change itself is saved, so keep the list instead of an error page.
+      console.error('Error refreshing interventions:', err);
+      toast.error('Could not refresh the list. Reload the page to see the latest data.');
+    } finally {
+      if (!isStale()) setLoading(false);
+    }
+  };
+
+  const fetchInterventionData = async (page = 1, append = false, explicitTargetUid?: string) => {
     if (!selectedProject?.uid) return;
     const requestId = append ? listRequestRef.current : ++listRequestRef.current;
     const isStale = () => requestId !== listRequestRef.current;
@@ -180,29 +260,7 @@ const TreeMapperUI = () => {
     setError(null);
 
     try {
-      const queryParams: Record<string, unknown> = {
-        page,
-        limit: pagination.limit,
-        searchHid: debouncedSearchTerm || undefined,
-        type: filters.type || undefined,
-        captureMode: filters.captureMode || undefined,
-        projectSiteId: filters.projectSiteId ? parseInt(filters.projectSiteId) : undefined,
-        interventionStartDate: startDate || undefined,
-        interventionStartDateTo: endDate || undefined,
-        registrationDate: filters.registrationDate || undefined,
-        recordedBy: filters.recordedBy || undefined,
-        species: filters.species && filters.species.length > 0 ? filters.species : undefined,
-        flag: filters.flag !== '' ? filters.flag === 'true' : undefined,
-        sortOrder: filters.sortOrder || 'desc',
-      };
-
-      Object.keys(queryParams).forEach(key => {
-        if (queryParams[key] === '' || queryParams[key] === null || queryParams[key] === undefined) {
-          delete queryParams[key];
-        }
-      });
-
-      const response = await getProjectIntervention(accessToken || '', selectedProject.uid, queryParams);
+      const response = await getProjectIntervention(accessToken || '', selectedProject.uid, listQuery(page, PAGE_SIZE));
       if (isStale()) return;
 
       if (response && response.statusCode === 200) {
@@ -246,12 +304,13 @@ const TreeMapperUI = () => {
                 if (updated) return updated;
                 return newInterventions.length === 0 ? null : prev;
               }
-              return selectFirst ? newInterventions[0] ?? null : null;
+              return newInterventions[0] ?? null;
             });
           }
         }
 
         const newPagination = response.data.pagination;
+        loadedPagesRef.current = page;
         setPagination(newPagination);
         setHasMore(newPagination.page < newPagination.totalPages);
       } else {
@@ -341,7 +400,7 @@ const TreeMapperUI = () => {
         setSelectedIntervention(prev => prev ? ({ ...prev, ...updates }) : null);
       }
       setInterventions(prev => prev.map(i => i.uid === uid ? { ...i, ...updates } : i));
-      await fetchInterventionData(pagination.page);
+      await reloadLoadedInterventions();
       if (!updates.originalGeometry) toast.success('Intervention updated successfully');
     } catch (err) {
       console.error('Error updating intervention:', err);
@@ -417,15 +476,16 @@ const TreeMapperUI = () => {
     if (!type) return;
     setSelectedUids(new Set(interventions.filter(i => i.type === type).map(i => i.uid)));
   };
-  const handleBulkUpdateComplete = () => { handleExitBulkMode(); fetchInterventionData(pagination.page); };
+  const handleBulkUpdateComplete = () => { handleExitBulkMode(); void reloadLoadedInterventions(); };
 
-  const handleInterventionDelete = async () => {
+  const handleInterventionDelete = async (uid: string) => {
     setSelectedIntervention(null);
+    setInterventions(prev => prev.filter(i => i.uid !== uid));
     setMobileView('list');
     router.replace('?', { scroll: false });
     // Leave nothing selected: opening the first row here looked as if the
     // delete had failed, and put another record under the same delete button.
-    fetchInterventionData(pagination.page, false, undefined, false);
+    void reloadLoadedInterventions();
   };
 
   // Grid cells. Sites here come from the full sites list, which carries

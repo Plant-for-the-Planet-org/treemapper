@@ -19,6 +19,7 @@ import { exportAllInterventionData } from 'src/utils/helpers/fileManagementHelpe
 import PenIcon from 'assets/images/svg/PenIcon.svg'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_TARGETS } from 'src/guide/guides'
+import { isOnServer } from 'src/utils/helpers/interventionHelper/storedRecord'
 
 interface Props {
   item: InterventionData
@@ -58,15 +59,20 @@ const InterventionCard = (props: Props) => {
   }
 
 
+  const onServer = isOnServer(item)
+  const canEdit = item.is_complete && item.status === 'PENDING_DATA_UPLOAD'
+  // Share is always there; delete and edit only while they apply.
+  const actionCount = 1 + (onServer ? 0 : 1) + (canEdit ? 1 : 0)
+
   const swipeableLeftComp = () => {
     return <View style={styles.leftContainer}><View style={styles.leftWrapper}>
       <TouchableOpacity style={styles.trayIconWrapper} onPress={exportInterventionData}>
         <ExportArrows />
       </TouchableOpacity>
-      {true && <TouchableOpacity style={styles.trayIconWrapper} onPress={() => { props.deleteHandler(item) }}>
+      {!onServer && <TouchableOpacity style={styles.trayIconWrapper} onPress={() => { props.deleteHandler(item) }}>
         <BinIcon width={19} height={19} fill={"tomato"} />
       </TouchableOpacity>}
-      {item.is_complete && item.status == 'PENDING_DATA_UPLOAD' ? <TouchableOpacity style={styles.trayIconWrapper} onPress={() => { props.openEditModal(item) }}>
+      {canEdit ? <TouchableOpacity style={styles.trayIconWrapper} onPress={() => { props.openEditModal(item) }}>
         <PenIcon width={25} height={30} />
       </TouchableOpacity> : null}
     </View></View>
@@ -78,7 +84,7 @@ const InterventionCard = (props: Props) => {
       item={item}
       overSwipe={OVERSWIPE_DIST}
       renderUnderlayLeft={() => (swipeableLeftComp())}
-      snapPointsLeft={item.status=== 'SYNCED'?[100]:[150]}
+      snapPointsLeft={[20 + 55 * actionCount]}
       snapPointsRight={[0]}
     >
       <Pressable style={styles.container} onPress={handleIntervention}>

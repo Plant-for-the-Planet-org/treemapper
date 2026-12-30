@@ -54,6 +54,7 @@
     "species": "Especies",
     "delete_intervention": "Eliminar intervención",
     "delete_note": "¿Estás seguro de que deseas eliminar esta intervención?",
+    "delete_uploaded_note": "Esta intervención ya se ha subido. Elimínala en el panel web.",
     "local_common_name": "Nombre común local",
     "dbh": "Diámetro (DBH)",
     "total_trees": "Árboles totales",

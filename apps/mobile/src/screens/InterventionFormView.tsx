@@ -236,12 +236,14 @@ const InterventionFormView = () => {
       }
     })
     if (siteValidate && siteValidate.length > 0) {
+      // Start on the site chosen on the home map, as Single and Multi tree do.
+      const site = siteValidate.find(el => el.value === projectSite.siteId) ?? siteValidate[0]
       setProjectSites([...siteValidate, {
         label: 'Other',
         value: 'other',
         index: 0,
       },])
-      setRegisterForm(prevState => ({ ...prevState, project_id: ProjectData.id, project_name: ProjectData.name, site_name: siteValidate && siteValidate[0] ? siteValidate[0].label : '', site_id: siteValidate && siteValidate[0] ? siteValidate[0] : ''.value }))
+      setRegisterForm(prevState => ({ ...prevState, project_id: ProjectData.id, project_name: ProjectData.name, site_name: site.label, site_id: site.value }))
     } else {
       setProjectSites([
         {
@@ -255,7 +257,7 @@ const InterventionFormView = () => {
           index: 0,
         },
       ])
-      setRegisterForm(prevState => ({ ...prevState, project_id: ProjectData.id, project_name: ProjectData.name, site_name: siteValidate && siteValidate[0] ? siteValidate[0].label : '', site_id: siteValidate && siteValidate[0] ? siteValidate[0] : ''.value }))
+      setRegisterForm(prevState => ({ ...prevState, project_id: ProjectData.id, project_name: ProjectData.name, site_name: '', site_id: '' }))
     }
   }
 

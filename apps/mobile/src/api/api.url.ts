@@ -28,7 +28,6 @@ export const postUrlNewApi = {
   awsSignedUrl: `${mobileBaseUrl}/mobile/signedurl`,
   interventionImage: `${mobileBaseUrl}/mobile/intervention/image`,
   remeasurement: `${mobileBaseUrl}/mobile/intervention`,
-  deleteIntervention: `${mobileBaseUrl}/mobile/delete/intervention`,
   acceptEmailInvite: `${mobileBaseUrl}/mobile/invites/accept`,
   acceptBulkInvite: `${mobileBaseUrl}/mobile/invites/accept/link`,
   registerDevice: `${mobileBaseUrl}/users/devices`,

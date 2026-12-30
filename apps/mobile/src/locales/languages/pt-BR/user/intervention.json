@@ -54,6 +54,7 @@
 "species": "Espécies",
 "delete_intervention": "Excluir Intervenção",
 "delete_note": "Tem certeza de que deseja excluir esta intervenção?",
+"delete_uploaded_note": "Esta intervenção já foi enviada. Exclua-a no painel web.",
 "local_common_name": "Nome comum local",
 "dbh": "Diâmetro(DAP)",
 "total_trees": "Total de Árvores",

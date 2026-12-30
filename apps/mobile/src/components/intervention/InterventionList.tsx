@@ -17,7 +17,7 @@ import { useDispatch, useSelector } from 'react-redux'
 import { updateNewIntervention } from 'src/store/slice/appStateSlice'
 import i18next from 'i18next'
 import { RootState } from 'src/store'
-import { deleteMobileIntervention } from 'src/api/api.fetch'
+import { useToast } from 'react-native-toast-notifications'
 interface Props {
   interventionData: InterventionData[] | any[]
   selectedLabel: string
@@ -35,6 +35,7 @@ const InterventionList = (props: Props) => {
   const [editModal, setEditModal] = useState(null)
   const { resetIntervention, deleteIntervention } = useInterventionManagement()
   const dispatch = useDispatch()
+  const toast = useToast()
 
   const handleNavigation = (item: InterventionData) => {
     setDeleteData(null)
@@ -56,14 +57,12 @@ const InterventionList = (props: Props) => {
 
   const handleDelete = async (item: InterventionData) => {
     setDeleteData(null)
-    try {
-      await deleteIntervention(item.intervention_id)
-      dispatch(updateNewIntervention())
-      await deleteMobileIntervention(item.hid)
-    } catch (error) {
-    console.error("SDc error", error)
+    const deleted = await deleteIntervention(item.intervention_id)
+    dispatch(updateNewIntervention())
+    if (!deleted) {
+      toast.show(i18next.t('label.delete_uploaded_note'))
+    }
   }
-}
 
 const handleEdit = async (item: InterventionData) => {
   const d = JSON.parse(JSON.stringify(item))
