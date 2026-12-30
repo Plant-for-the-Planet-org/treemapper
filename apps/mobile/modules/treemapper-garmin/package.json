@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Native Connect IQ link between TreeMapper and a Garmin device.",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "platforms": [
     "android",
     "ios"

@@ -3,7 +3,7 @@
   "name": "shared-core",
   "version": "1.0.0",
   "description": "",
-  "license": "ISC",
+  "license": "GPL-3.0-or-later",
   "author": "",
   "type": "module",
   "main": "./index.js",

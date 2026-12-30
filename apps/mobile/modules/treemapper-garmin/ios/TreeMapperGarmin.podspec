@@ -7,7 +7,8 @@ Pod::Spec.new do |s|
   s.version        = package['version']
   s.summary        = package['description']
   s.description    = package['description']
-  s.license        = { :type => 'Proprietary' }
+  # Our wrapper code only. The SDK under vendor/ is Garmin's, on Garmin's terms.
+  s.license        = { :type => 'GPL-3.0-or-later' }
   s.author         = 'Plant-for-the-Planet'
   s.homepage       = 'https://github.com/Plant-for-the-Planet-org/treemapper'
   s.platforms      = { :ios => '15.1' }

@@ -77,13 +77,13 @@ The NestJS server powers both the mobile and web apps. Key areas:
 
 | Layer | Technology |
 |---|---|
-| Mobile | React Native 0.83, Expo SDK, Maplibre |
-| Web | Next.js 15, React 18, shadcn/ui, Tailwind, Mapbox |
+| Mobile | React Native 0.83, Expo SDK 55, Realm, Redux Toolkit, Maplibre |
+| Web | Next.js 16, React 19, shadcn/ui, Tailwind 4, Maplibre |
 | Server | NestJS 11, Fastify, Drizzle ORM, PostgreSQL |
 | Auth | Auth0 |
 | Cache | In-memory (cache-manager) |
 | Storage | AWS S3, Cloudflare R2 |
-| Shared | TanStack Query, Zustand |
+| Shared | Zustand |
 | Language | TypeScript throughout |
 
 ---
@@ -92,7 +92,7 @@ The NestJS server powers both the mobile and web apps. Key areas:
 
 ### Requirements
 
-- Node.js >= 18
+- Node.js 22 (run `nvm use`; other versions are refused)
 - Yarn 1 (classic)
 - PostgreSQL
 
@@ -123,19 +123,21 @@ yarn db:studio        # Open Drizzle Studio
 ### Other commands
 
 ```bash
-yarn build            # Build all apps
-yarn type-check       # Type-check all apps
+yarn build            # Build web and server
 yarn lint             # Lint all apps
+yarn test             # Run the server tests
 ```
+
+To check types, run `npx tsc --noEmit` inside the app you changed.
 
 ---
 
 ## Environment variables
 
-Each app has its own `.env` file. Copy the `.env.example` in each app directory and fill in the values.
+Each app has its own `.env` file. Copy the example file where there is one and fill in the values.
 
-- `apps/server/.env`
-- `apps/web/.env`
+- `apps/server/.env` (no example file yet)
+- `apps/web/.env` (see `apps/web/.env.example`)
 - `apps/mobile/.env` (see `apps/mobile/.env.sample`)
 
 Never commit `.env` files. See the [documentation](https://docs.treemapper.app/en) for required variables.
@@ -258,9 +260,22 @@ We welcome contributions. Please open an issue before starting work on a large c
 A few things to keep in mind:
 
 - This repo is public. Never commit secrets, credentials, or production data.
-- All dependencies are pinned to exact versions on purpose (supply-chain safety). Use `yarn add <pkg>@<exact-version>` and do not introduce `^` ranges.
+- All dependencies are pinned to exact versions on purpose (supply-chain safety). To add one, write the exact version into the `package.json` of that app by hand and run `yarn install`. Do not introduce `^` ranges.
 - The pre-commit hook will block commits that change dependency files unless you set `ALLOW_DEP_CHANGE=1`.
 - The mobile app (`apps/mobile`) is independent and does not share code with `apps/web` or `apps/server`.
+- Contributions are accepted under the same license as the project (see [License](#license)).
+
+---
+
+## License
+
+Copyright (C) Plant-for-the-Planet Foundation and the TreeMapper contributors.
+
+TreeMapper is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE) for the full text.
+
+It is distributed in the hope that it will be useful, but without any warranty.
+
+This covers the mobile app, the web dashboard, the server and the shared packages. Third-party files in this repo keep their own terms, for example the Garmin Connect IQ SDK in `apps/mobile/modules/treemapper-garmin/ios/vendor`.
 
 ---
 

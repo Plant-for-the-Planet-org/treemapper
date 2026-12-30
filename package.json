@@ -3,6 +3,7 @@
   "name": "treemapper",
   "version": "0.0.1",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "preinstall": "node scripts/only-yarn.js",
     "prepare": "git config core.hooksPath .githooks || true",
