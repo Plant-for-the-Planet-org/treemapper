@@ -97,8 +97,6 @@ export class AnalyticsController {
     pageSize: number;
     totalPages: number;
   }> {
-    console.log('Leaderboard query params:', { page, pageSize, timeFilter });
-    console.log('Membership:', membership);
     return await this.analyticsService.getProjectLeaderboard(
       membership.projectId,
       page,

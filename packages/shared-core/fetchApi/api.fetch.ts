@@ -114,13 +114,6 @@ export const getMyProjects = async (token: string) => {
   return result
 }
 
-export const getMyProjectMember = async (token: string,projectId: string) => {
-  const uri = `${getUrlApi.projectMemebers}/projectId`
-  const result = await fetchGetCall(uri, token)
-  return result
-}
-
-
 export const getMyWorkspaceProjects = async (token: string) => {
   const uri = `${getUrlApi.workspce}`
   const result = await fetchGetCall(uri, token)
@@ -309,8 +302,16 @@ export const deleteProjectDevice = async (
   return result
 }
 
-export const getProjectAnalytics = async (token: string, id: string, pageSize?: number) => {
-  const uri = `${getUrlApi.getProjectAnalytics}/${id}/leaderboard${pageSize ? `?pageSize=${pageSize}` : ''}`
+export const getProjectAnalytics = async (
+  token: string,
+  id: string,
+  params: { page?: number; pageSize?: number; timeFilter?: string } = {},
+) => {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) query.set(key, String(value));
+  }
+  const uri = `${getUrlApi.getProjectAnalytics}/${id}/leaderboard?${query}`
   const result = await fetchGetCall(uri, token)
   return result
 }
@@ -449,15 +450,6 @@ export const bulkUpdateInterventionStartDate = async (
   const result = await fetchPutCall(uri, payload, token)
   return result
 }
-
-// Argument order matches the one caller (OwnershipTransferModal). The URL had a
-// stray `}` and the two ids swapped, so this request never reached the route.
-export const ownerrhsipTranferCall = async (token: string, params: any, interventionUid: string, projectUid: string) => {
-  const uri = `${putUrlApi.ownershipTransfer}/${interventionUid}/${projectUid}/owner`
-  const result = await fetchPutCall(uri, params, token)
-  return result
-}
-
 
 //notification
 

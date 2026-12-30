@@ -19,7 +19,6 @@ export default function ProjectInviteModal() {
   const [inviteData, setInviteData] = useState(null);
   const [loading, setLoading] = useState(false);
   const { accessToken } = useToken()
-  console.log('Project Invite ID:', "I am mounted");
   useEffect(() => {
     checkInviteStatus()
   }, [searchParams]);

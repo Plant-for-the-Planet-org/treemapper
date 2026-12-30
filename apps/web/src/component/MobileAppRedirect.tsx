@@ -140,8 +140,8 @@ const MobileAppRedirectInner: React.FC = () => {
     setTimeout(() => {
       try {
         window.location.href = deepLink;
-      } catch (e) {
-        console.log('Deep link attempt failed');
+      } catch {
+        // The app is not installed: the visitor stays on this page.
       }
     }, 100);
     

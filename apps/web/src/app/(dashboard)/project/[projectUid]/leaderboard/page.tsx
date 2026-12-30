@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { Trophy, Medal, Award, Users, Calendar, ChevronDown, Crown, Loader2, TreeDeciduous, AlertCircle } from 'lucide-react'
+import { Trophy, Medal, Award, Users, Calendar, ChevronDown, Crown, Loader2, TreeDeciduous } from 'lucide-react'
 import { getProjectAnalytics } from '@shared-core/fetchApi/api.fetch'
 import { useToken } from '@/context/useTokenContext'
 import useProjectStore from '@shared-core/store/useProjectStore'
@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { LoadFailed } from '@/component/LoadFailed'
 import { cn } from '@/lib/utils'
 import { track } from '@/lib/analytics/client'
 
@@ -71,11 +71,15 @@ export default function ForestLeaderboard() {
   const [currentPage, setCurrentPage] = useState(1)
   const [hasMore, setHasMore] = useState(true)
   const [totalCount, setTotalCount] = useState(0)
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const selectedProject = useProjectStore(state => state.selectedProject)
   const { accessToken } = useToken()
+  // Only the newest request may fill the list: a slow answer for the last
+  // period must not land in the one chosen after it.
+  const latestRequest = useRef(0)
 
-  const fetchLeaderboard = useCallback(async (page = 1, _timeFilter = 'all-time', append = false) => {
+  const fetchLeaderboard = useCallback(async (page = 1, timeFilter = 'all-time', append = false) => {
+    const request = ++latestRequest.current
     try {
       if (page === 1) {
         setLoading(true)
@@ -83,9 +87,11 @@ export default function ForestLeaderboard() {
       } else {
         setLoadingMore(true)
       }
-      setError(null)
+      setFailed(false)
 
-      const response = await getProjectAnalytics(accessToken || '', selectedProject?.uid)
+      const response = await getProjectAnalytics(accessToken || '', selectedProject?.uid, { page, timeFilter })
+      if (request !== latestRequest.current) return
+      if (response?.statusCode !== 200) throw new Error(response?.message)
       const data = response.data
 
       if (append && page > 1) {
@@ -97,12 +103,15 @@ export default function ForestLeaderboard() {
       setTotalCount(data.totalCount)
       setHasMore(data.currentPage < data.totalPages)
       setCurrentPage(data.currentPage)
-    } catch (err: any) {
+    } catch (err) {
+      if (request !== latestRequest.current) return
       console.error('Error fetching leaderboard:', err)
-      setError(err.message)
+      setFailed(true)
     } finally {
-      setLoading(false)
-      setLoadingMore(false)
+      if (request === latestRequest.current) {
+        setLoading(false)
+        setLoadingMore(false)
+      }
     }
   }, [selectedProject, accessToken])
 
@@ -111,7 +120,7 @@ export default function ForestLeaderboard() {
   }, [selectedProject, selectedFilter, fetchLeaderboard])
 
   // Once per visit, with the period it opens on. Switching periods later is
-  // not a new open (and the period does not change the data yet).
+  // not a new open.
   useEffect(() => {
     track('leaderboard_opened', { period: 'all_time' })
   }, [])
@@ -128,14 +137,15 @@ export default function ForestLeaderboard() {
   const loadMoreRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const marker = loadMoreRef.current
-    if (!marker || !hasMore || loadingMore) return
+    // After a failure the next try is the person's, or this would ask for ever.
+    if (!marker || !hasMore || loadingMore || failed) return
     const observer = new IntersectionObserver((entries) => {
       if (entries[0]?.isIntersecting) loadMore()
     })
     observer.observe(marker)
     return () => observer.disconnect()
     // leaderboardData.length: the marker only mounts once the first page lands.
-  }, [hasMore, loadingMore, currentPage, selectedFilter, leaderboardData.length])
+  }, [hasMore, loadingMore, failed, currentPage, selectedFilter, leaderboardData.length])
 
   return (
     <div className="w-full mx-auto p-6">
@@ -169,20 +179,6 @@ export default function ForestLeaderboard() {
         ))}
       </div>
 
-      {/* Error State */}
-      {error && (
-        <Alert variant="destructive" className="mb-5">
-          <AlertCircle />
-          <AlertTitle>Error loading leaderboard</AlertTitle>
-          <AlertDescription className="space-y-2">
-            <p>{error}</p>
-            <Button variant="outline" size="sm" onClick={() => fetchLeaderboard(1, selectedFilter, false)}>
-              Try again
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
-
       {/* Leaderboard */}
       <Card className="py-0 gap-0 overflow-hidden">
         <div className="px-5 py-4 border-b border-border">
@@ -190,12 +186,18 @@ export default function ForestLeaderboard() {
         </div>
 
         {loading && <LeaderboardSkeleton />}
-        {!loading && leaderboardData.length === 0 && !error && <EmptyState />}
+        {!loading && leaderboardData.length === 0 && !failed && <EmptyState />}
+        {!loading && leaderboardData.length === 0 && failed && (
+          <LoadFailed
+            title="Could not load the leaderboard"
+            onRetry={() => fetchLeaderboard(1, selectedFilter, false)}
+          />
+        )}
 
         {!loading && leaderboardData.length > 0 && (
           <div className="divide-y divide-border">
             {leaderboardData.map((user, index) => {
-              const position = index + 1 + (currentPage - 1) * 20
+              const position = index + 1
               const isOpen = !!openRows[user.uid]
               return (
                 <Collapsible
@@ -275,6 +277,8 @@ export default function ForestLeaderboard() {
                 <span className="text-sm">Loading more champions...</span>
               </div>
             )}
+
+            {failed && !loadingMore && <LoadFailed title="Could not load more champions" onRetry={loadMore} />}
 
             {!hasMore && leaderboardData.length > 0 && (
               <div className="p-5 text-center">

@@ -418,22 +418,12 @@ const SyncMonitoringPlot = ({ isLoggedIn, tokenValid }: Props) => {
     // the server, so this only attaches photos; on success we mark exactly the ones
     // that landed as synced.
     const handleImages = async (plotId: string, projectUid: string): Promise<PlotUploadResult> => {
-        // TEMPORARY: unconditional, see the note on `trace` in monitoringPlotSyncHelper.
-        // eslint-disable-next-line no-console
-        console.log('[PlotPhotoSync] handleImages entered', { plotId, projectUid })
         try {
             const plot = realm.objectForPrimaryKey<MonitoringPlot>(RealmSchema.MonitoringPlot, plotId)
             if (!plot) {
-                // eslint-disable-next-line no-console
-                console.warn('[PlotPhotoSync] plot not found on device', plotId)
                 return { outcome: 'retryable', detail: 'This plot could not be found on the device.' }
             }
             const snapshot = snapshotPlot(plot)
-            // eslint-disable-next-line no-console
-            console.log('[PlotPhotoSync] snapshot ok', {
-                serverUid: (() => { try { return JSON.parse(snapshot.meta_data || '{}')?.serverUid } catch { return 'unparseable' } })(),
-                gallery: galleryFor(plotId).map(g => ({ id: g.image_id, status: g.status, hasLocal: !!g.local_uri, hasCdn: !!g.cdn_url })),
-            })
 
             const { body, uploaded, error, failure, missing } = await buildPlotImagesBody(snapshot, galleryFor(plotId))
             if (missing.length > 0) {
@@ -452,8 +442,6 @@ const SyncMonitoringPlot = ({ isLoggedIn, tokenValid }: Props) => {
                 // and say which step broke. This exit used to be silent, which is
                 // why a stuck photo showed only "failed".
                 if (failure) {
-                    // eslint-disable-next-line no-console
-                    console.warn(`[PlotPhotoSync] no photo uploaded for plot ${plotId}: ${failure}`)
                     addNewLog({ logType: 'DATA_SYNC', message: `Plot photos not uploaded: ${failure} (plot ${plotId})`, logLevel: 'error', statusCode: '' })
                     return { outcome: 'retryable', detail: failure }
                 }
@@ -462,15 +450,6 @@ const SyncMonitoringPlot = ({ isLoggedIn, tokenValid }: Props) => {
 
             const { response, success, status } = await addPlotImages(projectUid, body)
             const result = response?.data
-            // eslint-disable-next-line no-console
-            console.log('[PlotPhotoSync] attach to plot', {
-                plotUid: body.plotUid,
-                sent: body.images.map((i: any) => i.filename),
-                status,
-                success,
-                confirmed: (result?.images || []).map((i: any) => i.filename),
-                message: response?.message,
-            })
             if (success && result) {
                 // Only the filenames the server confirmed are marked synced.
                 const stored = new Set<string>((result.images || []).map((i: any) => i.filename).filter(Boolean))
@@ -496,8 +475,6 @@ const SyncMonitoringPlot = ({ isLoggedIn, tokenValid }: Props) => {
             addNewLog({ logType: 'DATA_SYNC', message: 'Plot image API response error', logLevel: 'error', statusCode: `${status ?? ''}` })
             return { outcome: 'retryable', detail: rejectionDetail(response, status) }
         } catch (error: any) {
-            // eslint-disable-next-line no-console
-            console.warn('[PlotPhotoSync] handleImages threw', error?.message || error)
             addNewLog({ logType: 'DATA_SYNC', message: 'Plot image upload error (Inside Catch)', logLevel: 'error', statusCode: '', logStack: JSON.stringify(error) })
             return { outcome: 'retryable', detail: `Photo sync stopped: ${error?.message || 'unknown error'}` }
         }

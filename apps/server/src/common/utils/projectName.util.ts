@@ -9,25 +9,15 @@ export function createProjectTitle(name) {
 export function removeDuplicatesByScientificSpeciesId(array: any[]) {
   const seen = new Set();
   const uniqueRecords: any[] = [];
-  const duplicates: { index: number; record: any; scientificSpeciesId: any; reason: string }[] = [];
 
-  array.forEach((record, index) => {
+  array.forEach((record) => {
     const scientificSpeciesId = record.scientificSpecies;
 
-    if (seen.has(scientificSpeciesId)) {
-      duplicates.push({
-        index,
-        record,
-        scientificSpeciesId,
-        reason: `Duplicate scientificSpeciesId: ${scientificSpeciesId}`
-      });
-    } else {
+    if (!seen.has(scientificSpeciesId)) {
       seen.add(scientificSpeciesId);
       uniqueRecords.push(record);
     }
   });
-
-  console.log(`Original: ${array.length}, Unique: ${uniqueRecords.length}, Duplicates removed: ${duplicates.length}`);
 
   return uniqueRecords;
 }
@@ -52,11 +42,6 @@ function removeDuplicatesWithDetails(array) {
       seen.add(scientificSpeciesId);
       uniqueRecords.push(record);
     }
-  });
-
-  console.log(`Removed ${duplicates.length} duplicates:`);
-  duplicates.forEach(dup => {
-    console.log(`- Index ${dup.index}: ${dup.aliases} (${dup.scientificSpeciesId})`);
   });
 
   return { uniqueRecords, duplicates };

@@ -14,6 +14,7 @@ import {
   addMonitoringPlotObservations,
 } from '@shared-core/fetchApi/api.fetch';
 import { toast } from 'react-toastify';
+import { LoadFailed } from '@/component/LoadFailed';
 import PlotsOverview, { PlotListItem, PlotGroup } from './component/PlotsOverview';
 import PlotDetails, { PlotDetail } from './component/PlotDetails';
 import EditPlotModal from './component/EditPlotModal';
@@ -78,6 +79,7 @@ const MonitoringPlotsPage = () => {
   const [plots, setPlots] = useState<PlotListItem[]>([]);
   const [groups, setGroups] = useState<PlotGroup[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [detail, setDetail] = useState<PlotDetail | null>(null);
@@ -100,11 +102,15 @@ const MonitoringPlotsPage = () => {
   const fetchPlots = async () => {
     if (!projectUid) return;
     setLoading(true);
+    setLoadFailed(false);
     try {
       const res = await getProjectMonitoringPlots(token, projectUid);
-      setPlots(Array.isArray(res?.data) ? res.data : []);
+      if (res?.statusCode !== 200) throw new Error(res?.message);
+      setPlots(Array.isArray(res.data) ? res.data : []);
     } catch {
-      toast.error('Could not load plots');
+      setLoadFailed(true);
+      // A list that is already on screen stays there, so say it is not fresh.
+      if (plots.length > 0) toast.error('Could not refresh the plots');
     } finally {
       setLoading(false);
     }
@@ -114,7 +120,7 @@ const MonitoringPlotsPage = () => {
     if (!projectUid) return;
     try {
       const res = await getMonitoringPlotGroups(token, projectUid);
-      setGroups(Array.isArray(res?.data) ? res.data : []);
+      if (res?.statusCode === 200) setGroups(Array.isArray(res.data) ? res.data : []);
     } catch {
       // groups are non-critical; ignore
     }
@@ -269,6 +275,12 @@ const MonitoringPlotsPage = () => {
               onAddObservation={() => { setNewObservation(blankObservation()); setShowAddObservation(true); }}
             />
           </div>
+        ) : loadFailed && plots.length === 0 ? (
+          <LoadFailed
+            title="Could not load the monitoring plots"
+            onRetry={() => { fetchPlots(); fetchGroups(); }}
+            className="py-24"
+          />
         ) : (
           <PlotsOverview
             plots={plots}

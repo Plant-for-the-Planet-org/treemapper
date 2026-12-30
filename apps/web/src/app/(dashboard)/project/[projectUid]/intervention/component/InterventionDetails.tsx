@@ -38,7 +38,6 @@ import { ExpandableImage, interventionImageSources } from './InterventionImage';
 import { SpeciesCard } from './SpeciesCard';
 import MapDisplayComponent from './InterventionDisplayMap';
 import EditSpeciesModal from './SpeciesEditModal';
-import OwenrshipTransfer from './OwnershipTransferModal';
 import EditInterventionModal from './EditInterventionModal';
 import SatelliteCountModal from './SatelliteCountModal';
 import { InterventionMetadata } from './InterventionMetadata';
@@ -143,11 +142,6 @@ interface Intervention {
   metadata?: Record<string, unknown>;
 }
 
-interface ProjectDetails {
-  uid: string;
-  userRole?: string;
-}
-
 interface InterventionDetailsProps {
   intervention: Intervention;
   onUpdate?: (uid: string, updates: Record<string, unknown>) => Promise<void>;
@@ -155,7 +149,6 @@ interface InterventionDetailsProps {
   accessToken: string;
   selectedProject: string;
   userDetails?: { id?: string | number };
-  selectedProjectDetails: ProjectDetails;
   sites?: Site[];
   onBack?: () => void;
   // Grid cell the intervention sits in, e.g. "D4", when its site has a grid.
@@ -202,7 +195,6 @@ export const InterventionDetails = ({
   accessToken,
   selectedProject,
   userDetails,
-  selectedProjectDetails,
   sites = [],
   onBack,
   gridCell,
@@ -210,7 +202,6 @@ export const InterventionDetails = ({
   const [showLocationDialog, setShowLocationDialog] = useState(false);
   const [showImageDialog, setShowImageDialog] = useState(false);
   const [showSpeciesDialog, setShowSpeciesDialog] = useState(false);
-  const [showOwnerDialog, setShowOwnerDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showSatelliteCount, setShowSatelliteCount] = useState(false);
@@ -617,16 +608,6 @@ export const InterventionDetails = ({
         accept="image/*"
         description="Upload a representative image for this intervention."
         onUpload={(file) => handleFileUpload('image', file)}
-      />
-
-      <OwenrshipTransfer
-        isModalOpen={showOwnerDialog}
-        setIsModalOpen={setShowOwnerDialog}
-        intervention={intervention}
-        owner={intervention.owner}
-        handleTransferComplete={() => { }}
-        selectedProject={selectedProjectDetails.uid}
-        token={accessToken}
       />
 
       {/* Species Management Dialog */}

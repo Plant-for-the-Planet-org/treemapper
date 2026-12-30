@@ -82,7 +82,6 @@ export const TreeCard = ({
   }, [tree]);
 
   const handleImageUpload = async (file: File) => {
-    console.log(`Uploading image for tree ${localTree.hid}:`, file);
     await onUpdate?.(localTree.hid, { image: file });
   };
 

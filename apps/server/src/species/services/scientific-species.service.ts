@@ -18,7 +18,7 @@ export class ScientificSpeciesService {
       const batch = species.slice(i, i + batchSize);
 
       try {
-        const result = await this.drizzle.db.transaction(async (tx) => {
+        await this.drizzle.db.transaction(async (tx) => {
           const batchData = batch.map(speciesData => ({
             uid: speciesData.guid,
             scientificName: speciesData.scientific_name,
@@ -29,8 +29,6 @@ export class ScientificSpeciesService {
             .values(batchData)
             .returning();
         });
-
-        console.log(`Processed batch ${i / batchSize + 1}, inserted ${result.length} records`);
 
       } catch (error) {
         console.error(`Error in batch ${i / batchSize + 1}:`, error);

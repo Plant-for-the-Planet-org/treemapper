@@ -1380,7 +1380,6 @@ export class MobileService {
   async createNewProject(createProjectData: CreateProjectRequest, userData: ExtendedUser): Promise<CreateProjectResponse> {
     const { name, workspaceType, projectType, target } = createProjectData;
     const { id: userId, primaryProjectUid } = userData;
-    console.log('Creating project in workspace type:', name, workspaceType, projectType, target);
     const workspaceData = await this.drizzleService.db.select({ id: workspace.id, uid: workspace.uid }).from(workspace).where(eq(workspace.slug, 'private-projects')).limit(1)
     if (!workspaceData || workspaceData.length === 0) {
       throw 'Server side workspace issue'

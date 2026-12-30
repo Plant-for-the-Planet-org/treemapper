@@ -6,6 +6,7 @@ import { area as turfArea } from '@turf/turf'
 import { getUserProjectSites } from '@shared-core/fetchApi/api.fetch'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { LoadFailed } from '@/component/LoadFailed'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -59,18 +60,27 @@ export function SitesPanel({
 }) {
   const [sites, setSites] = useState<Site[]>([])
   const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!token || !projectUid) return
     let cancelled = false
 
     setLoading(true)
+    setFailed(false)
     getUserProjectSites(token, projectUid)
       .then((res: ApiResponse<Site[] | { sites: Site[] }>) => {
-        if (cancelled || res?.statusCode !== 200) return
+        if (cancelled) return
+        if (res?.statusCode !== 200) {
+          setFailed(true)
+          return
+        }
         setSites(Array.isArray(res.data) ? res.data : (res.data?.sites ?? []))
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!cancelled) setFailed(true)
+      })
       .finally(() => {
         if (!cancelled) setLoading(false)
       })
@@ -78,7 +88,7 @@ export function SitesPanel({
     return () => {
       cancelled = true
     }
-  }, [token, projectUid])
+  }, [token, projectUid, attempt])
 
   const activeSites = useMemo(() => sites.filter((s) => s.status !== 'deactivated'), [sites])
 
@@ -108,10 +118,10 @@ export function SitesPanel({
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <StatCard title="Total Sites" value={formatNumber(activeSites.length)} icon={MapPin} loading={loading} />
+        <StatCard title="Total Sites" value={failed ? '-' : formatNumber(activeSites.length)} icon={MapPin} loading={loading} />
         <StatCard
           title="Total Area"
-          value={`${totalArea.toFixed(2)} ha`}
+          value={failed ? '-' : `${totalArea.toFixed(2)} ha`}
           icon={MapPin}
           loading={loading}
         />
@@ -124,7 +134,7 @@ export function SitesPanel({
             variant="outline"
             size="sm"
             className="gap-2"
-            disabled={activeSites.length === 0}
+            disabled={failed || activeSites.length === 0}
             onClick={() => {
               track('data_exported', { what: 'sites', format: 'csv', source: 'data_explorer' })
               downloadCsv(exportRows, `${safeFileName(projectName)}__Sites`)
@@ -138,6 +148,8 @@ export function SitesPanel({
       >
         {loading ? (
           <Skeleton className="h-52 w-full mx-6" />
+        ) : failed ? (
+          <LoadFailed title="Could not load the sites" onRetry={() => setAttempt((n) => n + 1)} />
         ) : activeSites.length === 0 ? (
           <EmptyState message="No sites found" />
         ) : (

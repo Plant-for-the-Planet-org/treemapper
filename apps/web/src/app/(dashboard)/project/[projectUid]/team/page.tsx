@@ -211,7 +211,7 @@ const TeamsDashboard = () => {
             // activity feed are independent reads — fire them together.
             const [membersRes, leaderboardRes, activityRes] = await Promise.all([
                 getTeamMemebers(accessToken || '', SelectedProject?.uid),
-                getProjectAnalytics(accessToken || '', SelectedProject?.uid || '', 1000).catch(() => null),
+                getProjectAnalytics(accessToken || '', SelectedProject?.uid || '', { pageSize: 1000 }).catch(() => null),
                 getProjectTeamActivity(accessToken || '', SelectedProject?.uid || '', 20).catch(() => null),
             ])
 

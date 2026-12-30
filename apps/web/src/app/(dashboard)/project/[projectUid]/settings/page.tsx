@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams, useParams } from 'next/navigation'
 import {
   Settings, Users, MapPin, Shield, Trash2, Save, Leaf,
-  Globe, Info, FileText, Upload, AlertTriangle, Lock,
+  Globe, Info, FileText, AlertTriangle, Lock,
   Check, Loader2, Video, AlertCircle, Image as ImageIcon, ImagePlus, X,
   Key, Copy, RefreshCw, AtSign, Ruler } from 'lucide-react'
 
@@ -615,16 +615,6 @@ const FeaturesSettings = ({ projectData, handleToggleChange, handleApprovalSourc
       disabled={!canEdit}
     /> */}
 
-    {/* TODO: wire bulkUploadEnabled to the API (add to prepareDataForApi + backend field) — currently UI-only */}
-    <FeatureToggle
-      icon={Upload}
-      title="Bulk upload"
-      description="Allow team members to import interventions in bulk from CSV or custom formats."
-      checked={projectData.bulkUploadEnabled}
-      onToggle={() => handleToggleChange('bulkUploadEnabled')}
-      disabled={!canEdit}
-    />
-
     <ApiSettings
       projectUid={projectUid}
       accessToken={accessToken}
@@ -754,7 +744,7 @@ const ProjectSettings = () => {
     description: '', purpose: '', classification: '', intensity: '', country: '',
     image: null, location: null, originalGeometry: null, metadata: {}, approvalBoardEnabled: false,
     approvalSettings: DEFAULT_APPROVAL_SETTINGS,
-    leaderboardEnabled: true, bulkUploadEnabled: true, apiEnabled: false, status: '',
+    leaderboardEnabled: true, apiEnabled: false, status: '',
   })
 
   // Platform-linked projects are read-only by default. Editing is allowed for:
@@ -831,7 +821,6 @@ const ProjectSettings = () => {
         approvalBoardEnabled: result.data.approvalBoardEnabled ?? false,
         approvalSettings: normalizeApprovalSettings(result.data.approvalSettings),
         leaderboardEnabled: result.data.leaderboardEnabled ?? true,
-        bulkUploadEnabled: result.data.bulkUploadEnabled ?? true,
         apiEnabled: result.data.apiEnabled ?? false,
         status: result.data.status || '',
       }

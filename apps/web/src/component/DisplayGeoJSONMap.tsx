@@ -43,7 +43,6 @@ const MapComponent = ({
   }, [geoJsonData]);
   const handleFly=()=>{
      if (!geoJsonData || !mapRef.current) return;
-    console.log('GeoJSON data received:', geoJsonData);
     try {
       // Get bounds and center using Turf.js
       const bounds = turf.bbox(geoJsonData);

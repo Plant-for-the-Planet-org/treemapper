@@ -59,7 +59,6 @@ export class ProjectCacheService {
 
     async refreshWorspaceId(workspaceUid: string, workspaceId: number): Promise<void> {
        try{
-        console.log(`Refreshing workspace ID for ${workspaceUid} to ${workspaceId}`);
          await this.cacheService.delete(`work:${workspaceUid}`)
         await this.cacheService.set(`work:${workspaceUid}`, workspaceId, CACHE_TTL.FOREVER);
        }catch (error) {

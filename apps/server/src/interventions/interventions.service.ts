@@ -3490,8 +3490,6 @@ async interventionEdit(
         throw new Error('Invalid project ID provided');
       }
 
-      console.log(`Fetching interventions for project: ${projectId}`);
-
       let interventionsQuery;
 
       try {
@@ -3547,8 +3545,6 @@ async interventionEdit(
           )
           .orderBy(intervention.interventionStartDate);
 
-        console.log(`Found ${interventionsQuery.length} interventions for project ${projectId}`);
-
         // Process and validate the results
         const interventions: any[] = interventionsQuery
           .map(row => {
@@ -3600,8 +3596,6 @@ async interventionEdit(
           })
           .filter(Boolean); // Remove null entries
 
-        console.log(`Successfully processed ${interventions.length} valid interventions`);
-
         if (interventions.length === 0) {
           console.warn(`No valid interventions found for project ${projectId}`);
           return {
@@ -3616,8 +3610,6 @@ async interventionEdit(
 
         // Calculate bounds from all intervention locations
         const bounds = this.calculateBounds(interventions);
-
-        console.log('Calculated bounds:', bounds);
 
         return {
           interventions,

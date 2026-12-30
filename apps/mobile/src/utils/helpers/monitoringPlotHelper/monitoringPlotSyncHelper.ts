@@ -57,20 +57,6 @@ const mimeTypeOf = (uri: string): string => {
 /** One photo's upload: the stored filename when it landed, the reason when not. */
 export type PhotoUploadAttempt = { filename?: string; reason?: string }
 
-// A step-by-step trace of photo uploads in the Metro console, dev builds only.
-// Photo sync has failed with nothing to go on more than once; one run with this
-// on names the exact step that breaks.
-// TEMPORARY: logs in every build, not only dev, while photo sync is being
-// diagnosed on device. Put the __DEV__ guard back once it is confirmed working.
-const trace = (message: string, extra?: unknown) => {
-  // eslint-disable-next-line no-console
-  console.log(`[PlotPhotoSync] ${message}`, extra ?? '')
-}
-const traceFail = (message: string, extra?: unknown) => {
-  // eslint-disable-next-line no-console
-  console.warn(`[PlotPhotoSync] ${message}`, extra ?? '')
-}
-
 /**
  * Upload one photo and say what happened.
  *
@@ -86,7 +72,6 @@ export const uploadPlotImageDetailed = async (
   folder = 'tree',
 ): Promise<PhotoUploadAttempt> => {
   if (!uri) {
-    traceFail('no file uri on the photo row')
     return { reason: 'The photo has no file on this device.' }
   }
   if (/^https?:\/\//i.test(uri)) return { filename: uri }
@@ -94,7 +79,6 @@ export const uploadPlotImageDetailed = async (
   try {
     const filePath = updateFilePath(uri)
     const mimeType = mimeTypeOf(filePath)
-    trace('start', { stored: uri, resolved: filePath, mimeType, name: fileNameOf(filePath) })
     step = 'asking the server for an upload link'
     const presigned = await presingedUrl({
       // The extension decides the stored key's extension, so send the real name.
@@ -106,15 +90,7 @@ export const uploadPlotImageDetailed = async (
     // own errors and returns { success: false, data: null }, which the response
     // interceptor still stamps code: 'success', so `code` cannot tell us anything.
     const link = presigned.response?.data?.data
-    trace('upload link', {
-      httpOk: presigned.success,
-      status: presigned.status,
-      envelopeCode: presigned.response?.code,
-      innerSuccess: presigned.response?.data?.success,
-      hasLink: !!link?.uploadUrl,
-    })
     if (!presigned.success || !link?.uploadUrl) {
-      traceFail('no upload link', presigned.response)
       return {
         reason: presigned.success
           ? 'The server would not give an upload link for this photo.'
@@ -127,17 +103,11 @@ export const uploadPlotImageDetailed = async (
       body: { uri: filePath, type: mimeType, name: link.fileName || 'image.jpg' } as any,
       headers: { 'Content-Type': mimeType },
     })
-    trace('storage PUT', { status: uploadResponse.status, ok: uploadResponse.ok })
     if (!uploadResponse.ok) {
-      let body = ''
-      try { body = (await uploadResponse.text()).slice(0, 300) } catch (_) { body = '' }
-      traceFail('storage refused the PUT', { status: uploadResponse.status, body })
       return { reason: `Photo storage refused the upload (error ${uploadResponse.status}).` }
     }
-    trace('stored', link.fileName)
     return { filename: link.fileName }
   } catch (error: any) {
-    traceFail(`threw while ${step}`, error?.message || error)
     return { reason: `Failed while ${step}: ${error?.message || 'unknown error'}` }
   }
 }

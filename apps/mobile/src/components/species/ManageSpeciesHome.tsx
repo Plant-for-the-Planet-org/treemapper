@@ -123,7 +123,6 @@ const ManageSpeciesHome = (props: Props) => {
   const displayedSpecies = showingProjectSpecies
     ? userProjectSpecies
     : userFavSpecies
-  console.log('displayedSpecies', displayedSpecies)
   return (
     <FlashList
       data={displayedSpecies}

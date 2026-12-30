@@ -420,7 +420,6 @@ export function CreateProjectUI() {
                 payload,
                 SelectedProject?.uid || ''
             );
-            console.log('Create site response:', response);
             if (response.statusCode === 200) {
                 track('site_created', { method: boundarySource ?? 'drawn', site_type: formData.projectType });
                 toast.success('Site created successfully!');

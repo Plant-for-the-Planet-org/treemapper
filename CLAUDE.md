@@ -705,10 +705,6 @@ it is genuinely closed.
 - **Placeholder shipped in `<head>`**: `src/app/layout.tsx` sets
   `'apple-itunes-app': 'app-id=YOUR_APP_ID, app-argument=.../dashboard'`. The
   id is unfilled and the argument points at what is now a redirect stub.
-- **`src/sites/ttc-sync.service.ts:184`** logs the whole TTC create-site
-  response with `console.log` on every sync. Noisy, and response bodies are
-  exactly the kind of thing that quietly grows to hold something you did not
-  mean to publish. Prefer the injected `Logger` at debug level.
 - **No tests outside `apps/server`** (45 suites, 380 tests on 2026-12-29).
   `apps/web` and `apps/mobile` have none.
 

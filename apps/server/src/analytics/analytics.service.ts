@@ -1457,7 +1457,9 @@ async getProjectLeaderboard(
     .orderBy(
       desc(userInterventionsSubquery.totalTrees),
       desc(userInterventionsSubquery.totalInterventions),
-      desc(sql`COALESCE(${userSpeciesSubquery.totalSpecies}, 0)`)
+      desc(sql`COALESCE(${userSpeciesSubquery.totalSpecies}, 0)`),
+      // Without a fixed order for equal scores, a person can be on two pages or on none.
+      userInterventionsSubquery.uid
     )
     .limit(parsedPageSize)
     .offset(skip);

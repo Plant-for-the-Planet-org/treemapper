@@ -557,7 +557,6 @@ const TreeMapperUI = () => {
             accessToken={accessToken || ''}
             selectedProject={selectedProject?.uid || ''}
             userDetails={{ id: userDetails?.user?.uid }}
-            selectedProjectDetails={selectedProject || { uid: '' }}
             sites={sites}
             gridCell={cellOf(selectedIntervention)}
             onBack={() => setMobileView('list')}

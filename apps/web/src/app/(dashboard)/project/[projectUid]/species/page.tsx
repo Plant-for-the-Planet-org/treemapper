@@ -471,9 +471,12 @@ const SpeciesManagementDashboard = () => {
       let fileName = ''
       if (imageDetails) {
         const uplaodResponse = await uploadImage()
-        if (uplaodResponse.success) {
-          fileName = uplaodResponse.fileName
+        if (!uplaodResponse.success) {
+          // The window stays open with everything in it, so Save can be tried again.
+          toast.error('The photo could not be uploaded, so nothing was saved. Please try again.')
+          return
         }
+        fileName = uplaodResponse.fileName
       }
       if (fileName) {
         payLoad['image'] = fileName
@@ -481,7 +484,6 @@ const SpeciesManagementDashboard = () => {
 
       if (isAddingNew) {
         payLoad['scientificSpeciesId'] = editForm.uid;
-        console.log('payLoad', payLoad);
         const resp = await createNewProjectSpecies(accessToken || '', payLoad, selectedProject?.uid);
         if (resp.statusCode === 201 || resp.statusCode === 200) {
           track('species_added', { scope: 'project' })
@@ -525,7 +527,6 @@ const SpeciesManagementDashboard = () => {
 
   const handleDelete = async () => {
     setIsRemoving(true);
-    console.log('Deleting species with UID:', selectedSpecies);
     try {
       if (selectedSpecies.isUnknown) {
         // For unknown species, you might want to call a different API
@@ -533,7 +534,6 @@ const SpeciesManagementDashboard = () => {
         setUnknownSpecies(prev => prev.filter(s => s.uid !== selectedSpecies.uid));
         toast.success('Unknown species removed');
       } else {
-        console.log('Removing scientific species with projectSpeciesUid:', selectedSpecies.projectSpeciesUid);
         // For project species
         const response = await removePrjSpecies(accessToken || '', selectedProject?.uid, selectedSpecies.projectSpeciesUid);
         if (response.statusCode === 200) {
@@ -642,17 +642,9 @@ const SpeciesManagementDashboard = () => {
 
   // Bulk operations
   const handleCheckboxChange = (uid) => {
-    console.log('Checkbox clicked for UID:', uid);
-    console.log('Current selected:', selectedUnknownSpecies);
-
-    setSelectedUnknownSpecies(prev => {
-      const newSelection = prev.includes(uid)
-        ? prev.filter(id => id !== uid)
-        : [...prev, uid];
-
-      console.log('New selection:', newSelection);
-      return newSelection;
-    });
+    setSelectedUnknownSpecies(prev => prev.includes(uid)
+      ? prev.filter(id => id !== uid)
+      : [...prev, uid]);
   };
 
 

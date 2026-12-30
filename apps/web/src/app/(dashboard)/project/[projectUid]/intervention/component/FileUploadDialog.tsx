@@ -174,7 +174,6 @@ export const FileUploadMapDialog = ({
   };
 
   const handleUpdateGeoJSON = (geoJSON: unknown) => {
-    console.log('GeoJSON updated from map:', geoJSON);
     setDrawnGeoJSON(geoJSON);
   };
 
