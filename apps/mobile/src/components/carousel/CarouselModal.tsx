@@ -102,6 +102,8 @@ const CarouselModal = () => {
   return (
     <View style={styles.container}>
       <Carousel
+        // Tapping another record on the map brings new cards: start at the first.
+        key={adjacentIntervention[0]?.intervention_id ?? 'single'}
         data={getData()}
         width={width}
         height={150}

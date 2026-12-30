@@ -41,6 +41,9 @@ const displayMapSlice = createSlice({
     updateAdjacentIntervention(state, action: PayloadAction<InterventionData[]>) {
       state.showOverlay = true
       state.adjacentIntervention = action.payload
+      // A new set of cards starts at its first one, the tapped record.
+      state.activeInterventionIndex = 0
+      state.activeIndex = 0
     },
     updateActiveInterventionIndex(state, action: PayloadAction<number>) {
       state.activeInterventionIndex = action.payload

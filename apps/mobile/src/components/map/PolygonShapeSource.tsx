@@ -9,19 +9,21 @@ import { FillColor, NEW_PRIMARY, WHITE } from 'src/utils/constants/colors'
 
 const polyline: StyleProp<LineLayerStyle> = {
   lineWidth: 2,
-  lineOpacity: 1,
   lineJoin: 'bevel',
 }
 
 interface Props {
   geoJSON: any
+  // The record the user tapped. It stays strong and all others are dimmed, so
+  // the team can still see what lies around it.
+  selectedId?: string
   onShapeSourcePress: (id: string, isPlot?: boolean) => void
 }
 
 
 
 const PolygonShapeSource = (props: Props) => {
-  const { geoJSON, onShapeSourcePress } = props
+  const { geoJSON, selectedId, onShapeSourcePress } = props
   const isSatellite = useSelector(
     (state: RootState) => state.displayMapState.mainMapView === 'SATELLITE'
   )
@@ -30,6 +32,15 @@ const PolygonShapeSource = (props: Props) => {
       onShapeSourcePress(e.nativeEvent.features[0].properties.id || '', e.nativeEvent.features[0].properties.isPlot || false)
     }
   }
+  const isSelected: any = ['==', ['get', 'id'], selectedId || '']
+  const opacity = (normal: number, dimmed: number): any =>
+    selectedId ? ['case', isSelected, normal, dimmed] : normal
+  // An entire site is a dot, and shows its shape only while it is selected.
+  const shapeFilter: any = [
+    'all',
+    ['==', ['geometry-type'], 'Polygon'],
+    ['any', ['==', ['get', 'site'], false], isSelected],
+  ]
   return (
     <GeoJSONSource
       id={'polygon'}
@@ -39,25 +50,25 @@ const PolygonShapeSource = (props: Props) => {
         id={'polyFill'}
         type="fill"
         style={{
-          fillOpacity: 0.5,
+          fillOpacity: opacity(0.5, 0.15),
           fillColor: FillColor
         }}
-        filter={['all', ['==', ['get', 'site'], false], ['==', ['geometry-type'], 'Polygon']]}
+        filter={shapeFilter}
       />
       <Layer
         id={'polyline'}
         type="line"
         style={{
-          ...polyline, lineColor: FillColor
+          ...polyline, lineColor: FillColor, lineOpacity: opacity(1, 0.5)
         }}
-        filter={['all', ['==', ['get', 'site'], false], ['==', ['geometry-type'], 'Polygon']]}
+        filter={shapeFilter}
       />
       <Layer
         id={'singleSelectedPointHalo'}
         type="circle"
         style={{
           circleColor: isSatellite ? WHITE : NEW_PRIMARY,
-          circleOpacity: 0.9,
+          circleOpacity: opacity(0.9, 0.4),
           circleRadius: 8,
         }}
         filter={['all', ["==", ["geometry-type"], "Point"], ['==', ['get', 'site'], false]]} />
@@ -65,7 +76,8 @@ const PolygonShapeSource = (props: Props) => {
         id={'singleSelectedPolyCircle'}
         type="circle"
         style={{
-          circleOpacity: 0.8,
+          circleOpacity: opacity(0.8, 0.4),
+          circleStrokeOpacity: opacity(1, 0.4),
           circleColor: FillColor,
           circleRadius: 5,
           circleStrokeWidth: 2,
@@ -73,7 +85,8 @@ const PolygonShapeSource = (props: Props) => {
         }}
         filter={['all', ["==", ["geometry-type"], "Point"], ['==', ['get', 'site'], false]]} />
       <Layer id={'entireSite'} type="circle" style={{
-        circleOpacity: 0.9, circleColor: FillColor,
+        circleOpacity: opacity(0.9, 0.4), circleColor: FillColor,
+        circleStrokeOpacity: opacity(1, 0.4),
         circleStrokeWidth: 2,
         circleStrokeColor: isSatellite ? NEW_PRIMARY : WHITE,
         circleRadius: [
@@ -89,7 +102,7 @@ const PolygonShapeSource = (props: Props) => {
         ],
         circleTranslate: [0, 0]
       }}
-        filter={['==', ['get', 'site'], true]}
+        filter={['all', ['==', ['get', 'site'], true], ['any', ['!', isSelected], ['==', ['geometry-type'], 'Point']]]}
       />
     </GeoJSONSource>
   )
