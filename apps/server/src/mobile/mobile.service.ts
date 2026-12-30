@@ -578,8 +578,6 @@ export class MobileService {
     dto: RecordPlannedInterventionDto,
     membership: ProjectGuardResponse,
   ): Promise<any> {
-    this.logger.log(`[recordPlanned] ENTRY uid=${interventionUid} project=${membership?.projectId} user=${membership?.userId}`);
-    this.logger.log(`[recordPlanned] dto=${JSON.stringify(dto)}`);
     try {
       // 1. Load the plan and confirm it belongs to this project.
       const [interventionRow] = await this.drizzleService.db
@@ -608,7 +606,6 @@ export class MobileService {
       if (interventionRow.type !== 'single-tree-registration') {
         throw new BadRequestException('Only single-tree plans can be recorded with this endpoint');
       }
-      this.logger.log(`[recordPlanned] step1 loaded intervention id=${interventionRow.id} type=${interventionRow.type} status=${interventionRow.status}`);
 
       // 2. Resolve the species the plan was created with (single-tree => one).
       const [speciesRow] = await this.drizzleService.db
@@ -627,12 +624,9 @@ export class MobileService {
       if (!speciesRow) {
         throw new BadRequestException('Planned intervention has no species to attach a tree to');
       }
-      this.logger.log(`[recordPlanned] step2 species id=${speciesRow.id} name=${speciesRow.speciesName} unknown=${speciesRow.isUnknown}`);
 
       // 3. Does a single tree already exist for this plan? (upsert)
       const existingTree = await this.findPlannedTree(this.drizzleService.db, interventionRow.id);
-
-      this.logger.log(`[recordPlanned] step3 existingTree=${existingTree ? existingTree.id : 'none'}`);
 
       // This route exists to turn a plan into a field record, and any
       // contributor may do that. Once recorded it is an ordinary record, and
@@ -691,9 +685,7 @@ export class MobileService {
         : isPlan
           ? new Date()
           : new Date(interventionRow.interventionStartDate);
-      this.logger.log(`[recordPlanned] step4 geometryPresent=${!!geometry} lat=${latitude} lng=${longitude} plantingDate=${plantingDate?.toISOString?.() ?? plantingDate}`);
 
-      this.logger.log(`[recordPlanned] step5 opening transaction`);
       const recorded = await this.drizzleService.db.transaction(async (tx) => {
         // The phone may try again while its first request still runs. The second
         // one waits here and then finds the tree of the first.
@@ -730,11 +722,9 @@ export class MobileService {
           // so it must never be attached to coordinates it was not taken at.
           if (locationValue !== undefined) updateSet.accuracy = readTreeLocationAccuracy(dto.metadata);
 
-          this.logger.log(`[recordPlanned] tx updating existing tree id=${savedTree.id} set=${JSON.stringify(Object.keys(updateSet))}`);
           await tx.update(tree).set(updateSet).where(eq(tree.id, savedTree.id));
           treeId = savedTree.id;
           treeUid = savedTree.uid;
-          this.logger.log(`[recordPlanned] tx tree updated id=${treeId}`);
         } else {
           // First recording: the plan never had a tree, so create it.
           if (locationValue === undefined) {
@@ -762,14 +752,11 @@ export class MobileService {
             metadata: dto.metadata ?? null,
             accuracy: readTreeLocationAccuracy(dto.metadata),
           };
-          this.logger.log(`[recordPlanned] tx inserting new tree...`);
           const [created] = await tx.insert(tree).values(treePayload).returning();
           treeId = created.id;
           treeUid = created.uid;
           treeHid = created.hid;
-          this.logger.log(`[recordPlanned] tx tree inserted id=${treeId} uid=${treeUid} hid=${treeHid}`);
 
-          this.logger.log(`[recordPlanned] tx inserting treeRecord`);
           await tx.insert(treeRecord).values({
             uid: generateUid('treerec'),
             treeId: created.id,
@@ -779,14 +766,12 @@ export class MobileService {
             height: dto.measurements?.height ?? null,
             width: dto.measurements?.width ?? null,
           });
-          this.logger.log(`[recordPlanned] tx treeRecord inserted`);
         }
 
         // Image row (kept in sync with tree.image). This endpoint is an upsert,
         // so re-recording the same tree must not pile up duplicate image rows:
         // update the existing one for this tree if present, else insert.
         if (dto.image?.filename) {
-          this.logger.log(`[recordPlanned] tx image upsert for treeId=${treeId} filename=${dto.image.filename}`);
           const [existingImage] = await tx
             .select({ id: image.id })
             .from(image)
@@ -798,7 +783,6 @@ export class MobileService {
             .limit(1);
 
           if (existingImage) {
-            this.logger.log(`[recordPlanned] tx updating existing image id=${existingImage.id}`);
             await tx.update(image).set({
               type: (dto.image.type as any) || 'overview',
               filename: dto.image.filename,
@@ -808,7 +792,6 @@ export class MobileService {
               updatedAt: new Date(),
             }).where(eq(image.id, existingImage.id));
           } else {
-            this.logger.log(`[recordPlanned] tx inserting new image row`);
             await tx.insert(image).values({
               uid: generateUid('img'),
               entityId: treeId,
@@ -820,7 +803,6 @@ export class MobileService {
               uploadedById: membership.userId,
             });
           }
-          this.logger.log(`[recordPlanned] tx image upsert done`);
         }
 
         // The plan is now recorded in the field. Move the intervention window to
@@ -843,15 +825,12 @@ export class MobileService {
           interventionSet.location = locationValue;
           interventionSet.originalGeometry = geometry;
         }
-        this.logger.log(`[recordPlanned] tx updating intervention id=${interventionRow.id} -> completed`);
         await tx.update(intervention)
           .set(interventionSet)
           .where(eq(intervention.id, interventionRow.id));
 
-        this.logger.log(`[recordPlanned] tx done, returning treeUid=${treeUid} treeHid=${treeHid}`);
         return { treeUid, treeHid };
       });
-      this.logger.log(`[recordPlanned] step6 transaction COMMITTED tree=${JSON.stringify(recorded)}`);
 
       // The write is already committed. Building the response must not fail the
       // request: if the read-back throws, the recording still succeeded, so we
@@ -859,16 +838,13 @@ export class MobileService {
       // would leave the client retrying a record that is already done).
       let updated: Awaited<ReturnType<typeof this.getSingleIntervention>> = null;
       try {
-        this.logger.log(`[recordPlanned] step7 read-back getSingleIntervention`);
         updated = await this.getSingleIntervention(interventionUid, interventionRow.userId);
-        this.logger.log(`[recordPlanned] step7 read-back ok`);
       } catch (readError) {
         this.logger.error(
           `recordPlannedIntervention read-back failed for ${interventionUid}: ${readError?.message}`,
           readError?.stack,
         );
       }
-      this.logger.log(`[recordPlanned] SUCCESS uid=${interventionUid} returning 200`);
       return {
         success: true,
         statusCode: 200,

@@ -53,7 +53,6 @@ export function AuthInitializer() {
         }
 
         if (error === 'auth_failed') {
-          console.warn('Auth previously failed, skipping silent auth');
           cleanUrl(['error', 'reason']);
           return;
         }

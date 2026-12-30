@@ -44,7 +44,6 @@ export class ProjectPermissionsGuard implements CanActivate {
     }
     const request = context.switchToHttp().getRequest();
     const userId = request.user?.id;
-    this.logger.debug(`[ProjectGuard] ${request.method} ${request.url} userId=${userId} roles=${JSON.stringify(roles)} perms=${JSON.stringify(requiredPerms)}`);
     if (!userId) {
       this.logger.warn(`[ProjectGuard] DENY: no userId (unauthenticated)`);
       throw new UnauthorizedException('Authentication required');
@@ -75,10 +74,8 @@ export class ProjectPermissionsGuard implements CanActivate {
     }
 
     let membership = await this.projectCacheService.getUserProject(projectUid, userId);
-    let source = membership ? 'cache' : 'none';
     if (!membership) {
       membership = await this.projectsService.getMemberRoleFromUid(projectUid, userId);
-      if (membership) source = 'db';
     }
     if (!membership) {
       const wsInfo = await this.projectsService.getWorkspaceAdminRoleForProject(projectUid, userId);
@@ -98,9 +95,7 @@ export class ProjectPermissionsGuard implements CanActivate {
         // admin; a route that needs membership of the project itself checks it.
         viaWorkspaceAdmin: true,
       };
-      source = 'workspaceAdmin';
     }
-    this.logger.debug(`[ProjectGuard] membership source=${source} projectId=${membership.projectId} role=${membership.role} extraPerms=${JSON.stringify(membership.extraPermissions ?? [])}`);
     let hasRole = roles ? roles.includes(membership.role) : false;
     const extraPermissions = membership.extraPermissions ?? [];
     const hasPerm = requiredPerms
@@ -126,7 +121,6 @@ export class ProjectPermissionsGuard implements CanActivate {
           restrictedSites: null,
           viaWorkspaceAdmin: true,
         };
-        source = 'workspaceAdminEdit';
         hasRole = true;
       }
     }
@@ -135,7 +129,6 @@ export class ProjectPermissionsGuard implements CanActivate {
       throw new ForbiddenException(`You need one of these roles: ${(roles ?? []).join(', ')} or a matching extra permission to access this resource`);
     }
     request.membership = membership;
-    this.logger.debug(`[ProjectGuard] ALLOW projectId=${membership.projectId} role=${membership.role}`);
     return true;
   }
 }

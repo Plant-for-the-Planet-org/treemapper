@@ -21,7 +21,6 @@ export class StartupService implements OnApplicationBootstrap {
             try {
                 // Test database connection using your DrizzleService
                 await this.drizzleService.db.execute('SELECT 1');
-                console.log('Database connection verified successfully');
                 return;
             } catch (error) {
                 console.log(`Database not ready, retrying... (${retries} attempts left)`, error.message);
@@ -35,7 +34,6 @@ export class StartupService implements OnApplicationBootstrap {
     }
 
     async initializeData() {
-        console.log("Database is ready - running startup tasks");
         try {
             this.workspaceService.cacheWorkspace()
         } catch (error) {

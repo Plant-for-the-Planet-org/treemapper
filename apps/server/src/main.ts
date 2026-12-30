@@ -168,7 +168,6 @@ async function bootstrap() {
 
       const document = SwaggerModule.createDocument(app, config);
       SwaggerModule.setup('api/docs', app, document);
-      logger.log('📚 Swagger documentation available at /api/docs');
     }
 
     // Environment-based port configuration
@@ -182,7 +181,6 @@ async function bootstrap() {
 
     logger.log(`🚀 Server running on port: ${port}`);
     logger.log(`🌐 Base URL: ${baseUrl}`);
-    logger.log(`🔒 All routes protected by JWT authentication`);
     logger.log(`🌐 CORS origins: ${corsOrigins.join(', ')}`);
 
 

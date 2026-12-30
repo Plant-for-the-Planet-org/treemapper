@@ -3597,7 +3597,6 @@ async interventionEdit(
           .filter(Boolean); // Remove null entries
 
         if (interventions.length === 0) {
-          console.warn(`No valid interventions found for project ${projectId}`);
           return {
             interventions: [],
             bounds: {

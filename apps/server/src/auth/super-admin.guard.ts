@@ -1,4 +1,4 @@
-import { Injectable, CanActivate, ExecutionContext, ForbiddenException, Logger } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { DrizzleService } from '../database/drizzle.service';
 import { user } from '../database/schema';
 import { eq } from 'drizzle-orm';
@@ -9,8 +9,6 @@ const cacheKey = (auth0Id: string) => `superadmin:type:${auth0Id}`;
 
 @Injectable()
 export class SuperAdminGuard implements CanActivate {
-  private readonly logger = new Logger(SuperAdminGuard.name);
-
   constructor(
     private drizzleService: DrizzleService,
     private cacheService: CacheService,
@@ -40,8 +38,6 @@ export class SuperAdminGuard implements CanActivate {
         await this.cacheService.set(cacheKey(requestUser.auth0Id), type, SUPERADMIN_TYPE_TTL_MS);
       }
     }
-
-    this.logger.debug(`SuperAdminGuard: auth0Id=${requestUser.auth0Id} resolved type=${type}`);
 
     if (type !== 'superadmin') {
       throw new ForbiddenException('Super admin access required');
