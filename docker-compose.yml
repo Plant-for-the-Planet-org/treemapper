@@ -1,0 +1,47 @@
+# Local resources only. Docker runs what the apps depend on, never the apps
+# themselves: web and server run from your machine, from their own folders.
+#
+#   docker compose up -d                                         # start the resources
+#   cd apps/server && npx ts-node src/database/migrate.ts        # apply the schema
+#   cd apps/server && npx nest start --watch                     # server on :3001
+#   cd apps/web && npm run dev                                   # web on :3000
+#
+# DB: localhost:54323 (user/pass/db: treemapper). apps/server/.env.example
+# already points DATABASE_URL here.
+#
+# Add a service here only for something the apps connect to (a database, a
+# cache, an object store). The Dockerfile is for the Heroku build and is not
+# used by this file.
+
+name: treemapper
+
+services:
+  db:
+    # Pinned on purpose, like every other dependency here. PostGIS is needed:
+    # the schema uses geometry columns and no migration creates the extension.
+    # This image enables it in POSTGRES_DB on first start.
+    #
+    # imresamu/postgis, not the official postgis/postgis: the official one is
+    # amd64 only, so on Apple Silicon it runs under emulation (Docker Desktop
+    # flags it "AMD64"). imresamu/postgis is the same image built for both
+    # amd64 and arm64, with the same init scripts.
+    image: imresamu/postgis:16-3.4
+    environment:
+      POSTGRES_USER: treemapper
+      POSTGRES_PASSWORD: treemapper
+      POSTGRES_DB: treemapper
+    ports:
+      - "54323:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1 on purpose: on first start the image runs a setup server
+      # (the one that enables PostGIS) on the unix socket only. Checking the
+      # socket reports ready before setup is done.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U treemapper -d treemapper"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:
