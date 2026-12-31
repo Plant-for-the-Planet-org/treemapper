@@ -59,7 +59,7 @@ export const MultiSingleTreePanel: React.FC<MultiSingleTreePanelProps> = ({
   const previewTags = Array.from({ length: 3 }, (_, i) => buildTag(tagPrefix, i));
 
   return (
-    <div className="bg-gradient-to-br from-teal-50/80 to-emerald-50/80 backdrop-blur-sm border-2 border-teal-200/60 rounded-2xl p-8 shadow-lg">
+    <div className="bg-gradient-to-br from-teal-50/80 to-emerald-50/80 backdrop-blur-sm border-2 border-teal-200/60 rounded-2xl p-8 max-md:p-4 shadow-lg">
       <div className="flex items-start justify-between gap-6">
         <div className="flex items-start gap-3">
           <div className="w-8 h-8 bg-teal-100 rounded-lg flex items-center justify-center flex-shrink-0">

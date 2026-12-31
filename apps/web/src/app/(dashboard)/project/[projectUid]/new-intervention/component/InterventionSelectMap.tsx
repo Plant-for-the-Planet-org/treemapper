@@ -558,19 +558,21 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
   const showModeToggle = allowsBoth && !isMultiSingleTree && !displayingUploadedGeoJSON;
   const showPolygonControls = selectionMode === 'polygon' && !displayingUploadedGeoJSON;
 
-  const containerStyle: React.CSSProperties = isFullscreen
-    ? {
-        position: 'fixed',
-        inset: 0,
-        width: '100vw',
-        height: '100vh',
-        zIndex: 9999,
-        background: '#000',
-      }
-    : { position: 'relative', width: '100%', height: '100%' };
+  // On phones the panels sit below the map instead of on top of it: the
+  // container is a column there, and an overlay layout from md up.
+  const containerClass = isFullscreen
+    ? 'fixed inset-0 w-screen h-screen z-[9999] bg-black max-md:flex max-md:flex-col max-md:h-dvh'
+    : 'relative w-full h-full';
+  const mapBoxClass = isFullscreen
+    ? 'relative w-full h-full max-md:flex-1 max-md:min-h-0'
+    : 'relative w-full h-full max-md:h-[360px] max-md:border max-md:border-slate-200';
+  const panelClass = `absolute left-[20px] z-[1] bg-white p-[10px] rounded-[4px] shadow-[0_0_10px_rgba(0,0,0,0.1)] max-md:static max-md:rounded-none max-md:shadow-none ${
+    isFullscreen ? 'max-md:p-3' : 'max-md:bg-transparent max-md:p-0 max-md:pt-3'
+  }`;
 
   const mapContent = (
-    <div style={containerStyle}>
+    <div className={containerClass}>
+      <div className={mapBoxClass}>
       <Map
         ref={mapRef}
         {...viewState}
@@ -822,17 +824,7 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
       </Map>
 
       {/* Top-right control cluster: layer toggle + fullscreen */}
-      <div
-        style={{
-          position: 'absolute',
-          top: '12px',
-          right: '12px',
-          zIndex: 2,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '8px',
-        }}
-      >
+      <div className="absolute top-[12px] right-[12px] z-[2] flex flex-col gap-[8px] max-md:flex-row max-md:items-center">
         {/* Basemap layer toggle (pill switch) */}
         <div
           style={{
@@ -880,7 +872,7 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
           style={{ boxShadow: '0 2px 8px rgba(0,0,0,0.12)' }}
         >
           {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-          <span>{isFullscreen ? 'Normal view' : 'Fullscreen'}</span>
+          <span className="max-md:hidden">{isFullscreen ? 'Normal view' : 'Fullscreen'}</span>
         </button>
 
         {/* Done button (only in fullscreen) — disabled until a selection exists.
@@ -911,18 +903,48 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
         })()}
       </div>
 
+      {/* Success Feedback Toast */}
+      {showSuccessFeedback && (
+        <div style={{
+          position: 'absolute',
+          top: '80px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+          color: 'white',
+          padding: '12px 24px',
+          borderRadius: '8px',
+          boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+          zIndex: 1000,
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          animation: 'slideDown 0.3s ease-out'
+        }}>
+          <div style={{ fontSize: '18px' }}>✓</div>
+          <div style={{ fontWeight: '600', fontSize: '14px' }}>
+            {isMultiSingleTree
+              ? 'Tree marked!'
+              : selectionMode === 'point' ? 'Location selected!' : 'Polygon completed!'}
+          </div>
+        </div>
+      )}
+
+      {/* Bulk single-tree mode: marked-trees count badge */}
+      {isMultiSingleTree && (
+        <div className="absolute top-[12px] max-md:top-[60px] left-1/2 -translate-x-1/2 max-md:left-auto max-md:right-[12px] max-md:translate-x-0 z-[2] flex items-center gap-[6px] px-[14px] py-[6px] bg-white rounded-[999px] border border-[rgba(0,0,0,0.06)] shadow-[0_2px_8px_rgba(0,0,0,0.12)]">
+          <MapPin size={14} className="text-teal-600" />
+          <span className="text-xs font-semibold text-slate-900">
+            {markedPoints.length} tree{markedPoints.length === 1 ? '' : 's'} marked
+          </span>
+        </div>
+      )}
+
+      </div>
+
       {/* Mode selection toggle and controls */}
       {(showModeToggle || showPolygonControls) && (
-      <div style={{
-        position: 'absolute',
-        top: '20px',
-        left: '20px',
-        background: 'white',
-        padding: '10px',
-        borderRadius: '4px',
-        boxShadow: '0 0 10px rgba(0,0,0,0.1)',
-        zIndex: 1
-      }}>
+      <div className={`${panelClass} top-[20px]`}>
         <div className="flex flex-col gap-3">
           {/* Point / Polygon mode toggle (only when both are allowed) */}
           {showModeToggle && (
@@ -959,7 +981,7 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
             <div className="flex flex-col gap-2">
               {!polygonCompleted ? (
                 <>
-                  <div className="text-xs text-gray-600 mb-1">
+                  <div className="text-xs text-gray-600 mb-1 max-md:text-left">
                     {polygonPoints.length === 0 
                       ? 'Click on the map to start drawing'
                       : polygonPoints.length < 3
@@ -1032,19 +1054,10 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
 
       {/* Coordinate input form - only show in point mode and not displaying uploaded */}
       {selectionMode === 'point' && !displayingUploadedGeoJSON && (
-        <div style={{
-          position: 'absolute',
-          bottom: '20px',
-          left: '20px',
-          background: 'white',
-          padding: '10px',
-          borderRadius: '4px',
-          boxShadow: '0 0 10px rgba(0,0,0,0.1)',
-          zIndex: 1
-        }}>
-          <div className="flex flex-col sm:flex-row items-start gap-3">
-            <div className="w-full sm:w-auto">
-              <label className="block text-xs mb-1">
+        <div className={`${panelClass} bottom-[20px]`}>
+          <div className="grid grid-cols-2 md:flex md:flex-row items-start gap-3">
+            <div className="w-full md:w-auto">
+              <label className="block text-xs mb-1 max-md:text-left">
                 Latitude:
               </label>
               <input
@@ -1052,12 +1065,12 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
                 name="latitude"
                 value={manualCoords.latitude}
                 onChange={handleCoordChange}
-                className="w-full sm:w-32 px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full md:w-32 px-2 py-2 md:py-1 text-base md:text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
             </div>
 
-            <div className="w-full sm:w-auto">
-              <label className="block text-xs mb-1">
+            <div className="w-full md:w-auto">
+              <label className="block text-xs mb-1 max-md:text-left">
                 Longitude:
               </label>
               <input
@@ -1065,15 +1078,15 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
                 name="longitude"
                 value={manualCoords.longitude}
                 onChange={handleCoordChange}
-                className="w-full sm:w-32 px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full md:w-32 px-2 py-2 md:py-1 text-base md:text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
             </div>
 
-            <div className="w-full sm:w-auto self-end mt-4 sm:mt-0">
+            <div className="col-span-2 w-full md:w-auto self-end">
               <button
                 onClick={handleSetCoordinates}
                 type="button"
-                className={`w-full sm:w-auto ${manualCoords.latitude && manualCoords.longitude ? 'bg-green-800' : 'bg-gray-500'} text-white border-none py-1 px-3 rounded text-sm cursor-pointer hover:bg-blue-600 transition-colors`}
+                className={`w-full md:w-auto ${manualCoords.latitude && manualCoords.longitude ? 'bg-green-800' : 'bg-gray-500'} text-white border-none py-2.5 md:py-1 px-3 rounded text-sm cursor-pointer hover:bg-blue-600 transition-colors`}
               >
                 Set Location
               </button>
@@ -1082,60 +1095,9 @@ const UnifiedMapComponent = ({ updateGeoJSON, uploadedGeoJSON, interventionType,
         </div>
       )}
 
-      {/* Success Feedback Toast */}
-      {showSuccessFeedback && (
-        <div style={{
-          position: 'absolute',
-          top: '80px',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-          color: 'white',
-          padding: '12px 24px',
-          borderRadius: '8px',
-          boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-          zIndex: 1000,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          animation: 'slideDown 0.3s ease-out'
-        }}>
-          <div style={{ fontSize: '18px' }}>✓</div>
-          <div style={{ fontWeight: '600', fontSize: '14px' }}>
-            {isMultiSingleTree
-              ? 'Tree marked!'
-              : selectionMode === 'point' ? 'Location selected!' : 'Polygon completed!'}
-          </div>
-        </div>
-      )}
-
-      {/* Bulk single-tree mode: marked-trees count badge */}
-      {isMultiSingleTree && (
-        <div style={{
-          position: 'absolute',
-          top: '12px',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          background: 'white',
-          padding: '6px 14px',
-          borderRadius: '999px',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
-          border: '1px solid rgba(0,0,0,0.06)',
-          zIndex: 2,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '6px',
-        }}>
-          <MapPin size={14} className="text-teal-600" />
-          <span className="text-xs font-semibold text-slate-900">
-            {markedPoints.length} tree{markedPoints.length === 1 ? '' : 's'} marked
-          </span>
-        </div>
-      )}
-
-      {/* GeoJSON Output Display */}
+      {/* GeoJSON Output Display (covers too much of the map on phones) */}
       {geoJSON && (
-        <div style={{
+        <div className="max-md:hidden" style={{
           position: 'absolute',
           bottom: (selectionMode === 'point' && !displayingUploadedGeoJSON) ? '100px' : '20px',
           left: '20px',

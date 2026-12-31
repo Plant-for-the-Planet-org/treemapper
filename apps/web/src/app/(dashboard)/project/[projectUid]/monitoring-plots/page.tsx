@@ -254,7 +254,7 @@ const MonitoringPlotsPage = () => {
     <div className="w-full flex-1 min-h-0 overflow-y-auto bg-muted/30">
       <div className="p-4 sm:p-6">
         {selectedUid ? (
-          <div className="max-w-[1280px] mx-auto">
+          <div>
             <PlotDetails
               plot={detail}
               loading={detailLoading}

@@ -258,24 +258,6 @@ body {
   }
 }
 
-  /* Wrapper for screens larger than 1920x934 */
-  @media (min-width: 1921px) {
-    .parent {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-    }
-
-    .app-container {
-      width: 1920px;
-      height: 934px;
-      border: 0.5px solid lightgray;
-      border-radius: 12px;
-      box-shadow: 0 0px 0.5px rgb(236, 236, 236);
-    }
-  }
-
   :root {
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.141 0.005 285.823);

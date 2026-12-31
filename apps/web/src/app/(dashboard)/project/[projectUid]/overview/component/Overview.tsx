@@ -1,12 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronLeft, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import StatCardsContainer from './StatCardsContainer'
+import StatCardsContainer, { type OverviewKpiSummary } from './StatCardsContainer'
+import MobileOverview, { MobileProjectPicker } from './MobileOverview'
 import RecentAdditionsComponent from './RecentAdditionsComponent'
 import useProjectStore from '@shared-core/store/useProjectStore'
 import { useToken } from '@/context/useTokenContext'
@@ -20,27 +21,56 @@ const Overview = () => {
     const projectRole = useProjectStore(state => state.selectedProject?.userRole)
     const router = useRouter()
     const { accessToken } = useToken()
+    // null until the width is known, so a phone never mounts the map (and
+    // fetches its data) for one frame before switching to the phone view.
+    // 768px matches Tailwind's md, which the classes below use.
+    const [isDesktop, setIsDesktop] = useState<boolean | null>(null)
+    useEffect(() => {
+        const mql = window.matchMedia('(min-width: 768px)')
+        const update = () => setIsDesktop(mql.matches)
+        update()
+        mql.addEventListener('change', update)
+        return () => mql.removeEventListener('change', update)
+    }, [])
+    const [summary, setSummary] = useState<OverviewKpiSummary | null>(null)
 
     const isAdminOrOwner = projectRole === 'admin' || projectRole === 'owner'
 
     return (
         // min-h: on a short screen the map would otherwise shrink to a thin
-        // strip under the stat cards; past this height the page scrolls instead.
-        <div className="w-full h-full min-h-[520px] flex flex-col overflow-hidden">
+        // strip under the stat cards and monthly chart; past this height the page
+        // scrolls instead.
+        // Phones get no map at all, so there the page simply scrolls.
+        <div className="w-full h-full flex flex-col overflow-y-auto md:overflow-hidden md:min-h-[711px]">
+            {/* Phone only: switch project */}
+            <div className="flex-shrink-0 md:hidden">
+                <MobileProjectPicker />
+            </div>
+
             {/* Stats — visible to all project members */}
             <div className="flex-shrink-0">
-                <StatCardsContainer setTotalTrees={() => {}} />
+                <StatCardsContainer setTotalTrees={() => {}} onSummary={setSummary} />
             </div>
+
+            {/* Phone only: interventions, sites, last upload, site list. Not for a
+                project with no data, where the cards above say so instead. */}
+            {isDesktop === false && !summary?.isEmpty && (
+                <div className="flex-shrink-0 md:hidden">
+                    <MobileOverview summary={summary} token={accessToken} />
+                </div>
+            )}
 
             {/* Map + (admin/owner-only) live-activity panel — side by side.
                 Horizontal padding matches the stat cards (px-4). The gap is only
                 applied when the live-activity panel is open, so when it's closed
                 the map wrapper spans the full row and the left/right columns
                 (calc(25% - 9px)) line up exactly with the stat-card grid. */}
-            <div className={cn('flex-1 flex overflow-hidden px-4 pb-4 pt-1', panelOpen && 'gap-3')}>
+            {/* Hidden on phones, and not mounted there either, so the map and
+                its data never load on a small screen. */}
+            <div className={cn('hidden md:flex flex-1 overflow-hidden px-4 pb-4 pt-1', panelOpen && 'gap-3')}>
                 {/* Map */}
                 <div className="flex-1 overflow-hidden">
-                    {selectedProjectUid ? (
+                    {selectedProjectUid && isDesktop ? (
                         <ProjectMap
                             projectId={selectedProjectUid}
                             token={accessToken}
@@ -60,7 +90,7 @@ const Overview = () => {
                 </div>
 
                 {/* Recent interventions / live-activity — admin & owner only */}
-                {isAdminOrOwner && (
+                {isAdminOrOwner && isDesktop && (
                     <div
                         className={cn(
                             'flex-shrink-0 transition-[width] duration-300 overflow-hidden',

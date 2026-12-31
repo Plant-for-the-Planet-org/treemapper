@@ -148,15 +148,15 @@ const InterventionCreator = ({ goBack }) => {
     <div className="w-full h-full overflow-y-auto bg-gradient-to-br from-slate-50 via-green-50 to-emerald-50">
       {/* Header */}
       <div className="bg-white/80 backdrop-blur-sm border-b border-slate-200/60 sticky top-0 z-40">
-        <div className="w-full mx-auto px-6 py-4">
-          <div className="flex items-center gap-4">
+        <div className="w-full mx-auto px-6 max-md:px-4 py-4">
+          <div className="flex items-center gap-4 max-md:gap-3">
             <button
               type="button"
               onClick={() => window.history.back()}
-              className="flex items-center gap-2 px-4 py-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all duration-200"
+              className="flex items-center gap-2 px-4 py-2 max-md:p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all duration-200"
             >
               <ArrowLeft className="w-5 h-5" />
-              <span className="font-medium">Back</span>
+              <span className="font-medium max-md:sr-only">Back</span>
             </button>
             <div className="h-8 w-px bg-slate-200"></div>
             <div className="flex items-center gap-3">
@@ -181,10 +181,10 @@ const InterventionCreator = ({ goBack }) => {
       </div>
 
       {/* Main Content */}
-      <div className="w-full mx-auto px-6 py-8">
+      <div className="w-full mx-auto px-6 max-md:px-4 py-8">
         <form onSubmit={handleSubmit} className="space-y-8">
           {/* Mode toggle */}
-          <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-slate-200/60 shadow-lg p-6">
+          <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-slate-200/60 shadow-lg p-6 max-md:p-4">
             <div className="flex items-start justify-between gap-6">
               <div className="flex items-start gap-3">
                 <div className="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center flex-shrink-0">

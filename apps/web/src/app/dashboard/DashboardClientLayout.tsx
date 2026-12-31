@@ -11,6 +11,7 @@ import { TokenProvider } from '@/context/useTokenContext';
 import useProjectStore from '@shared-core/store/useProjectStore';
 import ImpersonationBanner from '@/component/header/ImpersonationBanner';
 import DomainJoinBanner from '@/component/header/DomainJoinBanner';
+import SmallScreenNudge from '@/component/header/SmallScreenNudge';
 import useHomeStore from '@shared-core/store/useHomeStore';
 import Spinner from '../../component/Spinner';
 import { useEffect, useState, useCallback } from 'react';
@@ -480,6 +481,9 @@ export default function DashboardClientLayout({ children, variant = 'project' }:
                 {/* Join by email domain, for users not on a team yet. Project
                     pages only, and not while an invite is being handled. */}
                 {showSidebar && variant !== 'workspace' && !inviteFound && <DomainJoinBanner />}
+                {/* Phone widths only: points to a laptop or tablet for the
+                    parts of the dashboard hidden on small screens. */}
+                {showSidebar && <SmallScreenNudge />}
                 <TopBarActionsProvider>
                   {showSidebar && variant !== 'workspace' && <DashboardTopBar />}
                   {/* The one scroll area for page content. The shell above is
