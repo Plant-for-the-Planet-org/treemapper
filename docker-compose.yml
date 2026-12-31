@@ -9,6 +9,9 @@
 # DB: localhost:54323 (user/pass/db: treemapper). apps/server/.env.example
 # already points DATABASE_URL here.
 #
+# Photos: S3-compatible store on http://localhost:9100, bucket
+# treemapper-local. apps/server/.env.example already points R2_* here.
+#
 # Add a service here only for something the apps connect to (a database, a
 # cache, an object store). The Dockerfile is for the Heroku build and is not
 # used by this file.
@@ -43,5 +46,50 @@ services:
       timeout: 3s
       retries: 20
 
+  storage:
+    # Stands in for Cloudflare R2, so photo uploads work without real keys.
+    # The bucket is created by the first upload.
+    image: chrislusf/seaweedfs:4.59
+    command:
+      - server
+      - -dir=/data
+      - -ip=127.0.0.1
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=256
+      - -s3
+      - -s3.config=/etc/seaweedfs/s3.json
+    configs:
+      - source: storage-s3
+        target: /etc/seaweedfs/s3.json
+    ports:
+      # This machine only. The Android emulator still reaches it, as 10.0.2.2.
+      - "127.0.0.1:9100:8333"
+    volumes:
+      - storage-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8333/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+configs:
+  storage-s3:
+    # Local-only keys, the same idea as the db password above. "anonymous" may
+    # only read, so photo URLs open without signing, like the public R2 bucket.
+    content: |
+      {
+        "identities": [
+          {
+            "name": "treemapper",
+            "credentials": [
+              { "accessKey": "treemapper", "secretKey": "treemapper-local" }
+            ],
+            "actions": ["Admin", "Read", "Write", "List"]
+          },
+          { "name": "anonymous", "actions": ["Read:treemapper-local"] }
+        ]
+      }
+
 volumes:
   db-data:
+  storage-data:

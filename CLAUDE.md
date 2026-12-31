@@ -670,8 +670,13 @@ nothing reads it. Copy from
 
 - **R2 is required at boot, not optional.** `R2Service` throws in its
   constructor if any `R2_*` var or `MODE` is empty, so the server never starts.
-  The examples carry placeholders so it boots; uploads fail until real values
-  are set.
+  The example values point at the `storage` service in compose, so uploads work
+  without real keys. The client uploads straight to `R2_ENDPOINT`, so that host
+  must be reachable from the device: use `http://10.0.2.2:9100` for the Android
+  emulator. `AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED` is needed there,
+  or the store refuses every signed upload with `BadDigest`. Photos are still
+  *shown* from the CDN base in the web and mobile `.env`, so local uploads look
+  blank unless that points at the store too.
 - Auth0 domain and audience are public and fixed
   (`accounts.plant-for-the-planet.org`, `urn:plant-for-the-planet`, hard-coded
   in `apps/web/src/lib/auth/auth0-config.ts`); the server needs them as
@@ -689,8 +694,9 @@ nothing reads it. Copy from
   `postgis/postgis`: that one is amd64 only and runs emulated on Apple Silicon.
 
 **Docker runs resources, never the apps.** `docker-compose.yml` holds only
-what the apps connect to, today just `db` (host port 54323). Web and server
-run from your machine, each from its own folder, and so do migrations:
+what the apps connect to: `db` (host port 54323) and `storage` (SeaweedFS
+standing in for R2, host port 9100). Web and server run from your machine,
+each from its own folder, and so do migrations:
 
 ```bash
 docker compose up -d
