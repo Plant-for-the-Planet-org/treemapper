@@ -89,12 +89,13 @@ Two things here are easy to assume wrong:
 
 One Postgres schema file, `apps/server/src/database/schema/index.ts` (~2200
 lines, 35 tables, 36 enums), is the source of truth. Migrations live in
-`apps/server/drizzle/migrations` (currently 0000-0012; `0008_mushy_blue_blade`
+`apps/server/drizzle/migrations` (currently 0000-0013; `0008_mushy_blue_blade`
 adds the `user_device` telemetry columns, `0010_elite_deathstrike` adds
 `user_device.sync_snapshot` for the per-status breakdown of a device's
 unsynced field work, `0011_tricky_jasper_sitwell` adds
 `user_device.recent_errors`, and `0012_gorgeous_bucky` adds
-`project_join_domain` plus `project_member.join_source`). Several feature
+`project_join_domain` plus `project_member.join_source`, and
+`0013_vengeful_prodigy` adds `tree_record.previous_tag` / `new_tag`). Several feature
 branches each carry their own `0012`, so whichever merges second regenerates
 its migration.
 
@@ -129,6 +130,14 @@ tree_record**:
   (`all` / `none` / `specific`) and intervention type. The types mirror
   `apps/web/src/forms/types.ts` 1:1, and mobile renders them
   (`components/projectForm/FormFieldRenderer.tsx`).
+- **Every tree tag change goes through `resolveTreeTagChange`**
+  (`common/tree-tag.ts`): remeasuring (app and web) and web tree edit. It
+  refuses a tag another tree in the project has (409 `tree_tag_in_use`), and
+  the caller writes `previous_tag` / `new_tag` on a `tree_record`, which is the
+  tag history. A tag edited outside a measurement is a `maintenance` record.
+  New trees are not checked, so duplicates can still arrive on creation. The
+  app sends `tag` only when the user changed it: sending it always would undo a
+  tag corrected on the dashboard.
 - **Soft delete everywhere.** Almost every table has `deletedAt`; every read
   must filter `deleted_at IS NULL` (`database/soft-delete.ts` has
   `notDeleted()`). Uids are prefixed random ids from `util/uidGenerator.ts`;
@@ -661,8 +670,13 @@ nothing reads it. Copy from
 
 - **R2 is required at boot, not optional.** `R2Service` throws in its
   constructor if any `R2_*` var or `MODE` is empty, so the server never starts.
-  The examples carry placeholders so it boots; uploads fail until real values
-  are set.
+  The example values point at the `storage` service in compose, so uploads work
+  without real keys. The client uploads straight to `R2_ENDPOINT`, so that host
+  must be reachable from the device: use `http://10.0.2.2:9100` for the Android
+  emulator. `AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED` is needed there,
+  or the store refuses every signed upload with `BadDigest`. Photos are still
+  *shown* from the CDN base in the web and mobile `.env`, so local uploads look
+  blank unless that points at the store too.
 - Auth0 domain and audience are public and fixed
   (`accounts.plant-for-the-planet.org`, `urn:plant-for-the-planet`, hard-coded
   in `apps/web/src/lib/auth/auth0-config.ts`); the server needs them as
@@ -680,8 +694,9 @@ nothing reads it. Copy from
   `postgis/postgis`: that one is amd64 only and runs emulated on Apple Silicon.
 
 **Docker runs resources, never the apps.** `docker-compose.yml` holds only
-what the apps connect to, today just `db` (host port 54323). Web and server
-run from your machine, each from its own folder, and so do migrations:
+what the apps connect to: `db` (host port 54323) and `storage` (SeaweedFS
+standing in for R2, host port 9100). Web and server run from your machine,
+each from its own folder, and so do migrations:
 
 ```bash
 docker compose up -d

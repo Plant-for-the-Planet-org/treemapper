@@ -1,3 +1,4 @@
+import { tagChangeDetail } from 'src/utils/helpers/treeTagHelper'
 import moment from "moment"
 import { History, InterventionData, PlantedSpecies, SampleTree } from "src/types/interface/slice.interface"
 import { HISTORY_STATUS, INTERVENTION_TYPE } from "src/types/type/app.type"
@@ -239,16 +240,20 @@ const handlePlantHistory = (h: any, treeId: string, treeData: any) => {
     const status: HISTORY_STATUS = 'SYNCED'
     if (Array.isArray(h)) {
         h.forEach(element => {
-            if (element?.eventName === 'measurement') {
+            // 'tag' is a tag changed on the dashboard, outside a measurement.
+            if (element?.eventName === 'measurement' || element?.eventName === 'tag') {
+                const from = asText(element.previousTag)
+                const to = asText(element.newTag)
+                const tagDetails = from || to ? [tagChangeDetail({ from, to })] : undefined
                 finalHistory.push({
                     history_id: uuid(),
-                    eventName: "measurement",
+                    eventName: element.eventName,
                     eventDate: asDate(element.eventDate, Date.now()),
                     imageUrl: asText(element.image),
                     cdnImageUrl: asText(element.image),
                     diameter: asNumber(element.measurements?.width, 0),
                     height: asNumber(element.measurements?.height, 0),
-                    additionalDetails: undefined,
+                    additionalDetails: tagDetails,
                     appMetadata: "",
                     status: "",
                     statusReason: "",
@@ -378,7 +383,7 @@ const singleTreeDetails = (d: any, index: number, parent: TreeParent, issues: st
         status: "SYNCED",
         hid: asText(tree.hid),
         device_latitude: asNumber(tree.deviceLocation?.coordinates?.[1], 0),
-        history: isSample ? handlePlantHistory(tree.history, treeId, tree) : [],
+        history: handlePlantHistory(tree.history, treeId, tree),
         remeasurement_requires: isSample ? rData.requireRemeasurement : false,
         is_alive: !tree.status,
         remeasurement_dates: {

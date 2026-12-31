@@ -1279,6 +1279,7 @@ export const addTreeRemeasurement = async (
   projectId: string,
   data: {
     status: 'alive' | 'dead';
+    tag?: string;
     height?: number;
     width?: number;
     notes?: string;

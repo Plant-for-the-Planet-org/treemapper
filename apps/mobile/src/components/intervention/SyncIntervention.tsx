@@ -513,6 +513,7 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
             if (pData.type === 'measurement') {
                 if (pData.measurements?.height !== undefined) requestBody.height = pData.measurements.height;
                 if (pData.measurements?.width !== undefined) requestBody.width = pData.measurements.width;
+                if (pData.tag !== undefined) requestBody.tag = pData.tag;
             } else if (pData.type === 'status') {
                 requestBody.status = pData.status;
                 if (pData.statusReason) requestBody.statusReason = pData.statusReason;
@@ -527,7 +528,12 @@ const SyncIntervention = ({ isLoggedIn, tokenValid }: Props) => {
                 return 'success'
             }
             if (isRejectedByServer(apiResult?.status)) {
-                return quarantineItem(el, 'SERVER_REJECTED', `Server rejected remeasurement payload (HTTP ${apiResult?.status})`)
+                // The server's own words tell the user what to fix, such as a tag
+                // another tree already has.
+                const serverMessage = apiResult?.response?.message
+                return quarantineItem(el, 'SERVER_REJECTED', typeof serverMessage === 'string' && serverMessage
+                    ? serverMessage
+                    : `Server rejected remeasurement payload (HTTP ${apiResult?.status})`)
             }
             addNewLog({ logType: 'DATA_SYNC', message: 'Remeasurement Tree API response error', logLevel: 'error', statusCode: `${apiResult?.status ?? ''}` })
             return 'retryable'

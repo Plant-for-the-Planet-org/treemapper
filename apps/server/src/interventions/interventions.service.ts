@@ -49,6 +49,7 @@ import { error } from 'console';
 import { AuditService } from '../audit/audit.service';
 import { interventionRequiresApproval, publishedInterventionFilter, publishedSiteFilter } from '../approval-board/approval.util';
 import { SiteAccessMembership, hasFullSiteAccess, interventionSiteReadFilter } from '../common/site-access';
+import { resolveTreeTagChange } from '../common/tree-tag';
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 
 import { InferInsertModel, InferSelectModel } from 'drizzle-orm';
@@ -4976,6 +4977,7 @@ async interventionEdit(
       };
     },
     projectId: number,
+    requesterId: number,
   ): Promise<any> {
     return await this.drizzleService.db.transaction(async (tx) => {
       // Fetch tree with its intervention
@@ -5011,7 +5013,20 @@ async interventionEdit(
       let locationSql: ReturnType<typeof sql> | undefined;
 
       // Basic fields
-      if (editData.tag !== undefined) updates.tag = editData.tag;
+      const tagChange = await resolveTreeTagChange(tx, treeData.tree.id, projectId, editData.tag);
+      if (tagChange) {
+        updates.tag = tagChange.newTag;
+        // Kept on the tree's timeline, like a tag changed while remeasuring.
+        await tx.insert(treeRecord).values({
+          uid: generateUid('treerec'),
+          treeId: treeData.tree.id,
+          recordedById: requesterId,
+          recordType: 'maintenance',
+          recordedAt: sql`NOW()`,
+          previousTag: tagChange.previousTag,
+          newTag: tagChange.newTag,
+        });
+      }
       if (editData.height !== undefined) updates.height = editData.height;
       if (editData.width !== undefined) updates.width = editData.width;
 
@@ -5218,6 +5233,19 @@ async interventionEdit(
         .where(eq(tree.hid, treeHid))
         .limit(1);
 
+      if (tagChange) {
+        this.auditService.log('tree', {
+          action: 'update',
+          entityId: treeData.tree.id,
+          entityUid: treeData.tree.uid,
+          userId: requesterId,
+          projectId,
+          oldValues: { tag: tagChange.previousTag },
+          newValues: { tag: tagChange.newTag },
+          source: 'web',
+        });
+      }
+
       return updated;
     });
   }
@@ -5252,6 +5280,8 @@ async interventionEdit(
         recordedAt: treeRecord.recordedAt,
         previousStatus: treeRecord.previousStatus,
         newStatus: treeRecord.newStatus,
+        previousTag: treeRecord.previousTag,
+        newTag: treeRecord.newTag,
         statusReason: treeRecord.statusReason,
         height: treeRecord.height,
         width: treeRecord.width,
@@ -5418,6 +5448,8 @@ async interventionEdit(
         throw new BadRequestException('A reason is required when marking a tree as dead');
       }
 
+      const tagChange = await resolveTreeTagChange(tx, treeRow.id, projectId, data.tag);
+
       const previousStatus = treeRow.status;
       const recordedAt = data.recordedAt
         ? sql`LEAST(${new Date(data.recordedAt).toISOString()}::timestamptz, NOW())`
@@ -5437,6 +5469,8 @@ async interventionEdit(
           width: data.width ?? null,
           previousStatus,
           newStatus: data.status,
+          previousTag: tagChange?.previousTag ?? null,
+          newTag: tagChange?.newTag ?? null,
           statusReason: data.notes ?? null,
           notes: data.notes ?? null,
           image: data.image ?? null,
@@ -5453,6 +5487,7 @@ async interventionEdit(
       if (data.status === 'dead') treeUpdates.statusChangedAt = sql`NOW()`;
       if (data.height !== undefined) treeUpdates.height = data.height;
       if (data.width !== undefined) treeUpdates.width = data.width;
+      if (tagChange) treeUpdates.tag = tagChange.newTag;
       if (data.image) treeUpdates.image = data.image;
 
       await tx.update(tree).set(treeUpdates).where(eq(tree.hid, treeHid));
@@ -5520,6 +5555,7 @@ async interventionEdit(
         userId: requesterId,
         projectId,
         oldValues: {
+          tag: treeRow.tag,
           status: treeRow.status,
           height: treeRow.height,
           width: treeRow.width,
@@ -5528,6 +5564,7 @@ async interventionEdit(
           lastMeasurementDate: treeRow.lastMeasurementDate,
         },
         newValues: {
+          tag: updatedTree?.tag,
           status: updatedTree?.status,
           height: updatedTree?.height,
           width: updatedTree?.width,

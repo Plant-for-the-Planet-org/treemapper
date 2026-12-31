@@ -1004,6 +1004,12 @@ export class AddTreeRemeasurementDto {
   @IsEnum(['alive', 'dead'])
   status: 'alive' | 'dead';
 
+  // Sent only when the tag was changed; an empty string removes it.
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  tag?: string;
+
   @IsOptional()
   @IsNumber()
   @Type(() => Number)

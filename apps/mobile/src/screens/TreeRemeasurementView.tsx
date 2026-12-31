@@ -38,6 +38,7 @@ import * as ExpoImage from 'expo-image'
 import GuideTarget from 'src/components/guide/GuideTarget'
 import { GUIDE_FACTS, GUIDE_TARGETS } from 'src/guide/guides'
 import { guideEvent } from 'src/guide/guideStore'
+import { isTagUsedOnDevice, isValidTag, readTagChange, tagChangeDetail } from 'src/utils/helpers/treeTagHelper'
 import { registerRatingEvent } from 'src/store/slice/appStateSlice'
 
 const PredefineReasons: Array<{
@@ -106,6 +107,9 @@ const TreeRemeasurementView = () => {
     );
     const Country = useSelector((state: RootState) => state.userState.country)
     const isNonISUCountry = nonISUCountries.includes(Country)
+    const [tag, setTag] = useState('')
+    const [tagErrorMessage, setTagErrorMessage] = useState('')
+    const [showTagUsedAlert, setShowTagUsedAlert] = useState(false)
     const [showSkipModal, setShowSkipModal] = useState(false)
     const [showAccuracyModal, setShowAccuracyModal] = useState(false)
     // Why the location warning is up: too far, or GPS too weak to tell.
@@ -119,6 +123,7 @@ const TreeRemeasurementView = () => {
             if (treeData) {
                 setTreeDetails(treeData)
                 setIsAlive(treeData.is_alive)
+                setTag(treeData.tag_id)
                 if (isEdit) {
                     setImageUri(treeData.image_url)
                 }
@@ -277,14 +282,38 @@ const TreeRemeasurementView = () => {
 
 
 
-    const validateData = () => {
+    const handleTagChange = (text: string) => {
+        setTag(text)
+        setTagErrorMessage(text.trim() === treeDetails.tag_id || isValidTag(text) ? '' : i18next.t('label.tree_tag_invalid'))
+    }
+
+    // The tag before this remeasurement. Editing one that has not uploaded yet
+    // must keep the tag it started from, not the one typed the first time.
+    const originalTag = () => {
+        const edited = isEdit ? realm.objectForPrimaryKey<History>(RealmSchema.PlantLocationHistory, historyID) : null
+        return readTagChange(edited)?.from ?? treeDetails.tag_id
+    }
+
+    const validateData = (tagConfirmed?: boolean) => {
         setLoading(true)
         if (!isAlive) {
             submitHandler()
             return;
         }
+        const finalTag = tag.trim()
+        const isNewTag = finalTag !== treeDetails.tag_id
+        if (isNewTag && !isValidTag(finalTag)) {
+            setTagErrorMessage(i18next.t('label.tree_tag_invalid'))
+            setLoading(false)
+            return
+        }
         if (isAlive && imageUri.length == 0) {
             takePicture()
+            return
+        }
+
+        if (isNewTag && tagConfirmed !== true && isTagUsedOnDevice(realm, finalTag, treeId, interventionId)) {
+            setShowTagUsedAlert(true)
             return
         }
 
@@ -304,11 +333,11 @@ const TreeRemeasurementView = () => {
         }
     }
 
-    const finalResult = async (param: History) => {
+    const finalResult = async (param: History, finalTag: string) => {
         if (isEdit) {
-            return await EditHistory(historyID, treeId, param)
+            return await EditHistory(historyID, treeId, param, finalTag)
         } else {
-            return await addPlantHistory(treeId, param)
+            return await addPlantHistory(treeId, param, false, finalTag)
         }
     }
 
@@ -332,6 +361,10 @@ const TreeRemeasurementView = () => {
             setShowAccuracyModal(true)
             return
         }
+
+        // A dead tree's form has no tag field, so its tag stays as it was.
+        const previousTag = originalTag()
+        const finalTag = isAlive ? tag.trim() : previousTag
 
         const param: History = {
             history_id: uuid(),
@@ -374,9 +407,10 @@ const TreeRemeasurementView = () => {
                     accessType: 'private',
                 },
                 proximityDetail(submitProximity),
+                ...(finalTag !== previousTag ? [tagChangeDetail({ from: previousTag, to: finalTag })] : []),
             ]
         }
-        const result = await finalResult(param)
+        const result = await finalResult(param, finalTag)
         if (result) {
             // Finishes the remeasure walkthrough. Only reached once the write
             // succeeded: a measurement held back by validation or the
@@ -410,6 +444,19 @@ const TreeRemeasurementView = () => {
         }, 1000)
     }
 
+
+    const acceptTagUsedAlert = () => {
+        setShowTagUsedAlert(false)
+        setLoading(false)
+    }
+
+    // Next alert or save waits for this modal to close, as the ratio one does.
+    const rejectTagUsedAlert = () => {
+        setShowTagUsedAlert(false)
+        setTimeout(() => {
+            validateData(true)
+        }, 1000)
+    }
 
     if (!treeDetails) {
         return null
@@ -492,6 +539,13 @@ const TreeRemeasurementView = () => {
                                     })}
                                 />
                                 <OutlinedTextInput
+                                    placeholder={i18next.t('label.tree_tag')}
+                                    changeHandler={handleTagChange}
+                                    keyboardType={'default'}
+                                    defaultValue={treeDetails.tag_id}
+                                    trailingText={''}
+                                    errMsg={tagErrorMessage} />
+                                <OutlinedTextInput
                                     placeholder={'Comments(Optional)'}
                                     changeHandler={setComment}
                                     keyboardType={'default'}
@@ -540,12 +594,22 @@ const TreeRemeasurementView = () => {
                 <GuideTarget id={GUIDE_TARGETS.REMEASURE_SAVE} style={styles.btnContainer}>
                     <CustomButton
                         label={!isAlive ? "Save" : imageURL()}
-                        pressHandler={validateData}
+                        pressHandler={() => validateData()}
                         loading={loading}
                         disable={loading}
                     />
                 </GuideTarget>
             </View>
+            <AlertModal
+                showSecondaryButton
+                visible={showTagUsedAlert}
+                onPressPrimaryBtn={acceptTagUsedAlert}
+                onPressSecondaryBtn={rejectTagUsedAlert}
+                heading={i18next.t('label.tree_tag_used')}
+                secondaryBtnText={i18next.t('label.continue')}
+                primaryBtnText={i18next.t('label.check_again')}
+                message={i18next.t('label.tree_tag_used_message', { tag: tag.trim() })}
+            />
             <AlertModal
                 visible={showAccuracyModal}
                 heading={i18next.t('label.gps_location_warning')}

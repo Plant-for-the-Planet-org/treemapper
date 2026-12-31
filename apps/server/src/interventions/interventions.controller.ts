@@ -532,6 +532,7 @@ export class InterventionsController {
         treeHid,
         editDto,
         membership.projectId,
+        requesterId,
       );
       return {
         success: true,

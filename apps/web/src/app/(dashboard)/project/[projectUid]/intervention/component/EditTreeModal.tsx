@@ -144,6 +144,7 @@ export default function EditTreeModal({
   const [remHeight, setRemHeight] = useState('');
   const [remWidth, setRemWidth] = useState('');
   const [remUnit, setRemUnit] = useState<'m' | 'cm'>('m');
+  const [remTag, setRemTag] = useState('');
   const [remNotes, setRemNotes] = useState('');
   const [remImageFile, setRemImageFile] = useState<File | null>(null);
   const [remImagePreview, setRemImagePreview] = useState<string | null>(null);
@@ -193,6 +194,7 @@ export default function EditTreeModal({
       setRemHeight('');
       setRemWidth('');
       setRemUnit('m');
+      setRemTag(tree.tag || '');
       setRemNotes('');
       setRemImageFile(null);
       setRemImagePreview(null);
@@ -343,10 +345,9 @@ export default function EditTreeModal({
     setIsRemDirty(true);
   };
 
-  const toMeters = (value: string, unit: 'm' | 'cm'): number | undefined => {
+  const toNumber = (value: string): number | undefined => {
     const n = parseFloat(value);
-    if (isNaN(n) || n < 0) return undefined;
-    return unit === 'cm' ? n / 100 : n;
+    return isNaN(n) || n < 0 ? undefined : n;
   };
 
   const handleSaveRemeasurement = async () => {
@@ -374,10 +375,12 @@ export default function EditTreeModal({
       };
 
       if (remStatus === 'alive') {
-        const h = toMeters(remHeight, remUnit);
-        const w = toMeters(remWidth, remUnit);
-        if (h !== undefined) payload.height = h;
+        const h = toNumber(remHeight);
+        // Width is stored in cm everywhere, so the unit switch is for height only.
+        const w = toNumber(remWidth);
+        if (h !== undefined) payload.height = remUnit === 'cm' ? h / 100 : h;
         if (w !== undefined) payload.width = w;
+        if (remTag.trim() !== (tree.tag || '')) payload.tag = remTag.trim();
       }
 
       const result = await addTreeRemeasurement(accessToken, tree.hid, selectedProject, payload);
@@ -858,7 +861,7 @@ export default function EditTreeModal({
                 {remStatus === 'alive' && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700">Measurements</span>
+                      <span className="text-sm font-medium text-gray-700">Height unit</span>
                       <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
                         <button
                           type="button"
@@ -897,19 +900,36 @@ export default function EditTreeModal({
                       </div>
                       <div>
                         <label className="block text-sm text-gray-600 mb-1">
-                          Width ({remUnit})
+                          Width/DBH (cm)
                         </label>
                         <input
                           type="number"
                           value={remWidth}
                           min="0"
-                          step={remUnit === 'cm' ? '1' : '0.01'}
+                          step="0.01"
                           onChange={(e) => { setRemWidth(e.target.value); setIsRemDirty(true); }}
                           placeholder="0"
                           className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-[#007A49] focus:border-transparent"
                         />
                       </div>
                     </div>
+                  </div>
+                )}
+
+                {/* Tag, only when alive */}
+                {remStatus === 'alive' && (
+                  <div>
+                    <label htmlFor="remeasure-tag" className="block text-sm font-medium text-gray-700 mb-1">Tag</label>
+                    <input
+                      id="remeasure-tag"
+                      type="text"
+                      value={remTag}
+                      maxLength={255}
+                      onChange={(e) => { setRemTag(e.target.value); setIsRemDirty(true); }}
+                      placeholder="Tree tag / label"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-[#007A49] focus:border-transparent"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">Change this if the tag was replaced. The old tag stays in the tree&apos;s records.</p>
                   </div>
                 )}
 
