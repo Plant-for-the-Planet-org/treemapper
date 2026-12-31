@@ -2413,6 +2413,23 @@ export class MobileService {
         .where(eq(tree.id, currentTree.id))
         .returning();
 
+      if (tagChange) {
+        await tx.insert(auditLog).values({
+          uid: generateUid('log'),
+          action: 'update',
+          entityType: 'tree',
+          entityId: currentTree.id,
+          entityUid: currentTree.uid,
+          userId: membership,
+          projectId,
+          oldValues: { tag: tagChange.previousTag },
+          newValues: { tag: tagChange.newTag },
+          changedFields: ['tag'],
+          source: 'mobile',
+          occurredAt: new Date(),
+        });
+      }
+
       return {
         success: true,
         message: 'Tree measurement recorded successfully',

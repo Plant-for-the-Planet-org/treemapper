@@ -5233,6 +5233,19 @@ async interventionEdit(
         .where(eq(tree.hid, treeHid))
         .limit(1);
 
+      if (tagChange) {
+        this.auditService.log('tree', {
+          action: 'update',
+          entityId: treeData.tree.id,
+          entityUid: treeData.tree.uid,
+          userId: requesterId,
+          projectId,
+          oldValues: { tag: tagChange.previousTag },
+          newValues: { tag: tagChange.newTag },
+          source: 'web',
+        });
+      }
+
       return updated;
     });
   }
@@ -5542,6 +5555,7 @@ async interventionEdit(
         userId: requesterId,
         projectId,
         oldValues: {
+          tag: treeRow.tag,
           status: treeRow.status,
           height: treeRow.height,
           width: treeRow.width,
@@ -5550,6 +5564,7 @@ async interventionEdit(
           lastMeasurementDate: treeRow.lastMeasurementDate,
         },
         newValues: {
+          tag: updatedTree?.tag,
           status: updatedTree?.status,
           height: updatedTree?.height,
           width: updatedTree?.width,
