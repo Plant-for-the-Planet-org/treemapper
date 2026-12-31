@@ -1257,6 +1257,7 @@ const TreeTooltip: React.FC<{
                             {records.map(rec => {
                                 const recH = formatHeight(rec.height);
                                 const recW = formatWidth(rec.width);
+                                const tagChanged = !!(rec.previousTag || rec.newTag);
                                 const statusChanged = rec.newStatus && rec.newStatus !== rec.previousStatus;
                                 return (
                                     <li key={rec.id} className="ml-4">
@@ -1266,7 +1267,7 @@ const TreeTooltip: React.FC<{
                                         />
                                         <div className="flex items-center justify-between gap-2">
                                             <span className="text-xs font-medium text-foreground capitalize">
-                                                {rec.recordType?.replace(/_/g, ' ') || 'Record'}
+                                                {tagChanged && rec.recordType === 'maintenance' ? 'Tag changed' : rec.recordType?.replace(/_/g, ' ') || 'Record'}
                                             </span>
                                             {rec.recordedAt && (
                                                 <span className="text-[11px] text-muted-foreground">{formatDate(rec.recordedAt)}</span>
@@ -1283,6 +1284,11 @@ const TreeTooltip: React.FC<{
                                                 </span>
                                             )}
                                         </div>
+                                        {tagChanged && (
+                                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                                                Tag: {rec.previousTag || 'No tag'} → {rec.newTag || 'No tag'}
+                                            </div>
+                                        )}
                                         {rec.statusReason && (
                                             <div className="text-[11px] text-muted-foreground mt-0.5">Reason: {rec.statusReason}</div>
                                         )}

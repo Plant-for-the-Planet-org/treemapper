@@ -89,12 +89,13 @@ Two things here are easy to assume wrong:
 
 One Postgres schema file, `apps/server/src/database/schema/index.ts` (~2200
 lines, 35 tables, 36 enums), is the source of truth. Migrations live in
-`apps/server/drizzle/migrations` (currently 0000-0012; `0008_mushy_blue_blade`
+`apps/server/drizzle/migrations` (currently 0000-0013; `0008_mushy_blue_blade`
 adds the `user_device` telemetry columns, `0010_elite_deathstrike` adds
 `user_device.sync_snapshot` for the per-status breakdown of a device's
 unsynced field work, `0011_tricky_jasper_sitwell` adds
 `user_device.recent_errors`, and `0012_gorgeous_bucky` adds
-`project_join_domain` plus `project_member.join_source`). Several feature
+`project_join_domain` plus `project_member.join_source`, and
+`0013_vengeful_prodigy` adds `tree_record.previous_tag` / `new_tag`). Several feature
 branches each carry their own `0012`, so whichever merges second regenerates
 its migration.
 
@@ -129,6 +130,14 @@ tree_record**:
   (`all` / `none` / `specific`) and intervention type. The types mirror
   `apps/web/src/forms/types.ts` 1:1, and mobile renders them
   (`components/projectForm/FormFieldRenderer.tsx`).
+- **Every tree tag change goes through `resolveTreeTagChange`**
+  (`common/tree-tag.ts`): remeasuring (app and web) and web tree edit. It
+  refuses a tag another tree in the project has (409 `tree_tag_in_use`), and
+  the caller writes `previous_tag` / `new_tag` on a `tree_record`, which is the
+  tag history. A tag edited outside a measurement is a `maintenance` record.
+  New trees are not checked, so duplicates can still arrive on creation. The
+  app sends `tag` only when the user changed it: sending it always would undo a
+  tag corrected on the dashboard.
 - **Soft delete everywhere.** Almost every table has `deletedAt`; every read
   must filter `deleted_at IS NULL` (`database/soft-delete.ts` has
   `notDeleted()`). Uids are prefixed random ids from `util/uidGenerator.ts`;

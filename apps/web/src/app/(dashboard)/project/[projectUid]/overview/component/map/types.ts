@@ -52,6 +52,8 @@ export interface TreeRecord {
     recordedAt?: string;
     previousStatus?: string | null;
     newStatus?: string | null;
+    previousTag?: string | null;
+    newTag?: string | null;
     statusReason?: string | null;
     height?: number | null;
     width?: number | null;

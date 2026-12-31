@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Activity, HeartOff, Ruler, MessageSquare, Image as ImageIcon, User, Loader, AlertTriangle } from 'lucide-react';
+import { X, Activity, HeartOff, Ruler, MessageSquare, Tag, Image as ImageIcon, User, Loader, AlertTriangle } from 'lucide-react';
 import { getTreeRecords } from '@shared-core/fetchApi/api.fetch';
 import { cdnUrl } from '@/lib/cdn';
 
@@ -13,6 +13,8 @@ interface TreeRecord {
   recordedAt: string;
   previousStatus: string | null;
   newStatus: string | null;
+  previousTag: string | null;
+  newTag: string | null;
   statusReason: string | null;
   height: number | null;
   width: number | null;
@@ -47,6 +49,15 @@ const RECORD_CONFIG: Record<string, { label: string; color: string; bg: string; 
     border: 'border-green-200',
     Icon: Activity,
   },
+};
+
+// A tag changed from the edit form, outside a measurement.
+const tagChangeConfig = {
+  label: 'Tag changed',
+  color: 'text-gray-600',
+  bg: 'bg-gray-50',
+  border: 'border-gray-200',
+  Icon: Tag,
 };
 
 const fallback = {
@@ -137,7 +148,8 @@ export default function TreeRecordsModal({
 
                 <div className="space-y-4">
                   {records.map((rec) => {
-                    const cfg = RECORD_CONFIG[rec.recordType] ?? fallback;
+                    const tagChanged = !!(rec.previousTag || rec.newTag);
+                    const cfg = RECORD_CONFIG[rec.recordType] ?? (tagChanged ? tagChangeConfig : fallback);
                     const { Icon } = cfg;
                     const date = new Date(rec.recordedAt);
 
@@ -177,6 +189,16 @@ export default function TreeRecordsModal({
                               {rec.width != null && (
                                 <span className="text-xs text-gray-700">Width: <strong>{rec.width} cm</strong></span>
                               )}
+                            </div>
+                          )}
+
+                          {/* Tag change */}
+                          {tagChanged && (
+                            <div className="flex items-center gap-2">
+                              <Tag size={12} className="text-gray-400 shrink-0" />
+                              <span className="text-xs text-gray-700">
+                                Tag: {rec.previousTag || 'No tag'} → <strong>{rec.newTag || 'No tag'}</strong>
+                              </span>
                             </div>
                           )}
 

@@ -1403,6 +1403,10 @@ export const treeRecord = pgTable('tree_record', {
   metadata: jsonb('metadata'),
   newStatus: treeStatusEnum('new_status'),
   statusReason: text('status_reason'),
+  // Set only on a record that changed the tree's tag. A null side means the
+  // tree had no tag before, or lost it and got no replacement.
+  previousTag: text('previous_tag'),
+  newTag: text('new_tag'),
   findings: text('findings'),
   findingsSeverity: text('findings_severity'),
   notes: text('notes'),

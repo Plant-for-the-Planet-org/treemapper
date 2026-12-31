@@ -11,6 +11,8 @@ import { useObject } from '@realm/react'
 import { RealmSchema } from 'src/types/enum/db.enum'
 import { History, SampleTree } from 'src/types/interface/slice.interface'
 import { displayYearDate } from 'src/utils/helpers/appHelper/dataAndTimeHelper'
+import i18next from 'src/locales'
+import { readTagChange } from 'src/utils/helpers/treeTagHelper'
 import { v4 as uuid } from 'uuid'
 import Editicon from 'assets/images/svg/EditPenIcon.svg'
 
@@ -73,6 +75,7 @@ const PlantHistory = (props: Props) => {
         const renderIcon = () => {
             switch (item.eventName) {
                 case 'measurement':
+                case 'tag':
                     return <RemeasurementIcon />
                 case 'status':
                     return <DeceasedTreeIcon />
@@ -92,6 +95,12 @@ const PlantHistory = (props: Props) => {
             }
         }
 
+        const tagChange = readTagChange(item)
+        const tagLabel = tagChange ? i18next.t('label.tree_tag_changed', {
+            from: tagChange.from || i18next.t('label.tree_no_tag'),
+            to: tagChange.to || i18next.t('label.tree_no_tag'),
+        }) : ''
+
         return (
             <Pressable
                 key={index + item.history_id}
@@ -109,9 +118,12 @@ const PlantHistory = (props: Props) => {
                         </Text>
                         {item.dataStatus !== 'SYNCED' && <Editicon style={{marginRight:'5%'}}/>}
                     </View>
-                    <Text style={styles.cardLabel}>
+                    {item.eventName !== 'tag' && <Text style={styles.cardLabel}>
                         {label()}
-                    </Text>
+                    </Text>}
+                    {!!tagLabel && <Text style={styles.cardLabel}>
+                        {tagLabel}
+                    </Text>}
                 </View>
             </Pressable>
         )

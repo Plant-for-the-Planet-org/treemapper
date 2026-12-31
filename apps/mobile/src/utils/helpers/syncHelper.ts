@@ -6,6 +6,7 @@ import { RealmSchema } from "src/types/enum/db.enum";
 import { FormElement } from "src/types/interface/form.interface";
 import { updateFilePath } from "./fileSystemHelper";
 import { parseAccuracy } from "src/gps/provenance";
+import { pendingTagChange } from './treeTagHelper'
 
 
 const postTimeConvertor = (t: number) => {
@@ -345,8 +346,11 @@ export const convertTreeToBody = (i: InterventionData, d: SampleTree): BodyPaylo
         if (d.tree_type === 'sample') {
             postData.parent = i.location_id
         }
-        if (d.tag_id) {
-            postData.tag = d.tag_id
+        // A tag replaced before this first upload goes with its remeasurement,
+        // so the server records the change instead of only the final tag.
+        const firstTag = pendingTagChange(d)?.from ?? d.tag_id
+        if (firstTag) {
+            postData.tag = firstTag
         }
         return { pData: postData, message: "", fixRequired: 'NO', error: "" }
     } catch (error) {
@@ -497,6 +501,11 @@ export const convertRemeasurementBody = async (d: SampleTree): Promise<BodyPaylo
                     withinRange: getHistory.additionalDetails[2].value,
                 }
             } : {}
+        }
+        // Only when the user changed it here: sending it always would undo a tag
+        // corrected on the dashboard. The tree's current value, like height.
+        if (pendingTagChange(d)) {
+            postData.tag = d.tag_id
         }
         // Image is uploaded by file path (presigned URL) to the new backend.
         // Use the photo recorded on this history entry, not the tree's current

@@ -1,5 +1,5 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, HttpException, InternalServerErrorException } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 // import { sites, projects, users, projectMembers, scientificSpecies, interventions, trees, images, projectSpecies } from '../database/schema'; // Adjust import path as needed
 import { generateUid } from 'src/util/uidGenerator';
 import { DrizzleService } from '../database/drizzle.service';
@@ -12,6 +12,7 @@ import { RecordPlannedInterventionDto } from './dto/record-planned-intervention.
 import { readTreeLocationAccuracy } from './location-accuracy';
 import { interventionRequiresApproval, siteRequiresApproval } from '../approval-board/approval.util';
 import { assertSiteAccess } from '../common/site-access';
+import { resolveTreeTagChange } from '../common/tree-tag';
 import { booleanValid } from '@turf/boolean-valid';
 import { getType } from '@turf/invariant';
 import { ExtendedUser, User } from 'src/users/entities/user.entity';
@@ -50,6 +51,7 @@ export interface RemeasurementDto {
   // For measurement type
   height?: number;
   width?: number;
+  tag?: string; // Sent only when the tag was changed; empty means removed
 
   // For status type
   status?: 'dead' | 'alive' | 'unknown' | 'removed' | 'sick';
@@ -59,6 +61,15 @@ export interface RemeasurementDto {
   eventDate?: string | Date;
   metadata?: any;
   imageFilename?: string; // Filename of uploaded image for tree record
+}
+
+export interface TreeHistoryItem {
+  eventName: 'measurement' | 'tag';
+  eventDate: string;
+  image: string | null;
+  measurements: { height: number | null; width: number | null };
+  previousTag: string | null;
+  newTag: string | null;
 }
 
 export interface InterventionResponseItem {
@@ -2305,7 +2316,8 @@ export class MobileService {
           remeasurementDTO,
           membership,
           treeRecordUid,
-          recordedAt
+          recordedAt,
+          treeRow.projectId
         );
       } else if (remeasurementDTO.type === 'status') {
         return await this.handleStatusRecord(
@@ -2319,7 +2331,7 @@ export class MobileService {
 
       throw new BadRequestException('Invalid remeasurement type');
     } catch (error) {
-      if (error instanceof NotFoundException || error instanceof BadRequestException || error instanceof ForbiddenException) {
+      if (error instanceof HttpException) {
         throw error;
       }
       throw new BadRequestException(`Failed to process remeasurement: ${error.message}`);
@@ -2331,9 +2343,12 @@ export class MobileService {
     remeasurementDTO: RemeasurementDto,
     membership: number,
     treeRecordUid: string,
-    recordedAt: Date
+    recordedAt: Date,
+    projectId: number
   ) {
     return await this.drizzleService.db.transaction(async (tx) => {
+      const tagChange = await resolveTreeTagChange(tx, currentTree.id, projectId, remeasurementDTO.tag);
+
       // Create tree record for measurement
       const newTreeRecord = {
         uid: treeRecordUid,
@@ -2343,6 +2358,8 @@ export class MobileService {
         recordedAt: recordedAt,
         height: remeasurementDTO.height !== undefined ? remeasurementDTO.height : null,
         width: remeasurementDTO.width !== undefined ? remeasurementDTO.width : null,
+        previousTag: tagChange?.previousTag ?? null,
+        newTag: tagChange?.newTag ?? null,
         metadata: remeasurementDTO.metadata || null,
         image: remeasurementDTO.imageFilename || null,
       };
@@ -2380,6 +2397,9 @@ export class MobileService {
       }
       if (remeasurementDTO.width !== undefined) {
         treeUpdateData.width = remeasurementDTO.width;
+      }
+      if (tagChange) {
+        treeUpdateData.tag = tagChange.newTag;
       }
 
       // Update tree's image to show the latest image if provided
@@ -2727,6 +2747,8 @@ export class MobileService {
         row.intervention_metadata
       );
 
+      const singleTreeHistory = await this.getSingleTreeHistory(row);
+
       const item: InterventionResponseItem = {
         nextMeasurementDate: null,
         hid: row.intervention_hid,
@@ -2750,7 +2772,7 @@ export class MobileService {
         idempotencyKey: row.intervention_idempotency_key,
         coordinates: this.getPrivateCoords(row),
         scientificSpecies: this.getScientificSpeciesUid(row),
-        history: [], // Always empty array
+        history: singleTreeHistory,
         plantProject: row.project_uid,
         plantedSpecies: plantedSpeciesData,
         originalGeometry: row.intervention_original_geometry,
@@ -2879,7 +2901,7 @@ export class MobileService {
       coordinates: this.getPrivateCoords(row),
       scientificSpecies: this.getScientificSpeciesUid(row),
       isPlanning: row.intervention_status === 'planning',
-      history: [],
+      history: await this.getSingleTreeHistory(row),
       plantProject: row.project_uid,
       plantedSpecies: plantedSpeciesData,
       originalGeometry: row.intervention_original_geometry,
@@ -2983,6 +3005,8 @@ export class MobileService {
         )
       );
 
+    const histories = await this.getTreeHistories(sampleTrees.map(row => row.tree_uid));
+
     return sampleTrees.map(row => ({
       nextMeasurementDate: null,
       parent: interventionUid,
@@ -3011,7 +3035,7 @@ export class MobileService {
       profile: '',
       coordinates: [{ image: row.tree_image }], // Always empty
       scientificSpecies: row.scientific_species_uid,
-      history: [], // Always empty
+      history: histories.get(row.tree_uid) ?? [],
       plantProject: row.project_uid,
       plantedSpecies: [], // Always empty for sample interventions
       originalGeometry: row.tree_original_geometry,
@@ -3026,6 +3050,63 @@ export class MobileService {
 
 
 
+
+  private async getSingleTreeHistory(row: any): Promise<TreeHistoryItem[]> {
+    if (row.intervention_type !== 'single-tree-registration' || !row.tree_uid) {
+      return [];
+    }
+    return (await this.getTreeHistories([row.tree_uid])).get(row.tree_uid) ?? [];
+  }
+
+  /**
+   * Measurements and tag changes per tree uid, oldest first, for the app's plant
+   * timeline. A tag changed outside a measurement (web edit) is sent as 'tag',
+   * which app versions that do not know it skip.
+   */
+  private async getTreeHistories(treeUids: string[]): Promise<Map<string, TreeHistoryItem[]>> {
+    const histories = new Map<string, TreeHistoryItem[]>();
+    if (treeUids.length === 0) return histories;
+
+    const records = await this.drizzleService.db
+      .select({
+        treeUid: tree.uid,
+        recordType: treeRecord.recordType,
+        recordedAt: treeRecord.recordedAt,
+        height: treeRecord.height,
+        width: treeRecord.width,
+        image: treeRecord.image,
+        previousTag: treeRecord.previousTag,
+        newTag: treeRecord.newTag,
+      })
+      .from(treeRecord)
+      .innerJoin(tree, eq(treeRecord.treeId, tree.id))
+      .where(
+        and(
+          inArray(tree.uid, treeUids),
+          isNull(treeRecord.deletedAt),
+          or(
+            eq(treeRecord.recordType, 'measurement'),
+            isNotNull(treeRecord.previousTag),
+            isNotNull(treeRecord.newTag),
+          ),
+        ),
+      )
+      .orderBy(asc(treeRecord.recordedAt), asc(treeRecord.id));
+
+    for (const record of records) {
+      const items = histories.get(record.treeUid) ?? [];
+      items.push({
+        eventName: record.recordType === 'measurement' ? 'measurement' : 'tag',
+        eventDate: record.recordedAt.toISOString(),
+        image: record.image,
+        measurements: { height: record.height, width: record.width },
+        previousTag: record.previousTag,
+        newTag: record.newTag,
+      });
+      histories.set(record.treeUid, items);
+    }
+    return histories;
+  }
 
   private getScientificName(row: any): string | null {
     if (row.intervention_type === 'single-tree-registration') {

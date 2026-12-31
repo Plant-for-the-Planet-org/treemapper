@@ -144,6 +144,7 @@ export default function EditTreeModal({
   const [remHeight, setRemHeight] = useState('');
   const [remWidth, setRemWidth] = useState('');
   const [remUnit, setRemUnit] = useState<'m' | 'cm'>('m');
+  const [remTag, setRemTag] = useState('');
   const [remNotes, setRemNotes] = useState('');
   const [remImageFile, setRemImageFile] = useState<File | null>(null);
   const [remImagePreview, setRemImagePreview] = useState<string | null>(null);
@@ -193,6 +194,7 @@ export default function EditTreeModal({
       setRemHeight('');
       setRemWidth('');
       setRemUnit('m');
+      setRemTag(tree.tag || '');
       setRemNotes('');
       setRemImageFile(null);
       setRemImagePreview(null);
@@ -378,6 +380,7 @@ export default function EditTreeModal({
         const w = toMeters(remWidth, remUnit);
         if (h !== undefined) payload.height = h;
         if (w !== undefined) payload.width = w;
+        if (remTag.trim() !== (tree.tag || '')) payload.tag = remTag.trim();
       }
 
       const result = await addTreeRemeasurement(accessToken, tree.hid, selectedProject, payload);
@@ -910,6 +913,23 @@ export default function EditTreeModal({
                         />
                       </div>
                     </div>
+                  </div>
+                )}
+
+                {/* Tag, only when alive */}
+                {remStatus === 'alive' && (
+                  <div>
+                    <label htmlFor="remeasure-tag" className="block text-sm font-medium text-gray-700 mb-1">Tag</label>
+                    <input
+                      id="remeasure-tag"
+                      type="text"
+                      value={remTag}
+                      maxLength={255}
+                      onChange={(e) => { setRemTag(e.target.value); setIsRemDirty(true); }}
+                      placeholder="Tree tag / label"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-[#007A49] focus:border-transparent"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">Change this if the tag was replaced. The old tag stays in the tree&apos;s records.</p>
                   </div>
                 )}
 

@@ -1115,7 +1115,7 @@ const useInterventionManagement = () => {
     }
   };
 
-  const addPlantHistory = async (treeId: string, e: History, skip?: boolean): Promise<boolean> => {
+  const addPlantHistory = async (treeId: string, e: History, skip?: boolean, tagId?: string): Promise<boolean> => {
     try {
       realm.write(() => {
         const treeDetails = realm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, treeId);
@@ -1130,6 +1130,9 @@ const useInterventionManagement = () => {
           }
           treeDetails.specie_diameter = e.diameter
           treeDetails.specie_height = e.height
+          if (tagId !== undefined) {
+            treeDetails.tag_id = tagId
+          }
           if (e.imageUrl && !e.status) {
             treeDetails.image_url = e.imageUrl
             treeDetails.cdn_image_url = ''
@@ -1149,7 +1152,7 @@ const useInterventionManagement = () => {
   };
 
 
-  const EditHistory = async (hid: string, treeId: string, e: History): Promise<boolean> => {
+  const EditHistory = async (hid: string, treeId: string, e: History, tagId?: string): Promise<boolean> => {
     try {
       realm.write(() => {
         const treeDetails = realm.objectForPrimaryKey<SampleTree>(RealmSchema.TreeDetail, treeId);
@@ -1161,6 +1164,9 @@ const useInterventionManagement = () => {
         }
         treeDetails.specie_diameter = e.diameter
         treeDetails.specie_height = e.height
+        if (tagId !== undefined) {
+          treeDetails.tag_id = tagId
+        }
         if (e.imageUrl && !e.status) {
           treeDetails.image_url = e.imageUrl
           treeDetails.cdn_image_url = ''
@@ -1188,6 +1194,12 @@ const useInterventionManagement = () => {
         const newStatus = isAllRemeasurementDone(interventionData.sample_trees);
         interventionData.remeasurement_required = newStatus
         interventionData.status = 'PENDING_REMEASUREMENT_SYNC'
+        // The record was just corrected (a tag the server refused, say), so it
+        // goes back in the sync queue.
+        if (interventionData.fix_required === 'SERVER_REJECTED') {
+          interventionData.fix_required = 'NO'
+          interventionData.fix_reason = ''
+        }
         interventionData.last_updated_at = Date.now()
         if (!newStatus) {
           const now = new Date();
