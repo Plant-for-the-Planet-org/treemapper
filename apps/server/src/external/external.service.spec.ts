@@ -1,4 +1,4 @@
-import { ExternalService } from './external.service';
+import { ExternalService, externalMetadata } from './external.service';
 
 // The payload build itself is plain database reads; what these cover is the
 // layer in front of it: the cache, and sharing one build between concurrent
@@ -73,5 +73,24 @@ describe('ExternalService.getProjectInterventions', () => {
     await expect(service.getProjectInterventions('proj_a')).rejects.toThrow('database unavailable');
     await expect(service.getProjectInterventions('proj_a')).resolves.toEqual([{ id: 'int_1' }]);
     expect(build).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('externalMetadata', () => {
+
+  it('drops the private part and keeps the rest', () => {
+    const metadata = {
+      public: { note: 'ok' },
+      private: { 'email-address': 'someone@example.org' },
+      app: { appVersion: '3.0.8' },
+    };
+    expect(externalMetadata(metadata)).toEqual({ public: { note: 'ok' }, app: { appVersion: '3.0.8' } });
+  });
+
+  it('returns an empty object for missing or odd values', () => {
+    expect(externalMetadata(null)).toEqual({});
+    expect(externalMetadata(undefined)).toEqual({});
+    expect(externalMetadata('text')).toEqual({});
+    expect(externalMetadata([1, 2])).toEqual({});
   });
 });

@@ -8,7 +8,7 @@ import { DevicesService } from './devices.service';
 
 // ProjectsModule provides ProjectsService + ProjectPermissionsGuard, which the
 // controller's ProjectPermissionsGuard depends on (same wiring as SitesModule).
-// PushModule provides OneSignal delivery. AuditService comes from AuditModule,
+// PushModule provides FCM delivery. AuditService comes from AuditModule,
 // which is @Global, so it needs no import here.
 @Module({
   imports: [DatabaseModule, ProjectsModule, PushModule],

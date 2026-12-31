@@ -42,7 +42,7 @@ const PlotDetailsView = () => {
             </View>
             <EidPlantModal
                 isVisible={showEdit}
-                toogleModal={() => { setShowEdit(false) }}
+                toggleModal={() => { setShowEdit(false) }}
                 plotId={plotID}
                 plotData={monitoringPlot}
             />

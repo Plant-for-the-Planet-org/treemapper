@@ -41,6 +41,18 @@ export class CreateDeviceDto {
   @MaxLength(255)
   deviceId: string;
 
+  // Firebase Cloud Messaging registration token. FCM tokens run ~160
+  // characters today; the cap leaves room for Google to grow them.
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  fcmToken?: string;
+
+  // Sent by app builds from before the move to Firebase. Accepted so those
+  // builds keep registering (the global ValidationPipe runs with
+  // forbidNonWhitelisted, so an unknown key would 400 the whole call), and
+  // then ignored: there is no OneSignal sender any more. Remove once no
+  // active device reports an app build older than the Firebase release.
   @IsOptional()
   @IsString()
   @MaxLength(255)

@@ -34,5 +34,14 @@
     "feedback_error":"Failed to submit feedback. Please try again.",
     "feedback_empty_message":"Please enter a message",
     "feedback_add_image":"Add Image",
-    "feedback_image_permission":"Photo library permission is required to attach images"
+    "feedback_image_permission":"Photo library permission is required to attach images",
+    "select_first_corner":"Please select the first corner",
+    "select_next_corner":"Please select the next corner",
+    "mark_point":"Mark Point",
+    "track_button":"Track",
+    "tracking_started":"Tracking Started",
+    "tracking_paused":"Tracking Paused",
+    "tracking_move_note":"Start moving around the area you want to track.",
+    "no_project_selected":"No project selected",
+    "no_project_species_note":"Select a project to add project species."
 }

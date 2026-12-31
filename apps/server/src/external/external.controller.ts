@@ -11,9 +11,13 @@ import { IpRateLimit, IpRateLimitGuard } from '../common/guards/ip-rate-limit.gu
 @Controller('external')
 @Public()
 // Public, read-only and unauthenticated: cap per-IP traffic so it cannot be
-// used to scrape or to hammer the dyno during a live event.
+// used to scrape or to hammer the dyno during a live event. 10 a minute is
+// plenty: a pp.eco page view is one request, and the data only changes every
+// 10-15 minutes (see EXTERNAL_INTERVENTIONS_TTL_MS). It was 30, and a script
+// polled at exactly that edge all day. Kept above a handful so an office or
+// school behind one IP can still browse several projects.
 @UseGuards(IpRateLimitGuard)
-@IpRateLimit({ limit: 30, windowMs: 60 * 1000, name: 'external' })
+@IpRateLimit({ limit: 10, windowMs: 60 * 1000, name: 'external' })
 export class ExternalController {
   constructor(private readonly externalService: ExternalService) {}
 

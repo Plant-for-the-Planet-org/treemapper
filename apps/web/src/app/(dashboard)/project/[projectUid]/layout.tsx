@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import useProjectStore from '@shared-core/store/useProjectStore';
-import { selectOrg } from '@shared-core/fetchApi/api.fetch';
+import { getProjectAccess, selectOrg } from '@shared-core/fetchApi/api.fetch';
+import type { ProjectWithUserRoleI } from '@shared-core/types/interface.app';
 import { useToken } from '@/context/useTokenContext';
 import Spinner from '@/component/Spinner';
 
@@ -19,7 +20,42 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   const selectedWorkspce = useProjectStore(state => state.selectedWorkspce);
   const setDefaultWorkspce = useProjectStore(state => state.setDefaultWorkspce);
 
+  const addProjects = useProjectStore(state => state.addProjects);
+
   const project = projects.find(p => p.uid === projectUid);
+
+  // The project list holds only projects the user is a member of. A workspace
+  // owner/admin may open any project of their workspace (the server treats
+  // them as a project admin), so a project missing from the list is asked for
+  // once by uid and, if the server grants access, added to the list. Listing
+  // every project of the shared workspaces instead would put thousands into
+  // the switcher. The result is kept so a later list reload cannot drop it.
+  const [access, setAccess] = useState<
+    { uid: string; state: 'loading' } | { uid: string; state: 'denied' } | { uid: string; state: 'ok'; project: ProjectWithUserRoleI }
+  >();
+  useEffect(() => {
+    if (project || projects.length === 0 || !accessToken || !projectUid) return;
+    if (access?.uid === projectUid) {
+      if (access.state === 'ok') {
+        const current = useProjectStore.getState().projects;
+        if (!current.some(p => p.uid === projectUid)) addProjects([...current, access.project]);
+      }
+      return;
+    }
+    setAccess({ uid: projectUid, state: 'loading' });
+    getProjectAccess(accessToken, projectUid)
+      .then(res => {
+        const found = res?.statusCode === 200 ? (res.data as ProjectWithUserRoleI) : null;
+        if (!found || found.uid !== projectUid) {
+          setAccess({ uid: projectUid, state: 'denied' });
+          return;
+        }
+        setAccess({ uid: projectUid, state: 'ok', project: found });
+        const current = useProjectStore.getState().projects;
+        if (!current.some(p => p.uid === projectUid)) addProjects([...current, found]);
+      })
+      .catch(() => setAccess({ uid: projectUid, state: 'denied' }));
+  }, [project, projects, accessToken, projectUid, access, addProjects]);
 
   // URL is the source of truth: hydrate the store from the path param.
   useEffect(() => {
@@ -40,6 +76,15 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
 
   // Projects not loaded yet.
   if (projects.length === 0) {
+    return (
+      <div className="h-full w-full flex items-center justify-center">
+        <Spinner />
+      </div>
+    );
+  }
+
+  // Not in the list yet: still asking the server whether it can be opened.
+  if (!project && !(access?.uid === projectUid && access.state === 'denied')) {
     return (
       <div className="h-full w-full flex items-center justify-center">
         <Spinner />

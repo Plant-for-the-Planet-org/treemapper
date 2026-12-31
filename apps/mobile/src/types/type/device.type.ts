@@ -58,7 +58,8 @@ export interface DeviceTelemetry {
 
 export interface DeviceRegistrationParams extends DeviceTelemetry {
   deviceId: string;
-  oneSignalId?: string;
+  // Firebase Cloud Messaging registration token. The server pushes to it.
+  fcmToken?: string;
   deviceOs?: string;
   deviceName?: string;
   deviceModel?: string;

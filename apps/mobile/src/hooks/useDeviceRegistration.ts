@@ -6,13 +6,17 @@ import { v4 as uuid } from 'uuid';
 import * as Device from 'expo-device';
 import * as Application from 'expo-application';
 import * as Localization from 'expo-localization';
-import { OneSignal } from 'react-native-onesignal';
 import NetInfo from '@react-native-community/netinfo';
 import Bugsnag from '@bugsnag/expo';
 import { registerUserDevice } from '../api/api.fetch';
 import { DeviceRegistrationParams } from '../types/type/device.type';
 import { collectDeviceTelemetry } from '../utils/helpers/deviceTelemetry';
 import { RootState } from 'src/store';
+import {
+  getPushToken,
+  hasPushPermission,
+  subscribeToPushTokenRefresh,
+} from '../utils/pushNotifications';
 
 const DEVICE_ID_KEY = 'device-id';
 
@@ -25,14 +29,9 @@ const getOrCreateDeviceId = async (): Promise<string> => {
   return deviceId;
 };
 
-const getOneSignalData = async (): Promise<{ oneSignalId: string | null; hasPermission: boolean }> => {
-  try {
-    const oneSignalId = await OneSignal.User.getOnesignalId();
-    const hasPermission = await OneSignal.Notifications.getPermissionAsync();
-    return { oneSignalId, hasPermission };
-  } catch (error) {
-    return { oneSignalId: null, hasPermission: false };
-  }
+const getPushData = async (): Promise<{ fcmToken: string | null; hasPermission: boolean }> => {
+  const [fcmToken, hasPermission] = await Promise.all([getPushToken(), hasPushPermission()]);
+  return { fcmToken, hasPermission };
 };
 
 // Marks this device inactive so the dashboard stops treating a signed-out
@@ -99,11 +98,11 @@ const useDeviceRegistration = () => {
       }
 
       const deviceId = await getOrCreateDeviceId();
-      const { oneSignalId, hasPermission } = await getOneSignalData();
+      const { fcmToken, hasPermission } = await getPushData();
 
       const params: DeviceRegistrationParams = {
         deviceId,
-        oneSignalId: oneSignalId || undefined,
+        fcmToken: fcmToken || undefined,
         deviceOs: Device.osName || undefined,
         deviceName: Device.deviceName || undefined,
         deviceModel: Device.modelName || undefined,
@@ -144,7 +143,16 @@ const useDeviceRegistration = () => {
       }
     });
 
-    return () => subscription.remove();
+    // FCM can rotate the token while the app is open. Without this the server
+    // would keep sending to the old one until the next foreground.
+    const unsubscribeTokenRefresh = subscribeToPushTokenRefresh(() => {
+      registerDevice();
+    });
+
+    return () => {
+      subscription.remove();
+      unsubscribeTokenRefresh();
+    };
   }, [isLoggedIn, registerDevice]);
 
   return { registerDevice };

@@ -126,6 +126,9 @@ export interface InterventionReviewSummary {
   interventionName?: string;
   type: string;
   reviewStatus: ReviewStatus;
+  /** When the field work happened, as recorded by the user. */
+  interventionStartDate?: Date;
+  interventionEndDate?: Date;
   submittedAt?: Date;
   approvedAt?: Date;
   rejectedAt?: Date;

@@ -93,7 +93,7 @@ lines, 35 tables, 36 enums), is the source of truth. Migrations live in
 adds the `user_device` telemetry columns, `0010_elite_deathstrike` adds
 `user_device.sync_snapshot` for the per-status breakdown of a device's
 unsynced field work, `0011_tricky_jasper_sitwell` adds
-`user_device.recent_errors`, and `0012_robust_red_wolf` adds
+`user_device.recent_errors`, and `0012_gorgeous_bucky` adds
 `project_join_domain` plus `project_member.join_source`). Several feature
 branches each carry their own `0012`, so whichever merges second regenerates
 its migration.
@@ -133,6 +133,14 @@ tree_record**:
   must filter `deleted_at IS NULL` (`database/soft-delete.ts` has
   `notDeleted()`). Uids are prefixed random ids from `util/uidGenerator.ts`;
   `hid` is a short human id from `util/hidGenerator.ts`.
+- **Species rows get retired, so every species read must skip them.** Web
+  edits soft-delete `intervention_species` rows: merging a species into one
+  the intervention already lists (single and bulk species edit), and moving
+  the only tree of a count-1 species in tree edit. The surviving row takes
+  the count, so a read that sums `species_count` without
+  `deleted_at IS NULL` counts the same trees twice. Trees are always moved
+  off a row before it is retired. `syncTotalTreeCount` keeps
+  `total_tree_count` equal to the live species sum.
 - Capability rules per intervention type (allows species, requires tree
   registration, expected GeoJSON type) live in **code**, not a table:
   `database/schema/interventionConfig.ts`.
@@ -173,6 +181,36 @@ mobile.
 - Someone an admin removed keeps a soft-deleted `project_member` row, and that
   row is what stops the same project being offered again.
 
+## Admin activity emails
+
+A fixed list of TreeMapper admins gets one grouped email about new requests:
+interventions and sites waiting for approval and new projects (platform
+workspace only, personal projects left out), plus species requests and email domains
+waiting for approval (any workspace). Server code is
+`apps/server/src/admin-notifications/`.
+
+- **It scans; nothing calls it.** Approval items are created in several write
+  paths, and a mobile sync or bulk upload makes hundreds at once. So a timer
+  reads what is new every 10 minutes (one query per kind) and sends one email
+  per address. Do not add a send call to a write path: the next scan already
+  covers it.
+- **Config is env only.** `ADMIN_EMAIL_NOTIFICATIONS=true` turns it on,
+  `ADMIN_NOTIFICATION_EMAILS` holds the addresses (comma separated),
+  `ADMIN_EMAIL_INTERVAL_MINUTES` (1-60) changes the window and `DASHBOARD_URL`
+  makes the links. Changing the list needs a restart. Turn it on in one
+  process only: two processes on the same database would each send every
+  email, and there is no lock between them.
+- **Nothing is stored.** Windows are aligned to the clock and scanned 2
+  minutes after they close (a row's `created_at` is its transaction's start,
+  so a slow bulk upload still lands in its own window). A restart resumes at
+  the current window, so nothing is sent twice; only a crash that keeps the
+  process down across a window boundary loses that window.
+- Only rows still waiting are sent: an item approved before the scan is left
+  out. Interventions are timed by `coalesce(submitted_at, created_at)`, so a
+  resubmitted one counts again. "Platform workspace" uses the same rule as
+  `ProjectsService.isPlatformProject` (slug `platform-projects` or type
+  `platform`).
+
 ## Server surface
 
 Global prefix `/api`. Every route is behind a global `JwtAuthGuard` unless
@@ -194,6 +232,16 @@ Access checks, in the order you will meet them:
   query, and **falls back to the workspace**: a workspace owner/admin with no
   `project_member` row is handed a synthesized `role: 'admin'` membership
   stamped `viaWorkspaceAdmin: true`.
+- `@AllowWorkspaceAdminEdit()` (opt-in per route) extends that fallback to a
+  workspace owner/admin whose `project_member` row holds a *lower* role: on
+  marked routes they are upgraded to the same synthesized admin. It is on the
+  intervention edit, species, bulk, tree edit and delete routes only.
+  Services must trust the guard's membership rather than re-reading
+  `project_member`, or they refuse exactly these users. The web half is
+  `useCanEditProjectData`. `GET /projects/:id/access` returns one project
+  with the caller's effective role, which is how the web opens a project a
+  workspace admin is not a member of: `GET /projects` lists memberships only,
+  and listing every project of the shared workspaces would be thousands.
 - `TreeMatchAccessGuard` rejects exactly that synthesized case (see TreeMatch
   below). Guard order in `@UseGuards` is load-bearing.
 - `WorkspaceMemberGuard` / `WorkspacePermissionsGuard`, `SuperAdminGuard`
@@ -208,15 +256,26 @@ Access checks, in the order you will meet them:
 Two separate public surfaces, easy to confuse:
 
 - `/api/external/*` -- **no auth at all**, `@Public()`, IP-rate-limited to
-  30/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
-  Returns legacy-shaped intervention data for a project.
+  10/min, CORS `*`, and deliberately **not** wrapped in the response envelope.
+  Returns legacy-shaped intervention data for a project; its consumer is
+  pp.eco, from visitors' browsers, so an API key would only end up in
+  pp.eco's bundle. It serves **public platform projects only** (anything else
+  is the same 404 as a missing one) and strips `metadata.private`, which holds
+  field teams' own form answers. `PUBLIC_API_BLOCKED_IPS` (comma-separated IPs
+  or CIDRs, read at startup) answers 403 on every route, for blocking a
+  caller without a WAF. It runs in an `onRequest` hook in `main.ts`, before
+  the request logger, and logs one count every 5 minutes rather than a line
+  per request: a blocked caller keeps retrying, and per-request logging can
+  use up a log plan in a day. The Heroku router still logs each request.
 - `/api/v1/public/*` -- per-project API key in `x-api-key`
   (sha256-hashed in `project_api_key`, one live key per project), additionally
   gated by `project.apiEnabled`. Envelope applies.
 
 Other integration points: **R2/S3** presigned uploads (`common/services/r2.service.ts`,
-raster mime types only, SVG deliberately excluded), **OneSignal** push targeted
-by the `onesignal_id` alias on `user_device`, **SMTP/nodemailer** for invites,
+raster mime types only, SVG deliberately excluded), **Firebase Cloud
+Messaging** push (`notification/push/push.service.ts`, `firebase-admin`)
+targeted by the per-install FCM token on `user_device` (see the Firebase
+gotcha for why its column is still `one_signal_id`), **SMTP/nodemailer** for invites,
 and the **TTC** (old Plant-for-the-Planet backend) for site sync and TreeMatch
 contributions. Rate limiting and caching are **in-memory per dyno** -- put
 Cloudflare in front for a real ceiling.
@@ -329,6 +388,39 @@ auto-upgrades anything.
   package is still in `package.json` and still imported by the unrouted
   `PlotViewArchieve.tsx`.
 
+- **Firebase push: config that is not in the code, and one reused column.**
+  `google-services.json` and `GoogleService-Info.plist` are gitignored and
+  must sit in `apps/mobile` before a prebuild (`app.json` points at them).
+  `@react-native-firebase/*` is held at **26.x** on purpose: 27 ships Firebase
+  iOS SDK 13, which is SPM-only and needs dynamic frameworks, while this app
+  builds with `useFrameworks: "static"` plus `disableSPM`. Moving to 27 means
+  switching every pod to dynamic linkage, so treat it as its own change. And
+  the root `resolutions` pins `@firebase/database-compat` to 2.1.7, because
+  2.1.8 (pulled in by `firebase-admin`) requires Node 24 and the server, the
+  Dockerfile and Heroku all run 22; yarn 1 fails the install on the engine
+  check. Drop the pin when the server moves to Node 24. The server reads one
+  env var, `FIREBASE_SERVICE_ACCOUNT` (the service-account JSON, raw or
+  base64). The device DTO still accepts `oneSignalId` from old app builds and
+  ignores it, since `forbidNonWhitelisted` would otherwise 400 their whole
+  registration.
+  **The FCM token lives in the old `user_device.one_signal_id` column.** The
+  schema maps `fcmToken` onto it (`text('one_signal_id')`), so the switch
+  needed no migration. Rows from app builds older than the switch still hold
+  a OneSignal id (a UUID) until the phone updates. `isFcmToken` in
+  `push.service.ts` filters those out before a send: FCM answers a UUID with
+  `messaging/invalid-argument`, which is not a dead-token code, so without the
+  filter every send would report `push_rejected` and the old ids would never
+  clear. Renaming the column now means writing a migration.
+- **Notifee's Android core is not on any Maven server.** `@notifee/react-native`
+  ships `app.notifee:core` as a local Maven repo inside its own
+  `android/libs`, and its build.gradle adds that folder through
+  `rootProject.allprojects { repositories { ... } }`. Under Gradle 9 with
+  `--configure-on-demand` (what `expo run:android` passes) that hook does not
+  reach `:app` in time, and the build fails with "Could not find any matches
+  for app.notifee:core:+", listing only Google, Maven Central and JitPack.
+  `plugins/withNotifeeRepo.js` adds the folder to the root build.gradle
+  instead, resolving the path through Node so hoisting does not matter. Keep
+  it registered in `app.json` for as long as Notifee is installed.
 - **Mobile sharing only works from the cache dir.** `react-native-share` 12.x
   dropped the catch-all `<root-path>` from its FileProvider config
   (`share_download_paths.xml`), leaving only `cache-path` as a usable root on
@@ -356,13 +448,20 @@ auto-upgrades anything.
   `GenerateEntryPointTask` stamps `project.android.packageName` from that file
   into `{{packageName}}.BuildConfig`, and the file can capture a package name
   from mid-prebuild rather than the final `namespace` in
-  `android/app/build.gradle`. It then never refreshes:
+  `android/app/build.gradle`. By default
   `ReactSettingsExtension.autolinkLibrariesFromCommand` regenerates it only when
   `yarn.lock`, `package-lock.json`, `package.json`, or `react-native.config.js`
-  change (their SHAs sit next to it), and the Android namespace is not an input.
-  `expo prebuild --clean` does not help, because the bad file is rewritten
-  during prebuild. Fix with `rm -rf android/build/generated/autolinking
-  android/app/build/generated/autolinking`, then rebuild.
+  in `apps/mobile` change (their SHAs sit next to it). The namespace is not on
+  that list, and in this monorepo `yarn.lock` is at the repo root, so neither
+  a rename nor a lockfile-only change refreshed it.
+  `plugins/withAutolinkingCacheInputs.js` now passes its own list to that call
+  in `settings.gradle`, adding `android/app/build.gradle` and the root
+  `yarn.lock`, so the next build after either changes rebuilds the cache by
+  itself. Pinning `project.android.packageName` in `react-native.config.js`
+  does **not** work: Expo's autolinking ignores it for the app and always reads
+  the namespace. If the error ever shows up anyway, `rm -rf
+  android/build/generated/autolinking android/app/build/generated/autolinking`
+  and rebuild.
 - **iOS needs the UIScene life cycle, and SDK 55 ships none of its own.** An
   app built against the iOS 27 SDK that still drives its window from
   `UIApplicationDelegate` alone is killed by UIKit as the first scene connects:
@@ -431,11 +530,6 @@ auto-upgrades anything.
   prompt cannot be answered without a TTY. To replace a table cleanly, generate
   two migrations: remove it from the schema and generate the drop, then add the
   new definition and generate the create.
-- **`query-check.note` at the repo root is a named pipe, not a file.** `cat`,
-  `head` or `grep` on it blocks forever. It is untracked and absent from
-  `.gitignore`, and `git status` stays silent because git skips non-regular
-  files, so nothing warns you. `ls -la` or `file` an unfamiliar root file
-  before reading it.
 - **`--radius` is `0` in `apps/web`.** `globals.css` sets `:root { --radius: 0 }`
   and the shadcn scale derives from it, so `rounded-lg` renders 0px,
   `rounded-md`/`-sm` clamp to 0, and `rounded-xl` is only 4px. Every shadcn
@@ -483,7 +577,7 @@ auto-upgrades anything.
 - **The web dashboard is effectively English-only.** `src/lib/i18n.ts` inlines
   a handful of login strings and nothing else, despite `i18next` /
   `react-i18next` being installed. Only `apps/mobile` has real translations
-  (`src/locales/languages`: de, en, es, fr, it, mg, pt-BR).
+  (`src/locales/index.ts`: de, en, es, fr, mg, pt-BR).
 
 ## Known issues, not yet fixed
 
@@ -518,7 +612,7 @@ it is genuinely closed.
 - **`apps/mobile/.env.sample` is missing `EXPO_PUBLIC_API_ENDPOINT_MOBILE`**,
   the TreeMapper API base URL that nearly every mobile route is built from, so
   a fresh clone silently posts to `undefined/mobile/project`. Also missing
-  `EXPO_PUBLIC_ONESIGNAL_APP_ID` and `EXPO_PUBLIC_V3_CDN_URL`. `apps/server`
+  `EXPO_PUBLIC_V3_CDN_URL`. `apps/server`
   has no `.env.example` at all; ask a teammate for the current set rather than
   listing it here.
 - **Placeholder shipped in `<head>`**: `src/app/layout.tsx` sets
@@ -554,7 +648,7 @@ it is genuinely closed.
 
 Already written up elsewhere in this file, listed here so the set is in one
 place: `yarn type-check` runs nothing, the prettier `semi: false` mismatch,
-the `query-check.note` FIFO, `--radius: 0`, Open Sans never applied, the two
+`--radius: 0`, Open Sans never applied, the two
 sidebar entries switched off, and the web app being English-only.
 
 ## Local env and Docker
@@ -630,6 +724,13 @@ deployed app live under `production/`, while a local `.env` usually says
 Check by requesting the same file under both folders. Switching the local mode
 fixes those photos but breaks anything uploaded locally, which lands under
 `development/`.
+
+**An intervention image can be in either of two folders.** Edit intervention
+uploads to `intervention`, but the mobile app and the web "new intervention"
+upload use `tree`, and only the bare filename is stored. Show one through
+`FallbackImage` + `interventionImageSources` (intervention page,
+`component/InterventionImage.tsx`), which tries `intervention` then `tree`;
+a plain `cdnUrl('intervention', ...)` shows a blank for about a third of them.
 
 The TreeMatch screens load real data through the local server
 (`/api/treematch/projects/:uid/...`), so previewing them needs `apps/server`
@@ -1200,9 +1301,18 @@ web or server. Expo 55 / RN 0.83, bare workflow (checked-in `android/` and
   do nothing. Testing: an iOS dev build shows it every time, TestFlight
   never; Android shows it only in a build installed from Play (internal
   testing track or internal app sharing).
-- 7 languages under `src/locales/languages` (de, en, es, fr, it, mg, pt-BR) --
-  unlike web, which is English-only.
-- Crash reporting is Bugsnag; analytics is PostHog; push is OneSignal.
+- 6 languages are live (de, en, es, fr, mg, pt-BR), unlike web, which is
+  English-only. **A folder under `src/locales/languages` is not a live
+  language**: it also needs an import, a `resources` entry and a
+  `SUPPORTED_LANGUAGES` row in `src/locales/index.ts`, plus a
+  `MOMENT_SUPPORTED_LOCALES` entry for dates. `it` has files but none of that.
+  Missing keys fall back to English silently, so compare key counts against
+  `en`, and check values too: until 2026-12-14 most of `fr` was untranslated
+  English copies. A key defined in two JSON files resolves to the file spread
+  last in that language's `index.ts`.
+- Crash reporting is Bugsnag; analytics is PostHog; push is Firebase Cloud
+  Messaging (`@react-native-firebase/messaging`, with Notifee drawing
+  foreground notifications on Android; `src/utils/pushNotifications.ts`).
   PostHog runs with `disableGeoip: true` (in `App.tsx`): the SDK's default
   lets PostHog add city, postal code and coordinates from the IP address,
   and the consent text promises no locations. The web dashboard does the same.
