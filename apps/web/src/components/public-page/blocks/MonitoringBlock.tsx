@@ -1,6 +1,9 @@
-import { fmtDate, fmtNum, fmtRate, fmtShortDate } from '../format'
+import { fmtCount, fmtDate, fmtNum, fmtRate, fmtShortDate } from '../format'
 import { EmptyNote, Section, SectionHeading, TableScroll } from '../primitives'
 import type { BlockProps } from './types'
+
+/** A project can have hundreds of sites. The total row covers all of them. */
+const SITES_SHOWN = 12
 
 /**
  * Survival, per site.
@@ -23,8 +26,22 @@ export function MonitoringBlock({ data, theme, copy }: BlockProps) {
     )
   }
 
-  const rows = monitoring.perSite.filter((row) => row.trees > 0)
-  const totalTrees = rows.reduce((sum, row) => sum + row.trees, 0)
+  const sites = monitoring.perSite
+    .filter((row) => row.trees > 0)
+    .sort((a, b) => b.remeasured - a.remeasured || b.trees - a.trees)
+  const rows = sites.slice(0, SITES_SHOWN)
+  const moreSites = sites.length - rows.length
+
+  // Trees recorded outside a site count in the total, so they need a row of
+  // their own: without it the rows do not add up to the line below them.
+  const total = data.verification.total
+  const sum = (key: 'trees' | 'remeasured' | 'alive') => sites.reduce((all, row) => all + row[key], 0)
+  const outside = {
+    trees: total - sum('trees'),
+    remeasured: monitoring.remeasured - sum('remeasured'),
+    alive: monitoring.alive - sum('alive'),
+  }
+  const summary = fmtCount(monitoring.remeasured, 'tree', 'trees')
 
   return (
     <Section id="pp-monitoring">
@@ -33,8 +50,8 @@ export function MonitoringBlock({ data, theme, copy }: BlockProps) {
         title={copy.monitoringHeading}
         meta={
           monitoring.lastCheckedAt
-            ? `${fmtNum(monitoring.remeasured)} trees remeasured, most recently ${fmtDate(monitoring.lastCheckedAt)}`
-            : `${fmtNum(monitoring.remeasured)} trees remeasured`
+            ? `${summary} remeasured, most recently ${fmtDate(monitoring.lastCheckedAt)}`
+            : `${summary} remeasured`
         }
       />
 
@@ -69,10 +86,35 @@ export function MonitoringBlock({ data, theme, copy }: BlockProps) {
                 </td>
               </tr>
             ))}
+            {moreSites > 0 ? (
+              <tr>
+                <td colSpan={6} className="text-[0.8125rem]" style={{ color: 'var(--pp-muted)' }}>
+                  {fmtCount(moreSites, 'more site', 'more sites')}, counted in the total.
+                </td>
+              </tr>
+            ) : null}
+            {outside.trees > 0 ? (
+              <tr>
+                <td>Outside these sites</td>
+                <td className="pp-num" style={{ textAlign: 'right' }}>
+                  {fmtNum(outside.trees)}
+                </td>
+                <td />
+                <td className="pp-num" style={{ textAlign: 'right' }}>
+                  {fmtNum(outside.remeasured)}
+                </td>
+                <td className="pp-num" style={{ textAlign: 'right' }}>
+                  {fmtNum(outside.alive)}
+                </td>
+                <td className="pp-num" style={{ textAlign: 'right' }}>
+                  {fmtRate(outside.alive, outside.remeasured, '-')}
+                </td>
+              </tr>
+            ) : null}
             <tr data-total="">
-              <td>All sites</td>
+              <td>{outside.trees > 0 ? 'All trees' : 'All sites'}</td>
               <td className="pp-num" style={{ textAlign: 'right' }}>
-                {fmtNum(totalTrees)}
+                {fmtNum(total)}
               </td>
               <td />
               <td className="pp-num" style={{ textAlign: 'right' }}>

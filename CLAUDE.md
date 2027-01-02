@@ -748,10 +748,11 @@ fixes those photos but breaks anything uploaded locally, which lands under
 
 **An intervention image can be in either of two folders.** Edit intervention
 uploads to `intervention`, but the mobile app and the web "new intervention"
-upload use `tree`, and only the bare filename is stored. Show one through
-`FallbackImage` + `interventionImageSources` (intervention page,
-`component/InterventionImage.tsx`), which tries `intervention` then `tree`;
-a plain `cdnUrl('intervention', ...)` shows a blank for about a third of them.
+upload use `tree`, and only the bare filename is stored. Take the
+addresses from `imageSources` in `apps/web/src/lib/cdn.ts`, which gives
+`intervention` then `tree`, and show them through `FallbackImage` (intervention
+page) or `BlockImage` (Impact Page); a plain `cdnUrl('intervention', ...)` shows
+a blank for about a third of them.
 
 The TreeMatch screens load real data through the local server
 (`/api/treematch/projects/:uid/...`), so previewing them needs `apps/server`
@@ -980,9 +981,11 @@ any new copy.
   plot reaches the page.
 - A project whose page is off answers the same 404 as one that does not
   exist, so the endpoint cannot be used to enumerate private projects.
-- Contributor names and faces are withheld unless `showContributorNames` is
-  on **and** the user is not `isPrivate`. The server sends initials otherwise,
-  so the client cannot leak a name it was never given.
+- **Nothing about single contributors is published unless
+  `showContributorNames` is on**, not even initials: a contributor can be a
+  child. Off (the default), the server sends only how many people took part
+  (`people.members` is empty). On, it sends names and faces, and a user who is
+  `isPrivate` as initials. The client cannot leak what it was never given.
 - **The hero cover is picked in this order** (`loadCover`): the page's own
   `publicPage.coverImage` (uploaded in Settings > Public page), then
   `project.image`, then the "Project images" gallery (`image` table,
@@ -1063,9 +1066,19 @@ own server-side calls also skip the 60/min limit (`skipInternal` on
 `IpRateLimitGuard`): they all come from one address, so visitors would share one
 budget.
 
+**Every write that changes or takes down a page must drop its cache.** On the
+server that is `ProjectCacheService.invalidatePublicPage(uid, slug)`, after the
+commit: settings, project edit, delete, suspend and transfer do it. On the web it
+is `revalidatePublicPage` (`components/public-page/revalidate.ts`), after the
+save. A new write path needs both, or a deleted or suspended project stays
+public for minutes.
+
+**Species named "Unknown" are not species.** `splitUnidentified` takes them out of
+the count and puts their trees in one last row without a name.
+
 The three cache layers tier up: Nest in-memory (5 min) -> CDN via the headers
 above -> Next ISR, which statically regenerates `/p/[slug]` and its three file
-routes every 5 minutes. A settings save also POSTs
+routes every 5 minutes. A save also POSTs
 `/api/public-page/revalidate` (unauthenticated on purpose: it can only ask
 Next to rebuild a `/p` path, and the backend cache absorbs the rebuild), so
 enable/disable/theme changes show immediately instead of on the next timer.
@@ -1149,10 +1162,13 @@ there is no second place page copy can live.
 it cannot reach a deployed build. Every figure in it is invented; do not put it
 in front of a partner.
 
-**Turning it on**: project settings, "Public page" tab
-(`settings/component/PublicPageSection.tsx`, owner or admin). The enable
-switch asks for confirmation and lists what becomes visible; theme and
-contributor names save immediately because neither publishes anything new.
+**Turning it on**: project settings, "Impact Page" tab
+(`settings/component/PublicPageSection.tsx`, owner or admin). Publishing
+asks for confirmation and lists what becomes visible, and so does turning
+contributor names on, because full names go on the open internet. No consent is
+stored per person, so page copy must never say that people agreed. Theme and
+cover save immediately. `automaticCover` in the settings answer is the cover the
+page uses when none is chosen; it is read only.
 Each theme card links to its preview at `/preview/:projectUid/:theme`, which
 works whether or not the page is live and is also where the blocks are
 arranged.

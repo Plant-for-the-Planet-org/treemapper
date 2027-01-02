@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Loader2, Lock } from 'lucide-react'
 import { getPublicPagePreview } from '@shared-core/fetchApi/api.fetch'
 import { useAccessToken } from '@/hooks/useAccessToken'
+import { LoadFailed } from '@/component/LoadFailed'
 import { LayoutEditor } from '@/components/public-page/editor/LayoutEditor'
 import { fontClassName } from '@/components/public-page/fonts'
 import { resolveTheme } from '@/components/public-page/themes'
@@ -42,6 +43,8 @@ export default function PublicPagePreview({
   const [data, setData] = useState<PublicProjectPage | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'denied' | 'missing' | 'error'>('loading')
 
+  const [attempt, setAttempt] = useState(0)
+
   const validTheme = PUBLIC_PAGE_THEMES.includes(requested as (typeof PUBLIC_PAGE_THEMES)[number])
 
   useEffect(() => {
@@ -72,7 +75,7 @@ export default function PublicPagePreview({
     return () => {
       active = false
     }
-  }, [accessToken, projectUid, requested, validTheme])
+  }, [accessToken, projectUid, requested, validTheme, attempt])
 
   if (!accessToken && !tokenLoading) {
     return (
@@ -100,7 +103,7 @@ export default function PublicPagePreview({
   }
 
   if (state === 'error' || !data) {
-    return <Panel title="Could not load the preview" body="Something went wrong fetching the page. Try again in a moment." />
+    return <LoadFailed title="Could not load the preview" onRetry={() => setAttempt((n) => n + 1)} className="min-h-screen bg-white" />
   }
 
   const theme = resolveTheme(requested)

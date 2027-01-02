@@ -14,6 +14,7 @@ import {
   Info,
   Loader2,
   Lock,
+  PencilLine,
   Upload,
   Users,
 } from 'lucide-react'
@@ -35,8 +36,10 @@ import {
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { LoadFailed } from '@/component/LoadFailed'
 import { cdnUrl } from '@/lib/cdn'
 import { cn } from '@/lib/utils'
+import { revalidatePublicPage } from '@/components/public-page/revalidate'
 import { THEMES } from '@/components/public-page/themes'
 import {
   EMBED_BLOCK_IDS,
@@ -58,11 +61,12 @@ import {
  * Impact Page settings for a project ("public page" in code).
  *
  * The only place a project's work can be put on a public URL, so the
- * consequential actions (publish, unpublish) ask first in a dialog, while the
- * cosmetic ones (theme, cover, contributor names) save as soon as they change.
+ * consequential actions (publish, unpublish, showing names) ask first in a
+ * dialog, while the cosmetic ones (theme, cover) save as soon as they change.
  *
- * Order on screen: publish, theme, cover, embed, people. Theme comes before
- * the cover because the cover only shows in two of the four themes.
+ * Order on screen: publish, theme, cover, people, embed. Theme comes before
+ * the cover because the cover only shows in two of the four themes, and the
+ * embed comes last because it is long and not a setting.
  */
 
 interface Settings {
@@ -72,6 +76,8 @@ interface Settings {
   showContributorNames: boolean
   /** A cover chosen for the Impact Page. Null means pick one automatically. */
   coverImage: string | null
+  /** The cover the page uses when none is chosen. Read only, null when there is no photo. */
+  automaticCover?: string | null
 }
 
 /** One row of the project gallery, as the settings page loads it. */
@@ -120,9 +126,12 @@ export const PublicPageSection = ({
   projectImages?: ProjectGalleryImage[]
 }) => {
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
-  const [loading, setLoading] = useState(true)
+  const [state, setState] = useState<'loading' | 'ready' | 'failed' | 'denied'>('loading')
+  const [attempt, setAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
-  const [confirm, setConfirm] = useState<'publish' | 'unpublish' | null>(null)
+  // Goes up once the public page is rebuilt, so the widget preview reloads.
+  const [rebuilds, setRebuilds] = useState(0)
+  const [confirm, setConfirm] = useState<'publish' | 'unpublish' | 'names' | null>(null)
   const [namesSaved, setNamesSaved] = useState(false)
   const namesSavedTimer = useRef<number | undefined>(undefined)
   const embedCard = useRef<HTMLDivElement>(null)
@@ -135,23 +144,23 @@ export const PublicPageSection = ({
     let active = true
     const load = async () => {
       if (!projectUid || !accessToken) return
-      try {
-        const result = await getPublicPageSettings(accessToken, projectUid)
-        // The helper reports a failure in the envelope and never throws. Without
-        // this a live page read as "not published" whenever the call failed.
-        if (result?.statusCode !== 200) throw new Error(result?.message)
-        if (active && result.data) setSettings({ ...DEFAULTS, ...result.data })
-      } catch {
-        if (active) notify('error', 'Could not load the Impact Page settings.')
-      } finally {
-        if (active) setLoading(false)
+      setState('loading')
+      const result = await getPublicPageSettings(accessToken, projectUid).catch(() => null)
+      if (!active) return
+      // Never fall back to the defaults here: they say "not published", also
+      // for a page that is live.
+      if (result?.statusCode === 200 && result.data) {
+        setSettings({ ...DEFAULTS, ...result.data })
+        setState('ready')
+      } else {
+        setState(result?.statusCode === 403 ? 'denied' : 'failed')
       }
     }
     load()
     return () => {
       active = false
     }
-  }, [accessToken, projectUid])
+  }, [accessToken, projectUid, attempt])
 
   useEffect(() => () => window.clearTimeout(namesSavedTimer.current), [])
 
@@ -174,18 +183,14 @@ export const PublicPageSection = ({
       try {
         const result = await updatePublicPageSettings(accessToken, projectUid, changes)
         if (result?.statusCode !== 200) throw new Error(result?.message || 'Request failed')
-        if (result.data) setSettings({ ...DEFAULTS, ...result.data })
+        if (result.data) setSettings((current) => ({ ...current, ...result.data }))
         if (successMessage) notify('success', successMessage)
         // The public URL is served from a static cache. Ask Next to rebuild it
         // now, so a page that was just switched on (or off, or re-themed) shows
         // the change immediately instead of on the next timed revalidation.
         // Fire-and-forget: the save already succeeded, and the timer is the
         // fallback if this call is lost.
-        void fetch('/api/public-page/revalidate', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ slug, uid: projectUid }),
-        }).catch(() => undefined)
+        void revalidatePublicPage(projectUid, slug).then(() => setRebuilds((n) => n + 1))
         return true
       } catch {
         setSettings(previous)
@@ -199,6 +204,7 @@ export const PublicPageSection = ({
   )
 
   const saveNames = async (next: boolean) => {
+    setConfirm(null)
     const ok = await save({ showContributorNames: next }, null)
     if (!ok) return
     setNamesSaved(true)
@@ -206,7 +212,26 @@ export const PublicPageSection = ({
     namesSavedTimer.current = window.setTimeout(() => setNamesSaved(false), 2000)
   }
 
-  if (loading) {
+  if (state === 'failed') {
+    return (
+      <LoadFailed
+        title="Could not load the Impact Page settings"
+        onRetry={() => setAttempt((n) => n + 1)}
+        className="rounded-xl border"
+      />
+    )
+  }
+
+  if (state === 'denied') {
+    return (
+      <Alert>
+        <Lock size={14} />
+        <AlertDescription>Only a project owner or admin can see these settings.</AlertDescription>
+      </Alert>
+    )
+  }
+
+  if (state === 'loading') {
     return (
       <Card className="flex items-center justify-center py-16">
         <Loader2 size={18} className="animate-spin text-muted-foreground" />
@@ -217,7 +242,7 @@ export const PublicPageSection = ({
   return (
     <div className="space-y-4">
       <header className="space-y-1 pb-1">
-        <h2 className="text-lg font-semibold text-foreground">Share</h2>
+        <h2 className="text-lg font-semibold text-foreground">Impact Page</h2>
         <p className="text-sm text-muted-foreground max-w-[65ch]">
           A public page that shows your project&apos;s results. Publish it to share one link with
           funders, or embed it on your website.
@@ -253,14 +278,11 @@ export const PublicPageSection = ({
       <CoverCard
         accessToken={accessToken}
         coverImage={settings.coverImage}
+        automaticCover={settings.automaticCover ?? null}
         projectImages={projectImages}
         disabled={!canEdit || saving}
         onSave={(coverImage, message) => save({ coverImage }, message)}
       />
-
-      <div ref={embedCard} className="scroll-mt-4">
-        <EmbedCard slug={slug} enabled={settings.enabled} />
-      </div>
 
       <Card className="py-0 gap-0 overflow-hidden">
         <div className="px-5 py-4 flex items-center gap-2.5 border-b border-border">
@@ -304,13 +326,16 @@ export const PublicPageSection = ({
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {settings.showContributorNames
                   ? 'On: full names are shown, except private profiles'
-                  : 'Off: the page shows initials only'}
+                  : 'Off: the page shows only how many people took part'}
+                . Used by the team block, which Story and Academy have. You can add it to the other
+                themes.
               </p>
             </div>
             <Switch
               checked={settings.showContributorNames}
               disabled={!canEdit || saving}
-              onCheckedChange={saveNames}
+              // Full names on the open internet: ask first. Hiding them needs no question.
+              onCheckedChange={(next) => (next ? setConfirm('names') : saveNames(false))}
               aria-label="Show contributor names"
             />
           </div>
@@ -321,6 +346,10 @@ export const PublicPageSection = ({
           </div>
         </div>
       </Card>
+
+      <div ref={embedCard} className="scroll-mt-4">
+        <EmbedCard slug={slug} enabled={settings.enabled} rebuilds={rebuilds} />
+      </div>
 
       <Dialog open={confirm === 'publish'} onOpenChange={(open) => !open && setConfirm(null)}>
         <DialogContent className="sm:max-w-md">
@@ -333,7 +362,9 @@ export const PublicPageSection = ({
               'Only approved records appear',
               'Site boundaries only, never tree positions',
               'Survival is shown honestly',
-              'Contributors show as initials unless you turn names on',
+              settings.showContributorNames
+                ? 'Full names of contributors are shown, except private profiles'
+                : 'Only the number of contributors, no names or initials',
             ].map((line) => (
               <li key={line} className="flex items-start gap-2">
                 <Check size={15} className="mt-0.5 shrink-0 text-primary" />
@@ -356,6 +387,31 @@ export const PublicPageSection = ({
               }}
             >
               Publish Impact Page
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirm === 'names'} onOpenChange={(open) => !open && setConfirm(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Show full names?</DialogTitle>
+            <DialogDescription>
+              {settings.enabled
+                ? 'Your page is live, so the names and photos of your team are public right away.'
+                : 'The names and photos of your team become public once you publish the page.'}
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Ask your team first. Joining a project is not a yes to appear on a public page. For
+            children, a parent or guardian must agree. Private profiles show as initials.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirm(null)}>
+              Cancel
+            </Button>
+            <Button disabled={saving} onClick={() => saveNames(true)}>
+              Everyone agreed, show names
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -430,7 +486,7 @@ function PublishCard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Globe size={18} className="text-primary" />
-          <h3 className="text-base font-semibold text-foreground">Impact Page</h3>
+          <h3 className="text-base font-semibold text-foreground">Your page</h3>
         </div>
         <StatusChip live={enabled} />
       </div>
@@ -458,6 +514,14 @@ function PublishCard({
                 Open
               </a>
             </Button>
+            {canEdit ? (
+              <Button asChild>
+                <a href={previewHref} target="_blank" rel="noopener noreferrer">
+                  <PencilLine size={14} />
+                  Edit page
+                </a>
+              </Button>
+            ) : null}
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
             <button
@@ -496,7 +560,7 @@ function PublishCard({
             <Button variant="outline" asChild>
               <a href={previewHref} target="_blank" rel="noopener noreferrer">
                 <Eye size={14} />
-                Preview page
+                {canEdit ? 'Preview and edit' : 'Preview page'}
               </a>
             </Button>
             <Button disabled={!canEdit || saving} onClick={onPublish}>
@@ -677,7 +741,7 @@ function ThemeCard({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 border-t border-border px-3 py-2 text-xs text-primary hover:underline"
               >
-                Preview and arrange
+                Preview and edit
                 <ExternalLink size={11} />
               </a>
             </div>
@@ -693,12 +757,14 @@ function ThemeCard({
 function CoverCard({
   accessToken,
   coverImage,
+  automaticCover,
   projectImages,
   disabled,
   onSave,
 }: {
   accessToken: string
   coverImage: string | null
+  automaticCover: string | null
   projectImages: ProjectGalleryImage[]
   disabled: boolean
   onSave: (coverImage: string | null, message: string) => Promise<boolean>
@@ -707,7 +773,8 @@ function CoverCard({
   const [picking, setPicking] = useState(false)
   const input = useRef<HTMLInputElement>(null)
 
-  const coverUrl = isPublicPageImage(coverImage) ? cdnUrl('project', coverImage) : null
+  const chosen = isPublicPageImage(coverImage)
+  const coverUrl = cdnUrl('project', chosen ? coverImage : automaticCover)
   // Only what the Impact Page is allowed to use: public gallery images whose
   // name passes the same rule the server checks a cover against.
   const choices = projectImages.filter(
@@ -743,7 +810,7 @@ function CoverCard({
             <ImageIcon size={24} className="text-muted-foreground/60" />
           )}
           <span className="absolute bottom-2 left-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] text-muted-foreground">
-            {coverUrl ? 'Your choice' : 'Picked automatically'}
+            {chosen ? 'Your choice' : coverUrl ? 'Picked automatically' : 'No photo yet'}
           </span>
         </div>
 
@@ -763,7 +830,6 @@ function CoverCard({
             <Button
               variant="outline"
               disabled={disabled || uploading || choices.length === 0}
-              title={choices.length === 0 ? 'Add images under General settings first' : undefined}
               onClick={() => setPicking(true)}
             >
               <ImagePlus size={14} />
@@ -777,7 +843,7 @@ function CoverCard({
               {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
               {uploading ? 'Uploading' : 'Upload photo'}
             </Button>
-            {coverUrl ? (
+            {chosen ? (
               <Button
                 variant="ghost"
                 disabled={disabled || uploading}
@@ -787,7 +853,10 @@ function CoverCard({
               </Button>
             ) : null}
           </div>
-          <p className="mt-2.5 text-xs text-muted-foreground">JPG, PNG, WebP or GIF, up to 10 MB</p>
+          <p className="mt-2.5 text-xs text-muted-foreground">
+            JPG, PNG, WebP or GIF, up to 10 MB. HEIC photos from an iPhone do not work.
+            {choices.length === 0 ? ' To pick a project image, add one under General first.' : ''}
+          </p>
         </div>
       </div>
 
@@ -848,7 +917,7 @@ const EMBED_BLOCKS: Record<EmbedBlockId, { label: string; hint: string }> = {
   numbers: { label: 'Headline numbers', hint: 'Trees, hectares, sites, species, plots and contributors' },
   map: { label: 'Map', hint: 'Site boundaries only' },
   hero: { label: 'Intro', hint: 'Project name, main claim and where the work is' },
-  narrative: { label: 'About the project', hint: 'A short text from the project description' },
+  narrative: { label: 'About the project', hint: 'A short text about how the work is recorded' },
   verification: { label: 'How it was checked', hint: 'Share of trees with GPS, photo and on-site capture' },
   photos: { label: 'Field photos', hint: 'Pictures from the field' },
   species: { label: 'Species', hint: 'What was planted' },
@@ -873,7 +942,7 @@ const PRESETS: Array<{ id: string; label: string; blocks: EmbedBlockId[] }> = [
  * setting. Blocks show in the order they were picked, which is the order the
  * numbers in the checklist show.
  */
-function EmbedCard({ slug, enabled }: { slug: string; enabled: boolean }) {
+function EmbedCard({ slug, enabled, rebuilds }: { slug: string; enabled: boolean; rebuilds: number }) {
   const [picked, setPicked] = useState<EmbedBlockId[]>(EMBED_DEFAULT_BLOCKS)
   const [preset, setPreset] = useState<string | null>('numbers-map')
   const [error, setError] = useState('')
@@ -1043,7 +1112,7 @@ function EmbedCard({ slug, enabled }: { slug: string; enabled: boolean }) {
             ) : enabled ? (
               <iframe
                 ref={preview}
-                key={path}
+                key={`${path}-${rebuilds}`}
                 src={path}
                 title="Widget preview"
                 style={{ height: previewHeight }}

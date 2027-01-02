@@ -1,4 +1,15 @@
-import { countryName, fmtHectares, fmtNum, fmtPercent, fmtTrees, humanizeType, yearOf } from './format'
+import {
+  countryName,
+  ecosystemName,
+  fmtCount,
+  fmtHectares,
+  fmtNum,
+  fmtPercent,
+  fmtTrees,
+  pct,
+  shorten,
+  yearOf,
+} from './format'
 import type { Tone } from './themes'
 import type { PublicProjectPage } from './types'
 
@@ -39,7 +50,7 @@ export interface Copy {
   mapPrivacy: string
   photosHeading: string
   peopleHeading: (d: PublicProjectPage) => string
-  peopleConsentNote: string
+  peopleConsentNote: (d: PublicProjectPage) => string
   badgesHeading: string
   dataHeading: string
   dataBody: string
@@ -51,10 +62,34 @@ export interface Copy {
   footerLine: (d: PublicProjectPage) => string
 }
 
-const where = (d: PublicProjectPage) =>
-  [d.project.ecosystem ? humanizeType(d.project.ecosystem) : null, countryName(d.project.country)]
-    .filter(Boolean)
-    .join(', ')
+/** "Tropical moist forests, Mexico". Also used by the share image. */
+export const where = (d: PublicProjectPage) =>
+  [ecosystemName(d.project.ecosystem), countryName(d.project.country)].filter(Boolean).join(', ')
+
+/** The opening shows this much of the project's own description. */
+const HERO_TEXT_MAX = 320
+
+/**
+ * The headline of the evidence band: the photo share, or the GPS share when no
+ * tree has a photo. "0% have a photo" as the biggest line of the band reads as
+ * a failure. The band still prints the 0% next to it, so nothing is hidden.
+ */
+const evidence = (d: PublicProjectPage, photo: string, gps: string) => {
+  const { withPhoto, withLocation, total } = d.verification
+  const noPhotos = !pct(withPhoto, total) && Boolean(pct(withLocation, total))
+  return noPhotos ? `${fmtPercent(withLocation, total)} ${gps}` : `${fmtPercent(withPhoto, total)} ${photo}`
+}
+
+const sitesAndArea = (d: PublicProjectPage, one: string, many: string, join: string) => {
+  const sites = fmtCount(d.totals.sites, one, many)
+  if (!d.totals.hectares) return sites
+  return `${sites}${join}${fmtCount(d.totals.hectares, 'hectare', 'hectares', fmtHectares(d.totals.hectares))}`
+}
+
+/** True when the project turned names on and someone's name may be shown. */
+const showsNames = (d: PublicProjectPage) => d.people.members.some((person) => person.name)
+/** Nobody is listed unless the project turned names on. */
+const showsPeople = (d: PublicProjectPage) => d.people.members.length > 0
 
 const since = (d: PublicProjectPage) => {
   const year = yearOf(d.project.startedAt)
@@ -79,14 +114,18 @@ const FORMAL: Copy = {
     contributors: 'Contributors',
   },
   verificationHeadline: (d) =>
-    `${fmtPercent(d.verification.withPhoto, d.verification.total)} of the trees recorded one by one have a photograph.`,
+    evidence(
+      d,
+      'of the trees recorded one by one have a photograph.',
+      'of the trees recorded one by one have a GPS position.',
+    ),
   verificationLabels: { gps: 'GPS position', photo: 'Photograph', onSite: 'Captured on site' },
   narrativeLead: 'This is not an estimate. It is a record.',
   narrativeBody: (d) =>
     `The trees counted here were recorded by the people doing the work, with a place on the map and, where possible, a photograph. ${d.monitoring.remeasured > 0 ? 'Some of the same trees are measured again over time, and losses are recorded alongside survivals.' : ''}`.trim(),
   monitoringHeading: 'Survival and monitoring',
   monitoringSummary: (d) =>
-    `${fmtNum(d.monitoring.remeasured)} trees remeasured across ${fmtNum(d.totals.sites)} sites.`,
+    `${fmtCount(d.monitoring.remeasured, 'tree', 'trees')} remeasured across ${fmtCount(d.totals.sites, 'site', 'sites')}.`,
   monitoringNote:
     'Survival is counted on remeasured trees only. It is not estimated across the whole planting, and losses are included rather than removed from the total.',
   speciesHeading: 'Species planted',
@@ -101,12 +140,19 @@ const FORMAL: Copy = {
   mapHeading: 'Where the work is',
   mapCaption: (d) => {
     const country = countryName(d.project.country)
-    return `${fmtNum(d.totals.sites)} sites across ${fmtHectares(d.totals.hectares)} hectares${country ? ` in ${country}` : ''}.`
+    if (!d.totals.sites) return ''
+    return `${sitesAndArea(d, 'site', 'sites', ' across ')}${country ? ` in ${country}` : ''}.`
   },
   mapPrivacy: 'Site boundaries only. Individual tree positions are not published.',
   photosHeading: 'From the field',
-  peopleHeading: (d) => `${fmtNum(d.people.count)} people recorded this work`,
-  peopleConsentNote: 'Names are shown only where the contributor agreed to appear here.',
+  peopleHeading: (d) => `${fmtCount(d.people.count, 'person', 'people')} recorded this work`,
+  // No consent is stored per person, so the page must not claim there is one.
+  peopleConsentNote: (d) =>
+    showsNames(d)
+      ? 'The project chose to show names. People with a private profile appear as initials.'
+      : showsPeople(d)
+        ? 'People appear as initials only.'
+        : 'Names are not shown on this page.',
   badgesHeading: 'Milestones',
   dataHeading: 'Check the data yourself',
   dataBody:
@@ -125,11 +171,11 @@ const WARM: Copy = {
   heroEyebrow: (d) => [d.project.name, countryName(d.project.country)].filter(Boolean).join(', '),
   heroHeadline: (d) =>
     d.totals.trees > 0
-      ? `${fmtTrees(d.totals.trees)} trees, recorded in the field.`
+      ? `${fmtCount(d.totals.trees, 'tree', 'trees', fmtTrees(d.totals.trees))}, recorded in the field.`
       : d.project.name,
   heroSubline: (d) =>
-    d.project.description?.trim() ||
-    `Restoration work ${where(d) ? `in the ${where(d).toLowerCase()}` : ''} ${since(d)}, recorded in the field by the people doing it.`
+    shorten(d.project.description ?? '', HERO_TEXT_MAX) ||
+    `Restoration work ${countryName(d.project.country) ? `in ${countryName(d.project.country)}` : ''} ${since(d)}, recorded in the field by the people doing it.`
       .replace(/\s+/g, ' ')
       .trim(),
   statLabels: {
@@ -141,10 +187,18 @@ const WARM: Copy = {
     contributors: 'people doing the work',
   },
   verificationHeadline: (d) =>
-    `${fmtPercent(d.verification.withPhoto, d.verification.total)} of the trees recorded one by one have a photo.`,
+    evidence(
+      d,
+      'of the trees recorded one by one have a photo.',
+      'of the trees recorded one by one have a GPS position.',
+    ),
   narrativeLead: 'This is not an estimate. It is a record.',
   narrativeBody: (d) =>
-    `${fmtNum(d.people.count)} people have walked these ${fmtNum(d.totals.sites)} sites with a phone in hand. They mark where they plant and take photos where they can. ${d.monitoring.remeasured > 0 ? 'They go back to measure some of the same trees again, and record the ones that did not make it.' : ''}`.trim(),
+    `${
+      d.people.count > 0 && d.totals.sites > 0
+        ? `${fmtCount(d.people.count, 'person has', 'people have')} walked ${d.totals.sites === 1 ? 'this site' : `these ${fmtNum(d.totals.sites)} sites`} with a phone in hand. They mark`
+        : 'The people doing this work mark'
+    } where they plant and take photos where they can. ${d.monitoring.remeasured > 0 ? 'They go back to measure some of the same trees again, and record the ones that did not make it.' : ''}`.trim(),
   speciesHeading: 'What is growing here',
   speciesSummary: (d) =>
     d.totals.speciesAssessed === 0
@@ -161,7 +215,7 @@ const SIMPLE: Copy = {
   ...FORMAL,
   heroEyebrow: () => 'Our tree goal',
   heroHeadline: (d) =>
-    d.totals.trees > 0 ? `We planted ${fmtTrees(d.totals.trees)} trees!` : d.project.name,
+    d.totals.trees > 0 ? `We planted ${fmtCount(d.totals.trees, 'tree', 'trees', fmtTrees(d.totals.trees))}!` : d.project.name,
   heroSubline: (d) => {
     const target = d.project.target
     if (target && target > 0) {
@@ -179,13 +233,17 @@ const SIMPLE: Copy = {
     contributors: 'of us did the work',
   },
   verificationHeadline: (d) =>
-    `${fmtPercent(d.verification.withPhoto, d.verification.total)} of the trees we recorded one by one have a photo.`,
+    evidence(
+      d,
+      'of the trees we recorded one by one have a photo.',
+      'of the trees we recorded one by one are on the map.',
+    ),
   verificationLabels: { gps: 'on the map', photo: 'with a photo', onSite: 'added outdoors' },
   narrativeLead: 'We write down what we plant.',
   narrativeBody: (d) =>
-    `There are ${fmtNum(d.people.count)} of us. We plant trees, mark where they stand, and take photos when we can. ${d.monitoring.remeasured > 0 ? 'Later we come back to see how they are doing.' : ''}`.trim(),
+    `${d.people.count > 1 ? `There are ${fmtNum(d.people.count)} of us. ` : ''}We plant trees, mark where they stand, and take photos when we can. ${d.monitoring.remeasured > 0 ? 'Later we come back to see how they are doing.' : ''}`.trim(),
   monitoringHeading: 'How our trees are doing',
-  monitoringSummary: (d) => `We went back and checked ${fmtNum(d.monitoring.remeasured)} trees.`,
+  monitoringSummary: (d) => `We went back and checked ${fmtCount(d.monitoring.remeasured, 'tree', 'trees')}.`,
   monitoringNote:
     'We only count trees we went back to see. Trees that did not make it are counted too, because that is part of the story.',
   speciesHeading: 'Meet our trees',
@@ -197,14 +255,17 @@ const SIMPLE: Copy = {
   workOtherHeading: 'Other work we did',
   timelineHeading: 'Trees we planted over time',
   mapHeading: 'Where our forest is',
-  mapCaption: (d) =>
-    `${fmtNum(d.totals.sites)} places, ${fmtHectares(d.totals.hectares)} hectares.`,
+  mapCaption: (d) => (d.totals.sites ? `${sitesAndArea(d, 'place', 'places', ', ')}.` : ''),
   mapPrivacy:
     'The map shows the places we work. We keep the exact spot of each tree private so nobody can go and take them.',
   photosHeading: 'Days we will remember',
   peopleHeading: () => 'Our team',
-  peopleConsentNote:
-    'Names and photos are shown only where the person, or their parent or guardian, has said yes. Everyone else counts just the same.',
+  peopleConsentNote: (d) =>
+    showsNames(d)
+      ? 'Some of us show our name, others only their first letters. Everyone counts just the same.'
+      : showsPeople(d)
+        ? 'We show only the first letters of our names. Everyone counts just the same.'
+        : 'We do not show our names here. Everyone counts just the same.',
   badgesHeading: 'What we have earned',
   dataHeading: 'See the numbers',
   dataBody:
@@ -214,7 +275,7 @@ const SIMPLE: Copy = {
   goalNote: (d) => {
     const target = d.project.target ?? 0
     const left = Math.max(0, target - d.totals.trees)
-    return left > 0 ? `${fmtNum(left)} trees to go.` : 'We reached our goal.'
+    return left > 0 ? `${fmtCount(left, 'tree', 'trees')} to go.` : 'We reached our goal.'
   },
   footerLine: () => 'Recorded with TreeMapper by Plant-for-the-Planet',
 }

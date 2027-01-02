@@ -1,6 +1,9 @@
-import { fmtHectares, fmtNum, fmtPercent, fmtTrees } from '../format'
+import { fmtCount, fmtHectares, fmtNum, fmtPercent, fmtTrees, pct } from '../format'
 import { Section, Stat } from '../primitives'
 import type { BlockProps } from './types'
+
+const longest = (figures: Array<{ value: string }>) =>
+  Math.max(...figures.map((figure) => figure.value.length))
 
 /**
  * The headline figures.
@@ -30,7 +33,8 @@ export function NumbersBlock({ data, copy, spec }: BlockProps) {
                 : copy.statLabels.species,
           }
         : null,
-      verification.total > 0
+      // Not at 0%: as one of three headline figures that reads as a failure.
+      pct(verification.withPhoto, verification.total)
         ? {
             value: fmtPercent(verification.withPhoto, verification.total),
             label: 'of trees recorded one by one have a photo',
@@ -42,7 +46,13 @@ export function NumbersBlock({ data, copy, spec }: BlockProps) {
       <Section>
         <div className="grid grid-cols-1 gap-x-14 gap-y-10 sm:grid-cols-3">
           {figures.map((figure) => (
-            <Stat key={figure.label} variant="display" value={figure.value} label={figure.label} />
+            <Stat
+              key={figure.label}
+              variant="display"
+              value={figure.value}
+              label={figure.label}
+              fit={longest(figures)}
+            />
           ))}
         </div>
       </Section>
@@ -55,14 +65,14 @@ export function NumbersBlock({ data, copy, spec }: BlockProps) {
       {
         value: fmtNum(totals.sites),
         label: copy.statLabels.sites,
-        hint: totals.hectares > 0 ? `${fmtHectares(totals.hectares)} hectares in all` : undefined,
+        hint: totals.hectares > 0 ? `${fmtCount(totals.hectares, 'hectare', 'hectares', fmtHectares(totals.hectares))} in all` : undefined,
       },
       {
         value: fmtNum(totals.species),
         label: copy.statLabels.species,
         hint:
           totals.speciesAssessed > 0 && totals.nativeSpecies > 0
-            ? `${fmtNum(totals.nativeSpecies)} grow here naturally`
+            ? `${fmtNum(totals.nativeSpecies)} ${totals.nativeSpecies === 1 ? 'grows' : 'grow'} here naturally`
             : undefined,
       },
       {
@@ -70,13 +80,13 @@ export function NumbersBlock({ data, copy, spec }: BlockProps) {
         label: 'trees we checked again',
         hint:
           data.monitoring.remeasured > 0
-            ? `${fmtPercent(data.monitoring.alive, data.monitoring.remeasured)} are still growing`
+            ? `${fmtPercent(data.monitoring.alive, data.monitoring.remeasured)} still growing`
             : undefined,
       },
       {
         value: fmtNum(totals.contributors),
         label: copy.statLabels.contributors,
-        hint: totals.monitoringPlots > 0 ? `${fmtNum(totals.monitoringPlots)} monitoring plots` : undefined,
+        hint: totals.monitoringPlots > 0 ? fmtCount(totals.monitoringPlots, 'monitoring plot', 'monitoring plots') : undefined,
       },
     ]
 
@@ -91,6 +101,7 @@ export function NumbersBlock({ data, copy, spec }: BlockProps) {
               value={card.value}
               label={card.label}
               hint={card.hint}
+              fit={longest(cards)}
             />
           ))}
         </div>
@@ -111,7 +122,13 @@ export function NumbersBlock({ data, copy, spec }: BlockProps) {
     <Section>
       <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6">
         {figures.map((figure) => (
-          <Stat key={figure.label} variant="rules" value={figure.value} label={figure.label} />
+          <Stat
+            key={figure.label}
+            variant="rules"
+            value={figure.value}
+            label={figure.label}
+            fit={longest(figures)}
+          />
         ))}
       </div>
     </Section>

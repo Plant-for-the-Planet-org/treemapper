@@ -5,6 +5,7 @@ import { ProjectGuardResponse } from "src/projects/projects.service";
 import { DrizzleService } from "../database/drizzle.service";
 import { workspace } from "../database/schema";
 import { and, eq, isNull } from "drizzle-orm";
+import { PUBLISHED_PAGES_CACHE_KEY, publicPageCacheKeys } from "../public-page/public-page.types";
 
 export interface ProjectAccessState {
     missing?: boolean;
@@ -55,6 +56,16 @@ export class ProjectCacheService {
 
     async invalidateProjectState(projectUid: string): Promise<void> {
         await this.cacheService.delete(this.getProjectStateKey(projectUid));
+    }
+
+    // The Impact Page of one project, and the list of published pages. Call it
+    // after anything that changes what the page says or whether it may be up:
+    // a page of a deleted or suspended project must not stay for the TTL.
+    async invalidatePublicPage(projectUid: string, slug: string | null): Promise<void> {
+        for (const key of publicPageCacheKeys(projectUid, slug)) {
+            await this.cacheService.delete(key);
+        }
+        await this.cacheService.delete(PUBLISHED_PAGES_CACHE_KEY);
     }
 
     async refreshWorspaceId(workspaceUid: string, workspaceId: number): Promise<void> {

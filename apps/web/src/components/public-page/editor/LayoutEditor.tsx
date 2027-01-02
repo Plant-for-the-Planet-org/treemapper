@@ -29,6 +29,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { updatePublicPageSettings } from '@shared-core/fetchApi/api.fetch'
+import { getValidStoredToken } from '@/lib/utils/auth'
 import {
   BLOCK_CATALOGUE,
   ROOT_CONTAINER,
@@ -50,6 +51,7 @@ import {
   updateBlock,
 } from '../layout'
 import { PublicProjectPageView } from '../PublicProjectPageView'
+import { revalidatePublicPage } from '../revalidate'
 import { isHexColor } from '../style'
 import { THEMES } from '../themes'
 import type { BlockId, BlockSpec, ThemeConfig } from '../themes'
@@ -124,6 +126,13 @@ function historyReducer(state: HistoryState, action: HistoryAction): HistoryStat
     case 'reset':
       return { blocks: action.blocks, past: [], future: [], coalesce: null }
   }
+}
+
+/** Says what a save changed for visitors. Every theme has its own layout, and only one is live. */
+function whereItShows(data: PublicProjectPage, theme: ThemeConfig): string {
+  if (!data.preview?.enabled) return 'Visitors see it once the page is published.'
+  if (data.preview.savedTheme === theme.id) return 'Your live page now shows it.'
+  return `Your live page uses the ${THEMES[data.preview.savedTheme].label} theme, so visitors do not see this one.`
 }
 
 type DropState =
@@ -276,25 +285,32 @@ export function LayoutEditor({
       // Matching the theme means there is nothing worth storing. Sending null
       // clears the override instead of freezing a copy of today's theme.
       const payload = matchesDefault(theme, blocks) ? null : toStoredLayout(blocks)
-      const result = await updatePublicPageSettings(accessToken, projectUid, {
+      // Another tab may have signed in again since this one was opened.
+      const result = await updatePublicPageSettings(getValidStoredToken() ?? accessToken, projectUid, {
         layouts: { [theme.id]: payload },
       })
+      if (result?.statusCode === 401) {
+        setStatus({
+          kind: 'error',
+          text: 'Your sign-in has ended. Sign in again in a new tab, then save here. Keep this tab open.',
+        })
+        return
+      }
       if (result?.statusCode !== 200) throw new Error(result?.message || 'Request failed')
+      void revalidatePublicPage(projectUid, data.project.slug)
 
       savedBlocksRef.current = blocks
       setSavedJson(JSON.stringify(toStoredLayout(blocks)))
       setStatus({
         kind: 'ok',
-        text: payload
-          ? 'Layout saved. The Impact Page updates within five minutes.'
-          : 'Back to the theme default. Nothing is overridden now.',
+        text: `${payload ? 'Layout saved.' : 'Back to the theme default.'} ${whereItShows(data, theme)}`,
       })
     } catch {
       setStatus({ kind: 'error', text: 'Could not save. Nothing was changed.' })
     } finally {
       setSaving(false)
     }
-  }, [accessToken, blocks, projectUid, theme])
+  }, [accessToken, blocks, data, projectUid, theme])
 
   const discard = useCallback(() => {
     const saved = savedBlocksRef.current

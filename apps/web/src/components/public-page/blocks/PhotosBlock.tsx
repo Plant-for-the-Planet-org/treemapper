@@ -23,20 +23,7 @@ import type { BlockProps } from './types'
  * record.
  */
 export function PhotosBlock({ data, theme, copy, spec }: BlockProps) {
-  const chosen: Shown[] = []
-  for (const pick of spec.content?.photos ?? []) {
-    const photo = data.photoPicks?.[photoPickKey(pick)]
-    if (!photo) continue
-    // A caption typed in the editor is the person's own words: show it as
-    // written. Uploads have no automatic caption, so theirs is always typed.
-    const typed = Boolean(pick.caption?.trim()) || pick.folder === 'project'
-    chosen.push({ photo: typed ? { ...photo, caption: pick.caption?.trim() || null } : photo, typed })
-  }
-
-  const count = spec.variant === 'row' ? 3 : 6
-  const photos: Shown[] = chosen.length
-    ? chosen
-    : data.photos.slice(0, count).map((photo) => ({ photo, typed: false }))
+  const photos = shownPhotos(data, spec)
   if (!photos.length) return null
 
   return (
@@ -55,6 +42,24 @@ export function PhotosBlock({ data, theme, copy, spec }: BlockProps) {
       </div>
     </Section>
   )
+}
+
+/** The photos a photos block shows. The jump links ask too, so they never point at nothing. */
+export function shownPhotos(data: BlockProps['data'], spec: BlockProps['spec']): Shown[] {
+  const chosen: Shown[] = []
+  for (const pick of spec.content?.photos ?? []) {
+    const photo = data.photoPicks?.[photoPickKey(pick)]
+    if (!photo) continue
+    // A caption typed in the editor is the person's own words: show it as
+    // written. Uploads have no automatic caption, so theirs is always typed.
+    const typed = Boolean(pick.caption?.trim()) || pick.folder === 'project'
+    chosen.push({ photo: typed ? { ...photo, caption: pick.caption?.trim() || null } : photo, typed })
+  }
+
+  const count = spec.variant === 'row' ? 3 : 6
+  return chosen.length
+    ? chosen
+    : data.photos.slice(0, count).map((photo) => ({ photo, typed: false }))
 }
 
 interface Shown {

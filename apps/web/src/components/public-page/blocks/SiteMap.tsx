@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import Map, { Layer, NavigationControl, Source } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { PublicPageSiteFeature } from '../types'
@@ -84,6 +84,7 @@ export function SiteMap({
   )
 
   const bounds = useMemo(() => boundsOf(features), [features])
+  const [unsupported, setUnsupported] = useState(false)
 
   // One dot per site, at its bounding-box centre. A restoration site of a few
   // dozen hectares is a couple of pixels once the view is fitted to a project
@@ -112,18 +113,21 @@ export function SiteMap({
     [features],
   )
 
-  if (!features.length || !bounds) {
+  if (!features.length || !bounds || unsupported) {
     return (
       <div
         className="flex items-center justify-center text-sm"
         style={{
-          height,
+          // A note, not a map: it does not need the height of one.
+          height: 160,
           background: 'var(--pp-placeholder)',
           borderRadius: 'var(--pp-radius)',
           color: 'var(--pp-muted)',
         }}
       >
-        No published site boundaries yet.
+        {unsupported
+          ? 'This browser cannot show the map.'
+          : 'No published site boundaries yet.'}
       </div>
     )
   }
@@ -143,6 +147,12 @@ export function SiteMap({
         dragRotate={false}
         touchPitch={false}
         attributionControl={{ compact: true }}
+        // No map object means it could not start at all, because the browser has
+        // no WebGL. A tile that fails to load has one, and the map goes on.
+        onError={(event) => {
+          if (event.target) console.error(event.error)
+          else setUnsupported(true)
+        }}
         style={{ width: '100%', height: '100%' }}
       >
         <Source id="pp-sites" type="geojson" data={collection}>

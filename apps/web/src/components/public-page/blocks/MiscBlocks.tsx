@@ -8,6 +8,7 @@ import {
   TreeMark,
 } from '../primitives'
 import { safeHref } from '../types'
+import { shownPhotos } from './PhotosBlock'
 import type { BlockProps } from './types'
 
 /**
@@ -21,20 +22,34 @@ import type { BlockProps } from './types'
  * Sticky section nav, used by the Full theme where the page is long enough
  * that a reader needs a way back. Plain anchors, so it works with JavaScript
  * off and costs nothing on a static page.
+ *
+ * It links only to what is on this page: an arranged page may have dropped the
+ * map, and the photos block shows nothing when there are no photos. On a phone
+ * it is one row that scrolls sideways, because it stays on screen all the way.
  */
-export function AnchorNavBlock({ data }: BlockProps) {
+export function AnchorNavBlock({ data, page }: BlockProps) {
+  const sections = new Map<string, string>()
+  for (const block of page) {
+    const section = ANCHOR_SECTIONS[block.id]
+    if (!section || (block.id === 'photos' && !shownPhotos(data, block).length)) continue
+    sections.set(section.id, section.label)
+  }
+  if (!sections.size) return null
+
   return (
     <nav
       className="pp-no-print sticky top-0 z-20"
       style={{ background: 'var(--pp-bg)', borderBottom: '1px solid var(--pp-line)' }}
       aria-label="Page sections"
     >
-      <div className={`${PP_CONTAINER} flex min-h-[60px] flex-wrap items-center gap-x-7 gap-y-2 py-3`}>
-        <span className="text-[0.8125rem] font-semibold">{data.project.name}</span>
-        <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          {ANCHOR_SECTIONS.map((section) => (
-            <a key={section.id} href={`#${section.id}`} className="no-underline hover:underline">
-              {section.label}
+      <div className={`${PP_CONTAINER} flex h-[60px] items-center gap-x-7`}>
+        <span className="hidden max-w-[40%] flex-none truncate text-[0.8125rem] font-semibold sm:block">
+          {data.project.name}
+        </span>
+        <div className="flex min-w-0 gap-x-6 overflow-x-auto text-sm">
+          {[...sections].map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="py-2 whitespace-nowrap no-underline hover:underline">
+              {label}
             </a>
           ))}
         </div>

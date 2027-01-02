@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { cdnUrl } from '@/lib/cdn'
+import { imageSources } from '@/lib/cdn'
 import { BlockImage } from './BlockImage'
 import { cn } from '@/lib/utils'
 import type { Tone } from './themes'
@@ -105,8 +105,8 @@ export type StatVariant = 'rules' | 'display' | 'cards' | 'plain'
  */
 const STAT_CELL: CSSProperties = { containerType: 'inline-size', minWidth: 0 }
 
-function statFontSize(value: string): string {
-  const chars = Math.max(value.length, 3)
+function statFontSize(value: string, fit = 0): string {
+  const chars = Math.max(value.length, fit, 3)
   return `min(var(--pp-stat-size), calc(100cqi / ${(chars * 0.62).toFixed(2)}))`
 }
 
@@ -116,11 +116,17 @@ export function Stat({
   hint,
   variant = 'plain',
   tint,
+  fit,
 }: {
   value: string
   label: string
   hint?: string
   variant?: StatVariant
+  /**
+   * Length of the longest figure in the row. Every figure is then sized for
+   * that one, so the numbers stay equally large and their labels line up.
+   */
+  fit?: number
   /** Card background, Academy only. */
   tint?: string
 }) {
@@ -130,7 +136,7 @@ export function Stat({
         className="p-6"
         style={{ ...STAT_CELL, background: tint ?? 'var(--pp-accent-soft)', borderRadius: 'var(--pp-radius)' }}
       >
-        <div className="pp-display whitespace-nowrap" style={{ fontSize: statFontSize(value), lineHeight: 1 }}>
+        <div className="pp-display whitespace-nowrap" style={{ fontSize: statFontSize(value, fit), lineHeight: 1 }}>
           {value}
         </div>
         <div className="mt-2 text-[0.9375rem] font-semibold">{label}</div>
@@ -148,7 +154,7 @@ export function Stat({
       <div style={STAT_CELL}>
         <div
           className="pp-display whitespace-nowrap"
-          style={{ fontSize: statFontSize(value), lineHeight: 1, color: 'var(--pp-accent)' }}
+          style={{ fontSize: statFontSize(value, fit), lineHeight: 1, color: 'var(--pp-accent)' }}
         >
           {value}
         </div>
@@ -164,7 +170,7 @@ export function Stat({
       <div className="pt-3.5" style={{ ...STAT_CELL, borderTop: '2px solid var(--pp-ink)' }}>
         <div
           className="pp-num font-medium whitespace-nowrap"
-          style={{ fontSize: statFontSize(value), letterSpacing: '-0.02em' }}
+          style={{ fontSize: statFontSize(value, fit), letterSpacing: '-0.02em' }}
         >
           {value}
         </div>
@@ -232,12 +238,12 @@ export function PhotoTile({
   height,
 }: {
   image?: string | null
-  folder?: PublicPagePhotoFolder
+  folder?: PublicPagePhotoFolder | 'species'
   caption?: string | null
   className?: string
   height?: number | string
 }) {
-  const url = image && folder ? cdnUrl(folder, image) : null
+  const [url, ...others] = folder ? imageSources(folder, image) : []
 
   return (
     <figure
@@ -251,6 +257,7 @@ export function PhotoTile({
       {url ? (
         <BlockImage
           src={url}
+          others={others}
           alt={caption ?? ''}
           loading="lazy"
           className="absolute inset-0 h-full w-full object-cover"

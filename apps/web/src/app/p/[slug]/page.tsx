@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { fetchPublicPage } from '@/components/public-page/fetch'
 import { fontClassName } from '@/components/public-page/fonts'
-import { fmtHectares, fmtNum, fmtTrees } from '@/components/public-page/format'
+import { fmtCount, fmtHectares, fmtTrees, shorten } from '@/components/public-page/format'
 import { resolveLayout } from '@/components/public-page/layout'
 import { PublicProjectPageView } from '@/components/public-page/PublicProjectPageView'
 import { siteOrigin } from '@/components/public-page/siteOrigin'
@@ -11,7 +11,8 @@ import { resolveTheme } from '@/components/public-page/themes'
 /**
  * The shareable public project page.
  *
- * Sits outside every route group on purpose: no auth, no `AuthInitializer`,
+ * Sits outside every route group on purpose: no auth (the root layout's
+ * `AuthInitializer` does nothing on this path),
  * no dashboard chrome, no maintenance gate. It is statically generated and
  * revalidated every five minutes - matching the backend's own cache TTL, so a
  * link that goes round a social network hits the cache rather than the
@@ -45,8 +46,16 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const { project, totals } = data
   const description =
-    project.description?.trim() ||
-    `${fmtTrees(totals.trees)} trees recorded across ${fmtNum(totals.sites)} sites and ${fmtHectares(totals.hectares)} hectares.`
+    shorten(project.description ?? '', 200) ||
+    [
+      `${fmtCount(totals.trees, 'tree', 'trees', fmtTrees(totals.trees))} recorded`,
+      totals.sites > 0 ? `across ${fmtCount(totals.sites, 'site', 'sites')}` : '',
+      totals.hectares > 0
+        ? `and ${fmtCount(totals.hectares, 'hectare', 'hectares', fmtHectares(totals.hectares))}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ') + '.'
 
   return {
     metadataBase: new URL(siteOrigin()),

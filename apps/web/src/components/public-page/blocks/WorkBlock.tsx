@@ -3,8 +3,8 @@ import { EmptyNote, Kicker, Section } from '../primitives'
 import { TimelineChart } from './TimelineBlock'
 import type { BlockProps } from './types'
 
-/** Three steps of the accent, so the stacked bar reads without a legend lookup. */
-const SHADES = ['var(--pp-accent)', '#5d9b77', '#a8c7b4']
+/** Steps of the accent, one per bar, so the stacked bar reads without a legend lookup. */
+const SHADES = ['var(--pp-accent)', '#5d9b77', '#a8c7b4', '#d3e2d9']
 
 /**
  * What the work actually was, and when it happened.

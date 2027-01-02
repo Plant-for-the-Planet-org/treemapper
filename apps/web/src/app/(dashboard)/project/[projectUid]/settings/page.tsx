@@ -32,6 +32,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils'
 import { assertOk } from '@/lib/apiResult'
 import PublicPageSection from './component/PublicPageSection'
+import { revalidatePublicPage } from '@/components/public-page/revalidate'
 import { isProjectAdmin } from '@/lib/projectAccess'
 import JoinDomainsSettings from './component/JoinDomainsSettings'
 import RemeasurementSettings from './component/RemeasurementSettings'
@@ -841,17 +842,10 @@ const ProjectSettings = () => {
     }
   }
 
-  // The public page's hero cover falls back to this gallery when
-  // project.image is empty, so adding or removing a gallery image changes the
-  // published page. Ask Next to rebuild its static copy now; the timed
-  // revalidation is the fallback if this ping is lost.
-  const revalidatePublicPage = () => {
-    void fetch('/api/public-page/revalidate', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ slug: projectData.slug || undefined, uid: selectedProject?.uid }),
-    }).catch(() => undefined)
-  }
+  // The Impact Page shows the name, the description, the goal and the country,
+  // and its cover falls back to the image gallery. So every change here can
+  // change a published page.
+  const refreshImpactPage = () => void revalidatePublicPage(selectedProject?.uid, projectData.slug)
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!canEdit) {
@@ -878,7 +872,7 @@ const ProjectSettings = () => {
       if (saveResult.data) {
         setProjectImages(prev => [...prev, saveResult.data])
         toast.success('Image uploaded successfully')
-        revalidatePublicPage()
+        refreshImpactPage()
       } else {
         throw new Error('Failed to save image record')
       }
@@ -897,7 +891,7 @@ const ProjectSettings = () => {
       if (result.statusCode === 200 || result.statusCode === 201) {
         setProjectImages(prev => prev.filter(img => img.uid !== imageUid))
         toast.success('Image deleted')
-        revalidatePublicPage()
+        refreshImpactPage()
       } else {
         toast.error('Failed to delete image')
       }
@@ -1059,6 +1053,7 @@ const ProjectSettings = () => {
       }
       assertOk(await updateProjectSettings(accessToken, changes, selectedProject.uid), 'Failed to save project settings')
       savedSnapshot.current = cleanedData
+      refreshImpactPage()
       // changedFields only lists what differs from the last save.
       if (typeof changes.approvalBoardEnabled === 'boolean') {
         track('feature_toggled', { feature: 'approval_board', state: changes.approvalBoardEnabled ? 'on' : 'off' })
@@ -1076,6 +1071,7 @@ const ProjectSettings = () => {
     if (!canDelete) { toast.error('Only the project owner can delete this project.'); return }
     const response = await deleteProject(accessToken, selectedProject.uid)
     if (response.statusCode !== 200 && response.statusCode !== 201) { toast.error(response?.message || 'Could not delete the project'); return }
+    refreshImpactPage()
     // Not a reload: this URL names the project that is now gone. The server has
     // already picked another main project, and / opens it.
     window.location.href = '/'
@@ -1101,7 +1097,7 @@ const ProjectSettings = () => {
           <PublicPageSection
             accessToken={accessToken}
             projectUid={selectedProject?.uid || ''}
-            projectSlug={projectData.slug}
+            projectSlug={projectData.slug || selectedProject?.slug}
             canEdit={canEditPublicPage}
             projectImages={projectImages}
           />

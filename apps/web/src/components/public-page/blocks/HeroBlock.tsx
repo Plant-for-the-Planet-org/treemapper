@@ -1,6 +1,6 @@
 import { cdnUrl } from '@/lib/cdn'
 import { BlockImage } from '../BlockImage'
-import { fmtDate, fmtHectares, fmtNum, fmtTrees, yearOf } from '../format'
+import { fmtCount, fmtDate, fmtHectares, fmtNum, fmtTrees, yearOf } from '../format'
 import { PhotoTile, Pill, PP_CONTAINER, TreeMark } from '../primitives'
 import type { BlockProps } from './types'
 
@@ -147,13 +147,15 @@ function Cover({ data, copy }: Pick<BlockProps, 'data' | 'copy'>) {
           <div className="mt-10 flex flex-wrap gap-2.5">
             {started ? <CoverChip>Since {started}</CoverChip> : null}
             {data.totals.sites > 0 ? (
-              <CoverChip>{fmtNum(data.totals.sites)} sites</CoverChip>
+              <CoverChip>{fmtCount(data.totals.sites, 'site', 'sites')}</CoverChip>
             ) : null}
             {data.people.count > 0 ? (
-              <CoverChip>{fmtNum(data.people.count)} people</CoverChip>
+              <CoverChip>{fmtCount(data.people.count, 'person', 'people')}</CoverChip>
             ) : null}
             {data.totals.hectares > 0 ? (
-              <CoverChip>{fmtHectares(data.totals.hectares)} hectares</CoverChip>
+              <CoverChip>
+                {fmtCount(data.totals.hectares, 'hectare', 'hectares', fmtHectares(data.totals.hectares))}
+              </CoverChip>
             ) : null}
           </div>
         </div>
@@ -224,20 +226,19 @@ function Goal({ data, copy }: Pick<BlockProps, 'data' | 'copy'>) {
                 {copy.heroSubline}
               </p>
             </div>
-            <div className="flex-[1_1_18rem]">
-              <PhotoTile
-                image={data.photos[0]?.image}
-                folder={data.photos[0]?.folder}
-                caption={data.photos[0] ? null : '[Photo of our group]'}
-                height={240}
-              />
-            </div>
+            {data.photos[0] ? (
+              <div className="flex-[1_1_18rem]">
+                <PhotoTile image={data.photos[0].image} folder={data.photos[0].folder} height={240} />
+              </div>
+            ) : null}
           </div>
 
           {share !== null ? (
             <div className="mt-11">
               <div className="mb-3 flex items-baseline justify-between">
-                <span className="text-base font-semibold">{fmtTrees(data.totals.trees)} trees</span>
+                <span className="text-base font-semibold">
+                  {fmtCount(data.totals.trees, 'tree', 'trees', fmtTrees(data.totals.trees))}
+                </span>
                 <span className="text-base opacity-85">Goal: {fmtNum(target)}</span>
               </div>
               <div
@@ -262,7 +263,7 @@ function Goal({ data, copy }: Pick<BlockProps, 'data' | 'copy'>) {
           ) : (
             <div className="mt-11 flex flex-wrap gap-2.5">
               <Pill tone="solid" color={{ bg: 'rgba(255,255,255,0.18)', fg: '#ffffff' }}>
-                {fmtTrees(data.totals.trees)} trees so far
+                {fmtCount(data.totals.trees, 'tree', 'trees', fmtTrees(data.totals.trees))} so far
               </Pill>
             </div>
           )}

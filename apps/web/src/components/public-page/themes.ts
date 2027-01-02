@@ -253,11 +253,11 @@ export function resolveTheme(id: string | null | undefined): ThemeConfig {
   return THEMES.full
 }
 
-/** Anchor targets the Full theme's sticky nav links to, in order. */
-export const ANCHOR_SECTIONS: Array<{ id: string; label: string }> = [
-  { id: 'pp-map', label: 'Map' },
-  { id: 'pp-photos', label: 'From the field' },
-  { id: 'pp-detail', label: 'The detail' },
-  { id: 'pp-species', label: 'Species' },
-  { id: 'pp-data', label: 'Data' },
-]
+/** Blocks the jump links can point at. Shown in the order they have on the page. */
+export const ANCHOR_SECTIONS: Partial<Record<BlockId, { id: string; label: string }>> = {
+  map: { id: 'pp-map', label: 'Map' },
+  photos: { id: 'pp-photos', label: 'From the field' },
+  detailSeam: { id: 'pp-detail', label: 'The detail' },
+  species: { id: 'pp-species', label: 'Species' },
+  data: { id: 'pp-data', label: 'Data' },
+}

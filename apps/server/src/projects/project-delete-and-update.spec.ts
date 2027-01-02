@@ -14,7 +14,7 @@ const make = (selects: any[][]) => {
   };
   const tx = {
     select: () => chain(selects.shift() ?? []),
-    update: () => ({ set: (values: any) => { updates.push(values); return chain([{ uid: 'gone' }]); } }),
+    update: () => ({ set: (values: any) => { updates.push(values); return chain([{ uid: 'gone', slug: 'old-forest' }]); } }),
   };
   const service: any = Object.create(ProjectsService.prototype);
   let committed = false;
@@ -22,15 +22,19 @@ const make = (selects: any[][]) => {
   service.drizzleService = {
     db: { transaction: async (run: any) => { const r = await run(tx); committed = true; return r; } },
   };
-  service.projectCacheService = { invalidateProjectState: jest.fn() };
+  const pagesDropped: [string, string | null, boolean][] = [];
+  service.projectCacheService = {
+    invalidateProjectState: jest.fn(),
+    invalidatePublicPage: async (uid: string, slug: string | null) => { pagesDropped.push([uid, slug, committed]); },
+  };
   service.userCacheService = { invalidateUser: async (u: any) => { invalidated.push([u.auth0Id, committed]); } };
   service.auditLogsService = { log: jest.fn() };
-  return { service, updates, invalidated, wheres };
+  return { service, updates, invalidated, wheres, pagesDropped };
 };
 
 describe('deleting a project', () => {
   it('gives everyone whose home it was their best other project, or none', async () => {
-    const { service, updates, invalidated } = make([
+    const { service, updates, invalidated, pagesDropped } = make([
       [{ id: 1, auth0Id: 'owner' }, { id: 2, auth0Id: 'member' }],
       [
         { userId: 1, projectUid: 'first', workspaceUid: 'ws' },
@@ -39,6 +43,8 @@ describe('deleting a project', () => {
     ]);
     const res = await service.remove({ projectId: 9, userId: 1 }, { id: 1, auth0Id: 'owner' });
     expect(res.statusCode).toBe(200);
+    // Its Impact Page goes too, and only after the commit.
+    expect(pagesDropped).toEqual([['gone', 'old-forest', true]]);
     expect(updates.slice(1)).toEqual([
       { primaryProjectUid: 'first', primaryWorkspaceUid: 'ws' },
       { primaryProjectUid: null, primaryWorkspaceUid: null },

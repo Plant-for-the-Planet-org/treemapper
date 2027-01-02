@@ -483,7 +483,7 @@ export class PublicPageSettingsDto {
 
   @ApiPropertyOptional({
     description:
-      'Name contributors on the page. Off by default: joining a project is not consent to appear on a public URL.',
+      'Name contributors on the page. Off by default, and then only their number is published, no initials: joining a project is not consent to appear on a public URL.',
   })
   @IsOptional()
   @IsBoolean()

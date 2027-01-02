@@ -2,21 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { ExternalLink, Maximize2, X } from 'lucide-react';
-import { cdnUrl } from '@/lib/cdn';
-
-/**
- * Where an intervention's image file can live. Edit intervention uploads to
- * `intervention`, but the mobile app and the web "new intervention" upload
- * store it under `tree`, and app builds already in the field cannot change.
- * The database keeps only a bare filename, so the folders are tried in order.
- */
-const INTERVENTION_IMAGE_FOLDERS = ['intervention', 'tree'] as const;
+import { imageSources } from '@/lib/cdn';
 
 /** Every address an intervention image filename may be served from, in order. */
 export function interventionImageSources(filename: string | null | undefined): string[] {
-  return INTERVENTION_IMAGE_FOLDERS
-    .map((folder) => cdnUrl(folder, filename))
-    .filter((url): url is string => !!url);
+  return imageSources('intervention', filename);
 }
 
 /**

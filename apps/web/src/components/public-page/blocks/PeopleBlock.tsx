@@ -1,6 +1,6 @@
 import { cdnUrl } from '@/lib/cdn'
 import { BlockImage } from '../BlockImage'
-import { fmtNum } from '../format'
+import { fmtCount, fmtNum } from '../format'
 import { Section, SectionHeading } from '../primitives'
 import type { PublicPagePerson } from '../types'
 import type { BlockProps } from './types'
@@ -17,15 +17,17 @@ const CHIP_TINTS = [
 /**
  * Who did the work.
  *
- * Names and faces only appear when the project turned on `showContributorNames`
- * and the person is not marked private: the server sends initials otherwise, so
- * this block cannot leak a name it was never given. The consent line is shown
- * either way, because a reader should be able to tell the difference between
- * "nobody agreed" and "nobody worked here".
+ * People are only listed when the project turned on `showContributorNames`, and
+ * a private profile then shows as initials. Otherwise the server sends the
+ * number of people and nothing about any of them, so this block cannot leak
+ * what it was never given. The note is shown either way, because a reader
+ * should be able to tell "names are not shown" from "nobody worked here".
  */
 export function PeopleBlock({ data, theme, copy, spec }: BlockProps) {
   if (!data.people.count) return null
   const variant = spec.variant ?? 'quote'
+  const shown = data.people.members.slice(0, 8)
+  const rest = data.people.count - shown.length
 
   if (variant === 'chips') {
     return (
@@ -36,7 +38,7 @@ export function PeopleBlock({ data, theme, copy, spec }: BlockProps) {
           lead={copy.peopleConsentNote}
         />
         <div className="flex flex-wrap gap-3">
-          {data.people.members.slice(0, 8).map((person, index) => {
+          {shown.map((person, index) => {
             const tint = CHIP_TINTS[index % CHIP_TINTS.length]
             return (
               <span
@@ -49,7 +51,7 @@ export function PeopleBlock({ data, theme, copy, spec }: BlockProps) {
               </span>
             )
           })}
-          {data.people.count > 8 ? (
+          {rest > 0 ? (
             <span
               className="inline-flex items-center px-5 py-3 text-[0.9375rem] font-semibold"
               style={{
@@ -58,13 +60,15 @@ export function PeopleBlock({ data, theme, copy, spec }: BlockProps) {
                 color: 'var(--pp-muted)',
               }}
             >
-              and {fmtNum(data.people.count - 8)} more
+              {shown.length ? `and ${fmtNum(rest)} more` : fmtCount(rest, 'person', 'people')}
             </span>
           ) : null}
         </div>
       </Section>
     )
   }
+
+  const names = shown.flatMap((person) => person.name ?? [])
 
   return (
     <Section id="pp-people">
@@ -83,25 +87,32 @@ export function PeopleBlock({ data, theme, copy, spec }: BlockProps) {
             {copy.peopleConsentNote}
           </p>
         </div>
-        <div className="flex-[1_1_18rem]">
-          <div className="flex flex-wrap gap-2">
-            {data.people.members.slice(0, 8).map((person, index) => (
-              <Avatar
-                key={`${person.initials}-${index}`}
-                person={person}
-                tint={AVATAR_TINTS[index % AVATAR_TINTS.length]}
-              />
-            ))}
-            {data.people.count > 8 ? (
-              <span
-                className="flex h-11 w-11 items-center justify-center text-sm font-semibold"
-                style={{ background: 'var(--pp-line)', borderRadius: '999px', color: 'var(--pp-ink)' }}
-              >
-                +{fmtNum(data.people.count - 8)}
-              </span>
+        {shown.length ? (
+          <div className="flex-[1_1_18rem]">
+            <div className="flex flex-wrap gap-2">
+              {shown.map((person, index) => (
+                <Avatar
+                  key={`${person.initials}-${index}`}
+                  person={person}
+                  tint={AVATAR_TINTS[index % AVATAR_TINTS.length]}
+                />
+              ))}
+              {rest > 0 ? (
+                <span
+                  className="flex h-11 w-11 items-center justify-center text-sm font-semibold"
+                  style={{ background: 'var(--pp-line)', borderRadius: '999px', color: 'var(--pp-ink)' }}
+                >
+                  +{fmtNum(rest)}
+                </span>
+              ) : null}
+            </div>
+            {names.length ? (
+              <p className="mt-3 mb-0 text-[0.9375rem]" style={{ color: 'var(--pp-muted)' }}>
+                {names.join(', ')}
+              </p>
             ) : null}
           </div>
-        </div>
+        ) : null}
       </div>
     </Section>
   )

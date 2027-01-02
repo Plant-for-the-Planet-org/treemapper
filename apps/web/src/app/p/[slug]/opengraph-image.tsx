@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og'
 import { fetchPublicPage } from '@/components/public-page/fetch'
-import { fmtHectares, fmtNum, fmtTrees } from '@/components/public-page/format'
+import { where } from '@/components/public-page/copy'
+import { fmtCount, fmtHectares, fmtTrees, shorten } from '@/components/public-page/format'
 
 /**
  * The social preview card.
@@ -26,18 +27,20 @@ export default async function OpengraphImage({
   const { slug } = await params
   const data = await fetchPublicPage(slug)
 
-  const name = data?.project.name ?? 'TreeMapper'
-  const headline = data ? `${fmtTrees(data.totals.trees)} trees` : 'Recorded in the field'
-  const place = data
-    ? [data.project.ecosystem, data.project.country].filter(Boolean).join(', ')
-    : ''
+  // Names run up to 129 characters, and the picture has a fixed height.
+  const name = shorten(data?.project.name ?? 'TreeMapper', 90)
+  const trees = data?.totals.trees ?? 0
+  const headline = trees ? fmtCount(trees, 'tree', 'trees', fmtTrees(trees)) : 'Recorded in the field'
+  const place = data ? where(data) : ''
 
   const facts = data
     ? [
-        `${fmtNum(data.totals.sites)} sites`,
-        `${fmtHectares(data.totals.hectares)} hectares`,
-        `${fmtNum(data.totals.species)} species`,
-      ]
+        data.totals.sites > 0 ? fmtCount(data.totals.sites, 'site', 'sites') : null,
+        data.totals.hectares > 0
+          ? fmtCount(data.totals.hectares, 'hectare', 'hectares', fmtHectares(data.totals.hectares))
+          : null,
+        data.totals.species > 0 ? fmtCount(data.totals.species, 'species', 'species') : null,
+      ].filter((fact): fact is string => Boolean(fact))
     : []
 
   return new ImageResponse(

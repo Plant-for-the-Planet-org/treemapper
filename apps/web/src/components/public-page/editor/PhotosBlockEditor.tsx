@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Check, ImagePlus, Loader2, RotateCcw, X } from 'lucide-react'
 import { getPublicPagePhotos } from '@shared-core/fetchApi/api.fetch'
-import { cdnUrl } from '@/lib/cdn'
+import { imageSources } from '@/lib/cdn'
 import { BlockImage } from '../BlockImage'
 import { fmtMonthYear, humanizeType } from '../format'
 import {
@@ -173,7 +173,7 @@ export function PhotosBlockEditor({
         {uploadError ? <p className="m-0 text-xs text-red-700">{uploadError}</p> : null}
 
         {picks.length ? (
-          <ol className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-4 lg:grid-cols-6">
+          <ol className="m-0 grid list-none grid-cols-2 gap-3 p-0">
             {picks.map((pick, index) => (
               <li key={photoPickKey(pick)} className="flex flex-col gap-1.5">
                 <div className="relative h-20 overflow-hidden rounded-[6px] border border-slate-200 bg-slate-100">
@@ -250,7 +250,7 @@ export function PhotosBlockEditor({
             </p>
           ) : null}
 
-          <div className="grid max-h-[340px] grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-5 lg:grid-cols-8">
+          <div className="grid max-h-[340px] grid-cols-3 gap-2 overflow-y-auto pr-1">
             {candidates.map((photo) => {
               const key = photoPickKey(photo)
               const chosen = chosenKeys.has(key)
@@ -306,9 +306,9 @@ export function PhotosBlockEditor({
 
 /** A thumbnail. A file that cannot load shows a plain tile, not a broken image. */
 function Thumb({ folder, image }: { folder: string; image: string }) {
-  const url = cdnUrl(folder, image)
+  const [url, ...others] = imageSources(folder, image)
   if (!url) return null
-  return <BlockImage src={url} alt="" loading="lazy" className="h-full w-full object-cover" />
+  return <BlockImage src={url} others={others} alt="" loading="lazy" className="h-full w-full object-cover" />
 }
 
 function IconButton({

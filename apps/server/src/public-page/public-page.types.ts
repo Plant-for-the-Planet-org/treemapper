@@ -384,7 +384,7 @@ export interface PublicPageSettings {
   theme: PublicPageTheme;
   /** Only 'site' is implemented. The other two are reserved. */
   geoDetail: PublicPageGeoDetail;
-  /** Opt in to naming contributors. Off means counts only. */
+  /** Opt in to naming contributors. Off means the count only, no initials. */
   showContributorNames: boolean;
   /**
    * Per-theme block arrangements. Empty means every theme renders its own
@@ -493,7 +493,7 @@ export interface PublicPagePhoto {
 
 export interface PublicPagePerson {
   initials: string;
-  /** Null unless `showContributorNames` is on. */
+  /** Null for a private profile. */
   name: string | null;
   image: string | null;
 }
@@ -569,11 +569,9 @@ export interface PublicProjectPage {
   };
 }
 
-/**
- * Reads the stored settings off a project's metadata, filling anything missing
- * with the safe default. Unknown theme or geoDetail values fall back rather
- * than throwing: a bad value in jsonb must never 500 a public page.
- */
+/** The list of published pages, which the sitemap is built from. */
+export const PUBLISHED_PAGES_CACHE_KEY = 'public-pages:published';
+
 /**
  * Cache keys under which a project's public page may be stored. The page is
  * addressable by slug and by uid and each spelling is its own entry, so
@@ -585,6 +583,44 @@ export function publicPageCacheKeys(uid: string, slug: string | null): string[] 
   return keys;
 }
 
+/** Names a record carries when nobody knew the species. */
+const UNIDENTIFIED = new Set(['', 'unknown', 'unidentified']);
+
+/**
+ * Puts all trees without a known species in one last row with no name, so
+ * "Unknown" is neither listed nor counted as a species of its own. The order
+ * of the named rows is kept.
+ */
+export function splitUnidentified<T extends PublicPageSpecies>(
+  rows: T[],
+): { identified: T[]; unidentified: PublicPageSpecies | null } {
+  const named = (row: T) =>
+    [row.scientificName, row.commonName].some((name) => !UNIDENTIFIED.has((name ?? '').trim().toLowerCase()));
+  const identified = rows.filter(named);
+  const trees = rows.filter((row) => !named(row)).reduce((sum, row) => sum + row.trees, 0);
+  return {
+    identified,
+    unidentified: trees
+      ? {
+          uid: null,
+          scientificName: null,
+          commonName: null,
+          trees,
+          isNative: null,
+          isEndangered: null,
+          pollinatorFriendly: null,
+          conservationStatus: null,
+          image: null,
+        }
+      : null,
+  };
+}
+
+/**
+ * Reads the stored settings off a project's metadata, filling anything missing
+ * with the safe default. Unknown theme or geoDetail values fall back rather
+ * than throwing: a bad value in jsonb must never 500 a public page.
+ */
 export function resolvePublicPageSettings(metadata: unknown): PublicPageSettings {
   const stored = (metadata as { publicPage?: Partial<PublicPageSettings> } | null)?.publicPage;
   if (!stored || typeof stored !== 'object') {

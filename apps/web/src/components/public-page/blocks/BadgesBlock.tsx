@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { fmtHectares, fmtNum, fmtPercent } from '../format'
+import { fmtCount, fmtHectares, fmtNum, fmtPercent } from '../format'
 import { Section, SectionHeading, TreeMark } from '../primitives'
 import type { BlockProps } from './types'
 
@@ -81,7 +81,7 @@ function earnedBadges(data: BlockProps['data']): Badge[] {
   if (monitoring.remeasured > 0) {
     badges.push({
       title: 'We came back',
-      detail: `${fmtNum(monitoring.remeasured)} trees checked twice`,
+      detail: `${fmtCount(monitoring.remeasured, 'tree', 'trees')} checked twice`,
       tint: '#e4eef8',
       icon: <ClockIcon />,
     })
@@ -89,8 +89,8 @@ function earnedBadges(data: BlockProps['data']): Badge[] {
 
   if (totals.sites > 0) {
     badges.push({
-      title: `All ${fmtNum(totals.sites)} sites mapped`,
-      detail: `${fmtHectares(totals.hectares)} hectares`,
+      title: totals.sites === 1 ? 'Our site is mapped' : `All ${fmtNum(totals.sites)} sites mapped`,
+      detail: fmtCount(totals.hectares, 'hectare', 'hectares', fmtHectares(totals.hectares)),
       tint: '#f8e6ee',
       icon: <PinIcon />,
     })

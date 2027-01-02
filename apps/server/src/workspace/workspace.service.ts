@@ -667,12 +667,14 @@ export class WorkspaceService {
       .update(project)
       .set({ status })
       .where(and(eq(project.uid, projectUid), eq(project.workspaceId, ws[0].id), isNull(project.deletedAt)))
-      .returning({ id: project.id, uid: project.uid, status: project.status });
+      .returning({ id: project.id, uid: project.uid, slug: project.slug, status: project.status });
 
     if (result.length === 0) throw new NotFoundException('Project not found in this workspace');
 
     // Suspending makes the project read-only; apply it now, not in a minute.
     await this.projectCacheService.invalidateProjectState(result[0].uid);
+    // It also takes the Impact Page off the public web.
+    await this.projectCacheService.invalidatePublicPage(result[0].uid, result[0].slug);
 
     this.auditService.log('project', {
       action: 'update',
@@ -1010,9 +1012,12 @@ export class WorkspaceService {
       .update(project)
       .set({ workspaceId: targetWs.id })
       .where(and(eq(project.uid, projectUid), eq(project.workspaceId, sourceWs.id), isNull(project.deletedAt)))
-      .returning({ id: project.id, uid: project.uid });
+      .returning({ id: project.id, uid: project.uid, slug: project.slug });
 
     if (result.length === 0) throw new NotFoundException('Project not found in source workspace');
+
+    // The Impact Page carries the name and logo of the workspace.
+    await this.projectCacheService.invalidatePublicPage(result[0].uid, result[0].slug);
 
     this.auditService.log('project', {
       action: 'update',

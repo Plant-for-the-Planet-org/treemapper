@@ -11,7 +11,6 @@ import { UpdateExtraPermissionsDto } from './dto/update-extra-permissions.dto';
 import { eq, and, desc, ne, asc, gt, isNull, inArray, lte } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { EmailService } from '../email/email.service';
-import { publicPageCacheKeys } from '../public-page/public-page.types';
 import { v4 as uuidv4 } from 'uuid';
 import { generateUid } from 'src/util/uidGenerator';
 import { User } from 'src/users/entities/user.entity';
@@ -19,7 +18,6 @@ import { NotificationType } from 'src/notification/dto/notification.dto';
 import { NotificationService } from 'src/notification/notification.service';
 import { isValidEmailDomain } from 'src/util/domainValidationHelper';
 import { CACHE_KEYS, CACHE_TTL } from 'src/cache/cache-keys';
-import { CacheService } from 'src/cache/cache.service';
 import { ProjectCacheService } from 'src/cache/project-cache.service';
 import { UserCacheService } from 'src/cache/user-cache.service';
 import { AuditService, AuditLogQueryDto } from 'src/audit/audit.service';
@@ -107,8 +105,7 @@ export class ProjectsService {
     private notificationService: NotificationService,
     private projectCacheService: ProjectCacheService,
     private userCacheService: UserCacheService,
-    private auditLogsService: AuditService,
-    private cacheService: CacheService
+    private auditLogsService: AuditService
   ) { }
 
   /**
@@ -124,9 +121,7 @@ export class ProjectsService {
       .limit(1);
     if (!rows.length) return;
 
-    for (const key of publicPageCacheKeys(rows[0].uid, rows[0].slug)) {
-      await this.cacheService.delete(key);
-    }
+    await this.projectCacheService.invalidatePublicPage(rows[0].uid, rows[0].slug);
   }
 
 
@@ -2430,6 +2425,9 @@ export class ProjectsService {
         };
       }
 
+      // The name, the description, the goal and more are on the Impact Page.
+      await this.projectCacheService.invalidatePublicPage(updatedProject.uid, updatedProject.slug);
+
       this.auditLogsService.log('project', {
         action: 'update',
         entityId: projectId,
@@ -2754,6 +2752,7 @@ export class ProjectsService {
   async remove(membership: ProjectGuardResponse, userData: User) {
     try {
       const moved: { auth0Id: string }[] = [userData];
+      let gone: { uid: string; slug: string | null } | undefined;
       const result = await this.drizzleService.db.transaction(async (tx) => {
         const [deleted] = await tx
           .update(project)
@@ -2762,7 +2761,8 @@ export class ProjectsService {
             deletedAt: new Date()
           })
           .where(eq(project.id, membership.projectId))
-          .returning({ uid: project.uid });
+          .returning({ uid: project.uid, slug: project.slug });
+        gone = deleted;
         // The guard reads this state on every request; drop it so the
         // project stops working now, not when the cached entry expires.
         // Invite links and the API key need nothing more: both check
@@ -2837,6 +2837,8 @@ export class ProjectsService {
 
       // After the commit: a request in between would cache the old home project.
       for (const person of moved) await this.userCacheService.invalidateUser(person);
+      // The Impact Page of a deleted project must not stay up for the cache time.
+      if (gone) await this.projectCacheService.invalidatePublicPage(gone.uid, gone.slug);
       return result;
 
     } catch (error) {

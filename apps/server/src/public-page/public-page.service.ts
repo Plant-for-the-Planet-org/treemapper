@@ -18,10 +18,12 @@ import { countedInterventionFilter, publishedSiteFilter } from '../approval-boar
 import { fieldInterventionsOnly } from '../database/intervention-filters';
 import {
   PUBLIC_PAGE_IMAGE_FILENAME,
+  PUBLISHED_PAGES_CACHE_KEY,
   storedImageOrNull,
   PUBLIC_PAGE_THEMES,
   PublicPageBlock,
   PublicPageLayouts,
+  PublicPagePerson,
   PublicPagePhoto,
   PublicPagePhotoFolder,
   PublicPageSettings,
@@ -33,12 +35,18 @@ import {
   resolvePublicPageSettings,
   flattenPublicPageBlocks,
   sanitizePublicPageBlocks,
+  splitUnidentified,
 } from './public-page.types';
 import { PublicPageSettingsDto } from './dto/public-page-settings.dto';
 import { isOwnCdnUrl } from '../common/validators/image-ref';
 
 /** Photos shown on the page. Enough for a 3x4 wall, small enough to stay cheap. */
 const PHOTO_LIMIT = 12;
+/**
+ * Photos read per source. More than shown, because files a browser cannot show
+ * (HEIC) are dropped after the read and must not leave holes in the wall.
+ */
+const PHOTO_READ_LIMIT = PHOTO_LIMIT * 4;
 /** Species listed individually. The rest are rolled into a "N more" line by the client. */
 const SPECIES_LIMIT = 40;
 /** Faces or initials shown in the people block. */
@@ -57,7 +65,6 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const NEGATIVE_CACHE_TTL_MS = 60 * 1000;
 
 /** Not `public-page:<something>`: a project's slug could be that something. */
-const PUBLISHED_PAGES_CACHE_KEY = 'public-pages:published';
 /** A sitemap file may hold 50,000 addresses, and the front page takes one. */
 const SITEMAP_LIMIT = 49_999;
 
@@ -230,7 +237,8 @@ export class PublicPageService {
       snapshotAt: new Date().toISOString(),
       project: {
         uid: projectRow.uid,
-        slug: projectRow.slug,
+        // An empty slug is no address. Every link then uses the uid.
+        slug: projectRow.slug || null,
         name: projectRow.name,
         description: projectRow.description,
         purpose: projectRow.purpose,
@@ -272,16 +280,24 @@ export class PublicPageService {
     };
   }
 
-  /** Current settings for a project, filled out with defaults. */
-  async getSettings(projectId: number): Promise<PublicPageSettings> {
+  /**
+   * Current settings for a project, filled out with defaults, plus the cover
+   * the page uses when nobody chose one, so the settings screen can show it.
+   */
+  async getSettings(
+    projectId: number,
+  ): Promise<PublicPageSettings & { automaticCover: string | null }> {
     const rows = await this.drizzleService.db
-      .select({ metadata: project.metadata })
+      .select({ id: project.id, image: project.image, metadata: project.metadata })
       .from(project)
       .where(and(eq(project.id, projectId), isNull(project.deletedAt)))
       .limit(1);
 
     if (!rows.length) throw new NotFoundException('Project not found');
-    return resolvePublicPageSettings(rows[0].metadata);
+    return {
+      ...resolvePublicPageSettings(rows[0].metadata),
+      automaticCover: await this.loadCover(rows[0], null),
+    };
   }
 
   /**
@@ -347,6 +363,9 @@ export class PublicPageService {
     });
 
     for (const key of publicPageCacheKeys(rows[0].uid, rows[0].slug)) {
+      // A build that began before this save would put the old page back after
+      // the delete, and a page just taken down would stay up for 5 minutes.
+      await this.inFlight.get(key)?.catch(() => undefined);
       await this.cacheService.delete(key);
     }
     await this.cacheService.delete(PUBLISHED_PAGES_CACHE_KEY);
@@ -634,18 +653,22 @@ export class PublicPageService {
       };
     });
 
-    const assessedCount = mapped.filter((row) => row.sourced).length;
+    const { identified, unidentified } = splitUnidentified(mapped);
+    const assessedCount = identified.filter((row) => row.sourced).length;
 
     // Threatened follows the IUCN categories that actually mean threatened.
     // `isEndangered` alone misses Vulnerable, which is most of what shows up here.
     const threatened = new Set(['vulnerable', 'endangered', 'critically_endangered', 'critically endangered']);
 
     return {
-      rows: mapped.slice(0, SPECIES_LIMIT).map(({ sourced, ...species }) => species),
-      distinctCount: mapped.length,
+      rows: [
+        ...identified.slice(0, SPECIES_LIMIT).map(({ sourced, ...species }) => species),
+        ...(unidentified ? [unidentified] : []),
+      ],
+      distinctCount: identified.length,
       assessedCount,
-      nativeCount: mapped.filter((row) => row.isNative === true).length,
-      threatenedCount: mapped.filter(
+      nativeCount: identified.filter((row) => row.isNative === true).length,
+      threatenedCount: identified.filter(
         (row) =>
           row.isEndangered === true ||
           (row.conservationStatus ? threatened.has(row.conservationStatus.toLowerCase()) : false),
@@ -794,9 +817,10 @@ export class PublicPageService {
         ),
       )
       .orderBy(desc(tree.createdAt))
-      .limit(PHOTO_LIMIT);
+      .limit(PHOTO_READ_LIMIT);
 
-    const photos: PublicPagePhoto[] = treePhotos.filter((row) => storedImageOrNull(row.image)).map((row) => ({
+    const usable = treePhotos.filter((row) => storedImageOrNull(row.image)).slice(0, PHOTO_LIMIT);
+    const photos: PublicPagePhoto[] = usable.map((row) => ({
       image: row.image as string,
       folder: 'tree',
       caption: row.caption,
@@ -820,9 +844,10 @@ export class PublicPageService {
         ),
       )
       .orderBy(desc(intervention.createdAt))
-      .limit(PHOTO_LIMIT - photos.length);
+      .limit(PHOTO_READ_LIMIT);
 
     for (const row of interventionPhotos) {
+      if (photos.length >= PHOTO_LIMIT) break;
       if (!storedImageOrNull(row.image)) continue;
       photos.push({
         image: row.image as string,
@@ -846,9 +871,10 @@ export class PublicPageService {
         ),
       )
       .orderBy(desc(site.createdAt))
-      .limit(PHOTO_LIMIT - photos.length);
+      .limit(PHOTO_READ_LIMIT);
 
     for (const row of sitePhotos) {
+      if (photos.length >= PHOTO_LIMIT) break;
       if (!storedImageOrNull(row.image)) continue;
       photos.push({
         image: row.image as string,
@@ -1049,11 +1075,21 @@ export class PublicPageService {
   }
 
   /**
-   * Who did the work. Names and faces are withheld unless the project has
-   * explicitly opted in, because a contributor never agreed to appear on a
-   * public page by joining a project.
+   * Who did the work. Only the number of people, unless the project has
+   * explicitly opted in: a contributor never agreed to appear on a public page
+   * by joining a project, and can be a child. Initials count as appearing.
    */
-  private async loadPeople(projectId: number, settings: PublicPageSettings) {
+  private async loadPeople(
+    projectId: number,
+    settings: PublicPageSettings,
+  ): Promise<{ count: number; members: PublicPagePerson[] }> {
+    const countRows = await this.drizzleService.db
+      .select({ count: countDistinct(intervention.userId) })
+      .from(intervention)
+      .where(and(eq(intervention.projectId, projectId), this.publishedInterventions()));
+    const count = Number(countRows[0]?.count ?? 0);
+    if (!settings.showContributorNames) return { count, members: [] };
+
     const rows = await this.drizzleService.db
       .select({
         uid: user.uid,
@@ -1079,7 +1115,7 @@ export class PublicPageService {
 
     const members = rows.map((row) => {
       const full = row.displayName || [row.firstName, row.lastName].filter(Boolean).join(' ');
-      const named = settings.showContributorNames && row.isPrivate !== true;
+      const named = row.isPrivate !== true;
       return {
         initials: this.initials(full) || '?',
         name: named ? full || null : null,
@@ -1089,12 +1125,7 @@ export class PublicPageService {
       };
     });
 
-    const countRows = await this.drizzleService.db
-      .select({ count: countDistinct(intervention.userId) })
-      .from(intervention)
-      .where(and(eq(intervention.projectId, projectId), this.publishedInterventions()));
-
-    return { count: Number(countRows[0]?.count ?? members.length), members };
+    return { count, members };
   }
 
   private async countMonitoringPlots(projectId: number) {

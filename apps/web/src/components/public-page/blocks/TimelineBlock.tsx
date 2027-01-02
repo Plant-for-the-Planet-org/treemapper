@@ -1,4 +1,4 @@
-import { fmtTrees } from '../format'
+import { fmtCount, fmtTrees } from '../format'
 import { Kicker, Section } from '../primitives'
 import type { BlockProps } from './types'
 
@@ -21,9 +21,25 @@ export function TimelineBlock(props: BlockProps) {
   )
 }
 
-/** Last four years of quarters keeps the bars wide enough to read on a phone. */
+/** Four years of quarters keeps the bars wide enough to read on a phone. */
+const QUARTERS = 16
+
+/**
+ * The last quarters up to the newest record. The payload lists only quarters
+ * with records, so the empty ones are put in here: without them a pause of a
+ * year looks like no pause at all.
+ */
 function visiblePoints(data: BlockProps['data']) {
-  const points = data.timeline.slice(-16)
+  const index = (point: { year: number; quarter: number }) => point.year * 4 + point.quarter - 1
+  const known = new Map(data.timeline.map((point) => [index(point), point]))
+  const last = Math.max(...known.keys())
+  const first = Math.max(last - QUARTERS + 1, Math.min(...known.keys()))
+  const points: BlockProps['data']['timeline'] = []
+  for (let at = first; known.size && at <= last; at += 1) {
+    const year = Math.floor(at / 4)
+    const quarter = (at % 4) + 1
+    points.push(known.get(at) ?? { period: `${year}-Q${quarter}`, year, quarter, trees: 0 })
+  }
   const peak = points.reduce((max, point) => Math.max(max, point.trees), 0)
   return peak > 0 ? points : []
 }
@@ -64,10 +80,11 @@ export function TimelineChart({
             key={point.period}
             className="flex-1"
             style={{
-              height: `${Math.max(2, (point.trees / peak) * 100)}%`,
+              // A quarter with few trees still shows a sliver. An empty one shows none.
+              height: point.trees ? `${Math.max(2, (point.trees / peak) * 100)}%` : 0,
               background: 'var(--pp-accent)',
             }}
-            title={`${point.period}: ${fmtTrees(point.trees)} trees`}
+            title={`${point.period}: ${fmtCount(point.trees, 'tree', 'trees', fmtTrees(point.trees))}`}
           />
         ))}
       </div>
@@ -85,7 +102,7 @@ export function TimelineChart({
       </div>
 
       <p className="mt-3.5 mb-0 text-xs" style={{ color: 'var(--pp-muted)' }}>
-        {copy.timelineNote} Peak quarter was {fmtTrees(peak)} trees.
+        {copy.timelineNote} Peak quarter was {fmtCount(peak, 'tree', 'trees', fmtTrees(peak))}.
       </p>
     </div>
   )

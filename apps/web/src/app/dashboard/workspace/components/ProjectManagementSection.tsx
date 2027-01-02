@@ -25,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { revalidatePublicPage } from '@/components/public-page/revalidate';
 import { toast } from 'react-toastify';
 import { getMyAdminWorkspaces, getWorkspaceProjectsApi, startImpersonationWork, transferProjectApi, updateProjectStatusApi } from '@shared-core/fetchApi/api.fetch';
 import { sanitizeAvatarUrl } from '@shared-core/utils/avatarUrl';
@@ -421,6 +422,7 @@ function ProjectDetailModal({
       setTransferError('Transfer failed');
       return;
     }
+    void revalidatePublicPage(project.uid, project.slug);
     onTransferred(project.uid);
     onClose();
   };
@@ -436,6 +438,8 @@ function ProjectDetailModal({
       setSaveError('Failed to update status');
       return;
     }
+    // Suspending or disabling a project also takes its Impact Page down.
+    void revalidatePublicPage(project.uid, project.slug);
     onStatusUpdated(project.uid, pendingStatus);
   };
 

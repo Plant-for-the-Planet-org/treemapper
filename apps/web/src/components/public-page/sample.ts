@@ -126,14 +126,7 @@ export const SAMPLE_PUBLIC_PAGE: PublicProjectPage = {
   photoPicks: {},
   people: {
     count: 14,
-    members: [
-      { initials: 'AM', name: null, image: null },
-      { initials: 'JR', name: null, image: null },
-      { initials: 'LC', name: null, image: null },
-      { initials: 'SP', name: null, image: null },
-      { initials: 'MT', name: null, image: null },
-      { initials: 'BN', name: null, image: null },
-    ],
+    members: [],
   },
 }
 

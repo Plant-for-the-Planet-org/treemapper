@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   exchangeCodeForTokens,
   getAccessTokenSilently,
@@ -18,6 +18,9 @@ async function handleCodeExchange(code: string) {
 
 export function AuthInitializer() {
   const searchParams = useSearchParams();
+  // An Impact Page needs no session, and its visitors are mostly strangers:
+  // the silent sign-in would open an Auth0 frame in the browser of each one.
+  const isPublicPage = /^\/(p|embed)\//.test(usePathname() ?? '');
   const code = searchParams.get('code');
   const error = searchParams.get('error');
   const logoutSuccess = searchParams.get('logoutSuccess');
@@ -37,7 +40,7 @@ export function AuthInitializer() {
     // the code exchange, then wipe access_token from localStorage (shared
     // across same-origin frames).
     if (typeof window !== 'undefined' && window.self !== window.top) return;
-    if (logoutSuccess === 'true') return;
+    if (logoutSuccess === 'true' || isPublicPage) return;
     if (didStartInit.current) return;
     didStartInit.current = true;
 
@@ -89,6 +92,7 @@ export function AuthInitializer() {
     setIsAuthInitializing,
     code,
     error,
+    isPublicPage,
   ]);
 
   useEffect(() => {

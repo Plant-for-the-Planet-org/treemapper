@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { BLOCKS } from './blocks'
 import { resolveCopy } from './copy'
-import { ratioParts } from './layout'
+import { flattenBlocks, ratioParts } from './layout'
 import { MadeWithTreeMapper, PP_CONTAINER } from './primitives'
 import { styleToCss } from './style'
 import './public-page.css'
@@ -57,6 +57,7 @@ export function PublicProjectPageView({
   const copy = resolveCopy(theme.tone, data)
   const list = blocks ?? theme.blocks
   const bands = groupBySurface(list)
+  const page = flattenBlocks(list)
   const editing = Boolean(wrapBlock)
 
   const renderBlock = (spec: BlockSpec, index: number): ReactNode => {
@@ -83,7 +84,7 @@ export function PublicProjectPageView({
     } else {
       const Block = BLOCKS[spec.id]
       if (!Block) return null
-      node = <Block data={data} theme={theme} copy={copy} spec={spec} />
+      node = <Block data={data} theme={theme} copy={copy} spec={spec} page={page} />
     }
 
     const styled = <StyledBlock spec={spec} editing={editing}>{node}</StyledBlock>
@@ -96,11 +97,35 @@ export function PublicProjectPageView({
       style={theme.tokens as CSSProperties}
       data-pp-theme={theme.id}
     >
-      {bands.map((band, bandIndex) => (
-        <Band key={`${band.surface}-${bandIndex}`} surface={band.surface}>
-          {band.blocks.map((spec, index) => renderBlock(spec, index))}
-        </Band>
-      ))}
+      {bands.map((band, bandIndex) => {
+        const blocks = band.blocks.map((spec, index) => {
+          const node = renderBlock(spec, index)
+          // Two dark blocks in a row read as one, without a pale strip between.
+          const joined = index > 0 && isDark(spec) && isDark(band.blocks[index - 1])
+          if (!joined) return node
+          return (
+            <div key={`joined-${index}`} style={{ marginTop: 'calc(-1 * var(--pp-gap))' }}>
+              {node}
+            </div>
+          )
+        })
+        const key = `${band.surface}-${bandIndex}`
+        // No wrapper around the jump links: a sticky element stays on screen
+        // only inside its parent, and the parent has to be the whole page.
+        if (band.surface === 'nav') return <Fragment key={key}>{blocks}</Fragment>
+        return (
+          <Band
+            key={key}
+            surface={band.surface}
+            // Blocks that fill the whole width run up to the edge of the next
+            // region. Anything else keeps its distance.
+            spaceBefore={bandIndex > 0 && !fillsWidth(band.blocks[0])}
+            spaceAfter={bandIndex < bands.length - 1 && !fillsWidth(band.blocks[band.blocks.length - 1])}
+          >
+            {blocks}
+          </Band>
+        )
+      })}
       {credit ? (
         <div className="flex justify-center px-4 py-5" style={{ background: 'var(--pp-bg)' }}>
           <MadeWithTreeMapper source="public_page" />
@@ -162,15 +187,20 @@ function ColumnsLayout({ spec, children }: { spec: BlockSpec; children: ReactNod
   )
 }
 
+const isDark = (spec: BlockSpec) =>
+  (spec.id === 'share' || spec.id === 'footer') && spec.variant === 'inverse'
+
+const fillsWidth = (spec: BlockSpec) => spec.id === 'hero' || spec.id === 'footer' || isDark(spec)
+
 interface Band {
-  surface: 'base' | 'detail'
+  surface: 'base' | 'detail' | 'nav'
   blocks: BlockSpec[]
 }
 
 function groupBySurface(blocks: BlockSpec[]): Band[] {
   const bands: Band[] = []
   for (const spec of blocks) {
-    const surface = spec.surface ?? 'base'
+    const surface = spec.id === 'anchorNav' ? 'nav' : (spec.surface ?? 'base')
     const last = bands[bands.length - 1]
     if (last && last.surface === surface) last.blocks.push(spec)
     else bands.push({ surface, blocks: [spec] })
@@ -183,7 +213,17 @@ function groupBySurface(blocks: BlockSpec[]): Band[] {
  * so a block can be moved between themes without carrying its own spacing
  * assumptions with it.
  */
-function Band({ surface, children }: { surface: 'base' | 'detail'; children: ReactNode }) {
+function Band({
+  surface,
+  spaceBefore,
+  spaceAfter,
+  children,
+}: {
+  surface: 'base' | 'detail'
+  spaceBefore: boolean
+  spaceAfter: boolean
+  children: ReactNode
+}) {
   if (surface === 'detail') {
     return (
       <div
@@ -203,6 +243,16 @@ function Band({ surface, children }: { surface: 'base' | 'detail'; children: Rea
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--pp-gap)' }}>{children}</div>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--pp-gap)',
+        paddingTop: spaceBefore ? 'var(--pp-gap)' : undefined,
+        paddingBottom: spaceAfter ? 'var(--pp-gap)' : undefined,
+      }}
+    >
+      {children}
+    </div>
   )
 }

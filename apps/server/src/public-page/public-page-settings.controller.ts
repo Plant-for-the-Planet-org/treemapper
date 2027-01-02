@@ -39,7 +39,7 @@ export class PublicPageSettingsController {
   @ApiOperation({ summary: "Read a project's Impact Page settings" })
   async getSettings(
     @Membership() membership: ProjectGuardResponse,
-  ): Promise<SuccessResponse<PublicPageSettings> | ErrorResponse> {
+  ): Promise<SuccessResponse<PublicPageSettings & { automaticCover: string | null }> | ErrorResponse> {
     const settings = await this.publicPageService.getSettings(membership.projectId);
     return ResponseUtil.fetched(settings, 'Impact Page settings retrieved', 'public_page_settings_fetched');
   }

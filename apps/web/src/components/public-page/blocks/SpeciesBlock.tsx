@@ -1,4 +1,4 @@
-import { fmtNum, humanizeStatus, isThreatened } from '../format'
+import { fmtCount, fmtNum, humanizeStatus, isThreatened } from '../format'
 import { EmptyNote, PhotoTile, Pill, Section, SectionHeading, TableScroll } from '../primitives'
 import type { PublicPageSpecies } from '../types'
 import type { BlockProps } from './types'
@@ -49,6 +49,9 @@ export function SpeciesBlock({ data, theme, copy, spec }: BlockProps) {
   )
 }
 
+/** The server sends trees without a known species as one row with no name. */
+const isNamed = (species: PublicPageSpecies) => Boolean(species.scientificName || species.commonName)
+
 function Flags({ species, simple }: { species: PublicPageSpecies; simple?: boolean }) {
   const threatened = isThreatened(species.conservationStatus, species.isEndangered)
   return (
@@ -71,9 +74,14 @@ function Flags({ species, simple }: { species: PublicPageSpecies; simple?: boole
 }
 
 function Table({ data, assessed }: { data: BlockProps['data']; assessed: boolean }) {
-  const shown = data.species.slice(0, 8)
-  const rest = data.species.slice(8)
-  const restTrees = rest.reduce((sum, row) => sum + row.trees, 0)
+  const named = data.species.filter(isNamed)
+  const unnamed = data.species.filter((row) => !isNamed(row))
+  const shown = [...named.slice(0, 8), ...unnamed]
+  // The payload lists the largest species only, so the rest is counted from the
+  // totals, and its trees are printed only when every species is in the list.
+  const restCount = data.totals.species - Math.min(named.length, 8)
+  const restTrees = named.slice(8).reduce((sum, row) => sum + row.trees, 0)
+  const complete = named.length >= data.totals.species
 
   return (
     <TableScroll>
@@ -90,7 +98,9 @@ function Table({ data, assessed }: { data: BlockProps['data']; assessed: boolean
         <tbody>
           {shown.map((species, index) => (
             <tr key={species.uid ?? `${species.scientificName}-${index}`}>
-              <td className="italic">{species.scientificName ?? 'Unidentified'}</td>
+              <td className={species.scientificName ? 'italic' : undefined}>
+                {species.scientificName ?? 'Not identified yet'}
+              </td>
               <td>{species.commonName ?? '-'}</td>
               <td className="pp-num" style={{ textAlign: 'right' }}>
                 {fmtNum(species.trees)}
@@ -113,10 +123,11 @@ function Table({ data, assessed }: { data: BlockProps['data']; assessed: boolean
               ) : null}
             </tr>
           ))}
-          {rest.length ? (
+          {restCount > 0 ? (
             <tr>
               <td colSpan={assessed ? 5 : 3} className="text-[0.8125rem]" style={{ color: 'var(--pp-muted)' }}>
-                {fmtNum(rest.length)} more species, {fmtNum(restTrees)} trees.
+                {fmtNum(restCount)} more species
+                {complete ? `, ${fmtCount(restTrees, 'tree', 'trees')}` : ''}.
               </td>
             </tr>
           ) : null}
@@ -127,7 +138,10 @@ function Table({ data, assessed }: { data: BlockProps['data']; assessed: boolean
 }
 
 function Cards({ data, simple, assessed }: { data: BlockProps['data']; simple: boolean; assessed: boolean }) {
-  const shown = data.species.slice(0, 5)
+  const shown = data.species.filter(isNamed).slice(0, 5)
+  // Few species have a picture. A row of empty frames says nothing, so the
+  // frames come only when at least one of them is filled.
+  const pictures = shown.some((species) => species.image)
 
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -137,8 +151,12 @@ function Cards({ data, simple, assessed }: { data: BlockProps['data']; simple: b
           className="pt-4"
           style={{ borderTop: '2px solid var(--pp-accent)' }}
         >
-          <PhotoTile image={species.image} folder="tree" height={120} />
-          <div className="mt-3.5 text-base font-semibold">
+          {pictures ? (
+            <div className="mb-3.5">
+              <PhotoTile image={species.image} folder="species" height={120} />
+            </div>
+          ) : null}
+          <div className="text-base font-semibold">
             {species.commonName ?? species.scientificName ?? 'Unidentified'}
           </div>
           {species.scientificName ? (
@@ -152,7 +170,7 @@ function Cards({ data, simple, assessed }: { data: BlockProps['data']; simple: b
             </div>
           ) : null}
           <div className="mt-2.5 text-[0.8125rem]" style={{ color: 'var(--pp-muted)' }}>
-            {fmtNum(species.trees)} trees
+            {fmtCount(species.trees, 'tree', 'trees')}
           </div>
         </div>
       ))}
